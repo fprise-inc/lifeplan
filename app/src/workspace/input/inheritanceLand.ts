@@ -394,7 +394,17 @@ function landGroup(wh: WorkingHousehold, t: LandTarget, couple: boolean): GroupD
         );
     }
   }
-  return { key: k, title: t.title, level: "simple", fields, actions: [] };
+  return { key: k, title: t.title, level: "simple", moreLabel: landMoreLabel(fields), fields, actions: [] };
+}
+
+/**
+ * 不動産ごとのまとまりの「▸ …」の文（詳細の欄の名前。例「補正の率・賃貸割合などを入れる」）。「続きを見る」のままにしない。
+ * 名前の括弧の中（路線価図の記号など）は外し、3つ以上なら2つまでで「など」
+ */
+export function landMoreLabel(fields: readonly FieldDef[]): string | undefined {
+  const names = fields.filter((f) => f.level === "detail").map((f) => f.label.replace(/（.*$/, ""));
+  if (names.length === 0) return undefined;
+  return names.length > 2 ? `${names.slice(0, 2).join("・")}などを入れる` : `${names.join("・")}を入れる`;
 }
 
 // ---- 遺産の分け方と先に亡くなる人（0251） ----

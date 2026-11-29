@@ -269,8 +269,8 @@ mod tests {
         let v = list(&ListSamplesArgs::default());
         let hs = v["households"].as_array().unwrap();
         assert_eq!(hs.len(), shelf().len());
-        // ファイナンシアの見本12件（0247 の9）
-        assert_eq!(shelf().len(), 12);
+        // ファイナンシアの見本13件（0247 の9 と 2026-11-29 の追記）
+        assert_eq!(shelf().len(), 13);
         // 数KB に収める（0199。前は約30KB）
         let bytes = v.to_string().len();
         assert!(bytes <= 8 * 1024, "{bytes}");

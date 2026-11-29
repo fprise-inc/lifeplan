@@ -7,7 +7,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { prepare, type Applied } from "../src/connector/prepare.ts";
-import { forEngine } from "../src/engine/moneyRows.ts";
+import { forEngine, withoutStoredSettings } from "../src/engine/moneyRows.ts";
 import type { Debt, EngineRequest, IncomeFlow, PeriodicExpense } from "../src/engine/types.ts";
 import { buildEvidence } from "../src/workspace/evidence.ts";
 import { EMPTY_ESTIMATES, withNoFill, withOfficeValue, type OfficeEstimates } from "../src/workspace/office/estimates.ts";
@@ -112,9 +112,12 @@ describe("AI接続口の計算の前の処理（0184）", () => {
     for (const x of ids) {
       const req = modelHousehold(x);
       const got = prepared(req, null);
-      expect(got.request, x).toEqual(req);
+      // 世帯に保存した表示だけの設定（相続税の目安の設定。相続に備える夫婦・70代の見本が持つ）は外す（結果は変わらないので applied には数えない）
+      expect(got.request, x).toEqual(withoutStoredSettings(req));
       expect(Object.values(got.applied).every((l) => l.length === 0), x).toBe(true);
     }
+    expect(modelHousehold("sampleInheritanceSeniors").input.inheritanceTax?.detailed).toBe(true);
+    expect(prepared(modelHousehold("sampleInheritanceSeniors"), null).request.input.inheritanceTax).toBeUndefined();
   });
 
   it.each(Object.entries(DREAM_SAMPLES))("夢の入った見本（%s。計算に入れない夢が %i 件ある）では、その夢だけを外し、ほかは変えない（画面と同じ。0103）", (id, n) => {

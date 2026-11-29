@@ -12,7 +12,8 @@ import type { WorkingHousehold } from "./household.ts";
 type Obj = Record<string, unknown>;
 
 /** 指す先の種類 */
-export type RefTarget = "member" | "donor" | "event" | "period" | "account" | "debt" | "residence" | "benefit" | "moneyRow" | "coverage";
+/** property は持ち家か口座（住まい以外の不動産の器）のどちらか（相続税の試算の不動産ごとの設定。外した後でもどちらだったか分からなくてよいよう、両方の ID で見る） */
+export type RefTarget = "member" | "donor" | "event" | "period" | "account" | "debt" | "residence" | "property" | "benefit" | "moneyRow" | "coverage";
 
 /** 物の ID を指す欄1つ（世帯の中の1か所） */
 export interface RefSite {
@@ -188,10 +189,10 @@ export function refSites(input: Obj): RefSite[] {
     at("inheritanceTax.lastSurvivor", it.lastSurvivor, "donor", null, clear(it, "lastSurvivor"));
     for (const key of ["heirCounts", "retirementAllowances"]) for (const x of list(it, key)) at(`inheritanceTax.${key}`, x.decedent, "donor", null, dropRow(it, key, x));
     for (const x of list(it, "overrides")) at("inheritanceTax.overrides", x.decedent, "donor", null, clear(x, "decedent"));
-    // 相続税の試算の不動産ごとの設定（0231）: 持ち家か住まい以外の不動産を外したら、その行を消す
-    const homes = new Set(list(h, "residences").map((r) => r.id));
+    // 相続税の試算の不動産ごとの設定（0231）: 持ち家か住まい以外の不動産を外したら、その行を消す。外した後の世帯からは、外した物が
+    // 持ち家だったか口座だったか分からないので、持ち家と口座の両方の ID で見る（property）
     for (const x of list(it, "lands")) {
-      at("inheritanceTax.lands", x.object, homes.has(x.object) ? "residence" : "account", null, dropRow(it, "lands", x));
+      at("inheritanceTax.lands", x.object, "property", null, dropRow(it, "lands", x));
       // 土地を取得する人（0251）: 外した人なら、取得する人の種類（同居の親族など）は残して人だけ消す（配偶者のほかの相続人で割合どおりに戻る）
       for (const round of ["primary", "secondary"]) {
         const c = isObj(x[round]) ? x[round] : null;
@@ -302,6 +303,7 @@ export function targetIds(input: Obj): Record<RefTarget, Set<string>> {
     account: ids("accounts"),
     debt: ids("debts"),
     residence: ids("residences"),
+    property: ids("residences", "accounts"),
     benefit: ids("retirementBenefits"),
     moneyRow: ids("incomeFlows", "periodicExpenses"),
     coverage: new Set(list(h, "insuranceContracts").flatMap((c) => list(c, "coverages").map(idOf)).filter((x): x is string => x !== null)),

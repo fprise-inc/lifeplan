@@ -1,7 +1,7 @@
 // 見本の世帯（data/modelHouseholds。すべて架空）: 面談で打ち手（働く最後の年齢・年金の受け取り開始・NISA の積立・生活費）を動かして見せる見本。
 // 計算でき、数字が現実的で、打ち手を動かすと最後の金融資産が変わることを確かめる。目盛り・最初の提案などの見本の設定は、見本のセットの定義
 // （src/workspace/samples/sets.ts）から読む。
-// - ファイナンシアの見本は12件（0247 の9）。並び・名前・家族の形・年代を決まった形で確かめる
+// - ファイナンシアの見本は13件（0247 の9 の12件と、2026-11-29 の追記の相続税の試算を見せる1件）。並び・名前・家族の形・年代を決まった形で確認する
 // - 棚から外した見本（OFF_SHELF_DEMOS）も、前に見本から作った世帯の目盛り・開発用の入口に使うので、同じ確かめをする（前の版で確かめていた sample* の世帯）
 // - 計算は画面と同じく、計算に入れない夢などを外した要求（forEngine）で見る
 import { readdirSync, readFileSync } from "node:fs";
@@ -15,6 +15,8 @@ import { DEFAULT_FEATURES } from "../src/workspace/office/settings.ts";
 import { FIRST_SAMPLE_ID, firstSampleId, OFF_SHELF_DEMOS, SAMPLE_SETS, shownSampleSets } from "../src/workspace/samples/sets.ts";
 import { guessShape, reservedSampleNames, SAMPLE_TRAITS, sampleNameKey, shapeText } from "../src/workspace/store/numbering.ts";
 import { fromRequest } from "../src/workspace/input/household.ts";
+import { setDetailed } from "../src/workspace/input/inheritanceLand.ts";
+import { inheritanceRequest } from "../src/workspace/input/inheritanceLine.ts";
 import { inputItems } from "../src/workspace/input/items.ts";
 import { addMonths, ageReachedMonth, applyLevers, LEVER_KEYS, pensionStarted, readLevers, type LeverKey } from "../src/workspace/levers.ts";
 import { buildCatalog, leverSteps } from "../src/workspace/plans/items.ts";
@@ -29,7 +31,7 @@ import { modelHousehold, preview } from "./helpers.ts";
 
 const BASIC = SAMPLE_SETS.find((s) => s.id === "official.basic")!.samples;
 
-/** ファイナンシアの見本12件（0247 の9 の表。並び・名前・家族の形・年代。はじめて起動したときに開く「共働き・子2人・40代（資産運用）」を先頭に置く。利用者の判断） */
+/** ファイナンシアの見本13件（0247 の9 の表と、2026-11-29 の追記の「相続に備える夫婦・70代」。並び・名前・家族の形・年代。はじめて起動したときに開く「共働き・子2人・40代（資産運用）」を先頭に置く。利用者の判断） */
 const LINEUP: readonly [string, string, string][] = [
   ["sampleDualAssetsInvest", "共働き・子2人・40代（資産運用）", "夫婦と子・40代"],
   ["sampleCoupleNoKids", "住宅を買う前の共働き・30代（子なし）", "夫婦のみ・30代"],
@@ -42,6 +44,7 @@ const LINEUP: readonly [string, string, string][] = [
   ["sampleParentsCare", "親の介護と相続を控える夫婦・50代", "夫婦と子・50代"],
   ["sampleSeniorRental", "退職前後の夫婦・60代", "夫婦と子・60代"],
   ["samplePensionerCouple", "年金生活の夫婦", "シニア・60代"],
+  ["sampleInheritanceSeniors", "相続に備える夫婦・70代", "夫婦と子・70代"],
   ["sampleExecutive", "会社を経営する夫婦・50代", "夫婦と子・50代"],
 ];
 
@@ -79,8 +82,8 @@ function idsOf(req: EngineRequest): string[] {
 const run = (req: EngineRequest) => preview(forEngine(req));
 const shortOf = (req: EngineRequest) => run(req).table.some((c) => c.row === "cf.balance.shortfall" && c.amount > 0);
 
-describe("ファイナンシアの見本の顔ぶれ（12件。0247 の9）", () => {
-  it("並び・名前・家族の形と年代が決まった12件", () => {
+describe("ファイナンシアの見本の顔ぶれ（13件。0247 の9 と 2026-11-29 の追記）", () => {
+  it("並び・名前・家族の形と年代が決まった13件", () => {
     expect(BASIC.map((d) => [d.id, d.title, shapeText(d.family, d.age)])).toEqual(LINEUP);
     for (const d of BASIC) expect(d.rev, d.id).toBe(1);
   });
@@ -355,5 +358,114 @@ describe("新しく棚に出した見本の中身", () => {
     expect(h.debts?.map((x) => x.kind)).toEqual(["mortgage"]);
     expect(d.memo.join("")).not.toContain("計測");
     for (const m of d.memo.slice(0, -1)) expect(m, m).toMatch(/（架空の例）$/);
+  });
+});
+
+describe("相続に備える夫婦・70代（相続税の試算を見せる見本。0247 の 2026-11-29 の追記）", () => {
+  const wh = fromRequest(modelHousehold("sampleInheritanceSeniors"));
+  const h = wh.request.input.household;
+  const self = h.members.find((m) => m.kind === "self")!;
+  const spouse = h.members.find((m) => m.kind === "spouse")!;
+  const [son, daughter] = h.members.filter((m) => m.kind === "child");
+  const home = h.residences!.find((r) => r.kind === "own")!;
+  const apt = (h.accounts ?? []).find((a) => a.kind === "realEstate")!;
+  /** 入力項目の下の相続税の目安と同じ要求（一次と二次の推移つき） */
+  const estimate = (w: typeof wh) => preview(forEngine(inheritanceRequest(w.request, { timeline: true }))).inheritanceTax!;
+  const r = estimate(wh);
+  const now = (id: string) => r.points.find((p) => p.point === "now" && p.decedent === id)!;
+  const man = 10_000;
+
+  it("中身: 年金生活の夫婦と独立した子2人。持ち家・アパート1棟（ご本人の名義）・預金・課税口座・NISA・終身保険（受取人は配偶者）。相続税も試算する設定", () => {
+    expect(h.members.map((m) => m.kind)).toEqual(["self", "spouse", "child", "child"]);
+    expect(h.employmentPeriods ?? []).toEqual([]);
+    for (const m of [self, spouse]) expect(pensionStarted(wh.request, m.id), m.kind).toBe(true);
+    expect(home.ownership).toEqual([{ member: self.id, share: "1" }]);
+    expect(apt.owner).toBe(self.id);
+    expect(apt.property?.kind).toBe("apartment");
+    expect((h.accounts ?? []).map((a) => a.kind).sort()).toEqual(["deposit", "deposit", "nisa", "realEstate", "taxable"]);
+    expect(h.insuranceContracts?.[0]?.beneficiaries).toEqual([{ member: spouse.id, share: "1" }]);
+    const t = wh.request.input.inheritanceTax!;
+    expect(t.detailed).toBe(true);
+    expect(t.lands?.map((l) => l.object)).toEqual([home.id, apt.id]);
+    // 遺産の分け方は入れていない（法定相続分どおりから始め、推移の分け方の比較で見せる）
+    expect(t.division).toBeUndefined();
+  });
+
+  it("いまご本人が亡くなったら: 税額が出る。土地は路線価×面積、小規模宅地等の特例は自宅（配偶者が取得するとみなす）とアパート（貸付を引き継ぐ長男）の両方に効く", () => {
+    const p = now(self.id);
+    expect(p.status).toBe("ok");
+    expect(p.noTax).toBe(false);
+    expect(p.payable).toBeGreaterThan(100 * man);
+    expect(p.assets.smallLandReduction).toBeGreaterThan(0);
+    const [l1, l2] = p.lands!;
+    expect(l1).toMatchObject({ object: home.id, method: "routePrice", land: 200 * 260_000, use: "residence" });
+    expect(l1!.special).toMatchObject({ status: "applied", acquirer: "spouse", defaulted: true, appliedArea: "200" });
+    expect(l2).toMatchObject({ object: apt.id, method: "routePrice", use: "rental" });
+    expect(l2!.special).toMatchObject({ status: "applied", acquirer: "successor", member: son!.id });
+    // 貸家建付地: 路線価×面積から 借地権割合 D（60%）×借家権割合30%×賃貸割合 を引いた額（路線価×面積より小さい）
+    expect(l2!.land).toBeLessThan(330 * 180_000);
+    // 自宅を先に詰め、残りの面積で貸付を使う（面積の上限の注意）
+    expect(Number(l2!.special!.appliedArea)).toBeGreaterThan(0);
+    expect(Number(l2!.special!.appliedArea)).toBeLessThan(200);
+    expect(p.cautions).toContain("smallLandAreaLimit");
+    // 配偶者は軽減で納める額が0、子は納める
+    const spouseRow = p.byHeir!.find((x) => x.member === spouse.id)!;
+    expect(spouseRow.payable).toBe(0);
+    for (const c of [son!, daughter!]) expect(p.byHeir!.find((x) => x.member === c.id)!.payable, c.id).toBeGreaterThan(0);
+  });
+
+  it("建物の固定資産税評価額: 自宅は空欄なので推定（築年数による下限で横ばい）、アパートは FP が入れた額", () => {
+    const [l1, l2] = now(self.id).lands!;
+    expect(l1!.buildingSource).toBe("estimate");
+    expect(l1!.buildingFloor).toBe(true);
+    expect(l2!.buildingSource).toBe("entered");
+    // 貸家: 入れた額 1,400万円 ×（1−借家権割合30%×賃貸割合）
+    expect(l2!.building).toBeLessThan(14_000_000);
+    expect(l2!.building).toBeGreaterThan(14_000_000 * 0.7 - 1);
+  });
+
+  it("いま配偶者が亡くなったら: かからない見込み。二人とも亡くなった後: 税額が出る", () => {
+    expect(now(spouse.id).noTax).toBe(true);
+    const both = r.points.find((p) => p.point === "bothAfter")!;
+    expect(both.status).toBe("ok");
+    expect(both.payable).toBeGreaterThan(0);
+  });
+
+  it("一次と二次の推移: 計算基準年から表の最後の年まで毎年、一次・二次とも税額が出る。配偶者が全部取得すると一次は減り、二次と合計が増える", () => {
+    const tl = r.timeline!;
+    expect(tl.first).toBe(self.id);
+    expect(tl.second).toBe(spouse.id);
+    const entered = tl.series.find((s) => s.key === "entered")!.rows;
+    expect(entered.map((x) => x.year)).toEqual(Array.from({ length: wh.request.input.endYear - 2026 + 1 }, (_, i) => 2026 + i));
+    for (const row of entered) {
+      expect(row.primary, String(row.year)).toBeGreaterThan(0);
+      expect(row.secondary, String(row.year)).toBeGreaterThan(0);
+    }
+    // 計算基準年の一次は「いまご本人が亡くなったら」と同じ額
+    expect(entered[0]!.primary).toBe(now(self.id).payable);
+    const all = tl.series.find((s) => s.key === "spouseAll")!.rows[0]!;
+    expect(all.primary).toBeLessThan(entered[0]!.primary);
+    expect(all.secondary).toBeGreaterThan(entered[0]!.secondary);
+    expect(all.total).toBeGreaterThan(entered[0]!.total);
+  });
+
+  it("相続税も試算しない（チェックを外す）と、今までの目安（時価×評価の割合・特例なし）に戻り、推移は出ない", () => {
+    const off = estimate(setDetailed(wh, false));
+    const p = off.points.find((x) => x.point === "now" && x.decedent === self.id)!;
+    expect(p.assets.smallLandReduction ?? 0).toBe(0);
+    expect(p.lands).toBeUndefined();
+    expect(p.payable).toBeGreaterThan(now(self.id).payable);
+    expect(off.timeline).toBeUndefined();
+  });
+
+  it.each(["2027-01", "2027-03", "2027-06"])("境目: 計算基準月が %s（1〜3月・ご本人の誕生月）でも、税額・特例・推移が同じ形で出る", (month) => {
+    const moved = structuredClone(wh);
+    moved.request.input.baseMonth = month;
+    const m = estimate(moved);
+    const p = m.points.find((x) => x.point === "now" && x.decedent === self.id)!;
+    expect(p.status).toBe("ok");
+    expect(p.payable).toBeGreaterThan(0);
+    expect(p.lands!.map((l) => l.special?.status)).toEqual(["applied", "applied"]);
+    expect(m.timeline!.series.find((s) => s.key === "entered")!.rows[0]!.year).toBe(2027);
   });
 });

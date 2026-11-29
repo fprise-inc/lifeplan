@@ -105,9 +105,9 @@ describe("見本の棚（見本は番号を持たない。セットと見出し�
       expect(set.id).toMatch(/^[a-z][a-z0-9]*\.[a-z][A-Za-z0-9]*$/);
       expect(new Set(set.samples.map((d) => d.id)).size, set.id).toBe(set.samples.length);
     }
-    // ファイナンシアの見本12件（0247 の9）と法人経営者の見本1件
-    expect(SAMPLE_SETS.map((set) => set.samples.length)).toEqual([12, 1]);
-    expect(DEMO_HOUSEHOLDS).toHaveLength(13);
+    // ファイナンシアの見本13件（0247 の9 と 2026-11-29 の追記）と法人経営者の見本1件
+    expect(SAMPLE_SETS.map((set) => set.samples.length)).toEqual([13, 1]);
+    expect(DEMO_HOUSEHOLDS).toHaveLength(14);
     expect(DEMO_HOUSEHOLDS.map((d) => d.id)).toEqual(SAMPLE_SETS.flatMap((set) => set.samples.map((d) => d.id)));
   });
 

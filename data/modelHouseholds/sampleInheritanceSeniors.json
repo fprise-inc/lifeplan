@@ -1,0 +1,584 @@
+{
+  "trace": "none",
+  "input": {
+    "baseMonth": "2026-10",
+    "endYear": 2045,
+    "calcConventions": {
+      "aggregation": "cash",
+      "investmentTiming": "midYear",
+      "compatibility": null
+    },
+    "household": {
+      "members": [
+        {
+          "id": "93919a6a-9047-42ae-9d1e-d3b42ea1c36b",
+          "kind": "self",
+          "birth": {
+            "birthYearMonth": "1950-06",
+            "bornOnFirst": false
+          },
+          "sex": "male",
+          "joins": null,
+          "leaves": null,
+          "expected": false
+        },
+        {
+          "id": "6938b90c-e6b4-438f-a6b2-a7dd1136088f",
+          "kind": "spouse",
+          "birth": {
+            "birthYearMonth": "1953-11",
+            "bornOnFirst": false
+          },
+          "sex": "female",
+          "joins": null,
+          "leaves": null,
+          "expected": false
+        },
+        {
+          "id": "1c2fc307-2f8f-44e5-bac3-6448657ff248",
+          "kind": "child",
+          "birth": {
+            "birthYearMonth": "1977-05",
+            "bornOnFirst": false
+          },
+          "sex": "male",
+          "joins": null,
+          "leaves": {
+            "memberAge": {
+              "member": "1c2fc307-2f8f-44e5-bac3-6448657ff248",
+              "years": 22,
+              "ageSwitch": "schoolYear"
+            }
+          },
+          "expected": false
+        },
+        {
+          "id": "38565190-42e3-4040-9c4c-7e1582e2d41f",
+          "kind": "child",
+          "birth": {
+            "birthYearMonth": "1980-09",
+            "bornOnFirst": false
+          },
+          "sex": "female",
+          "joins": null,
+          "leaves": {
+            "memberAge": {
+              "member": "38565190-42e3-4040-9c4c-7e1582e2d41f",
+              "years": 22,
+              "ageSwitch": "schoolYear"
+            }
+          },
+          "expected": false
+        }
+      ],
+      "relations": [
+        {
+          "type": "spouse",
+          "a": "93919a6a-9047-42ae-9d1e-d3b42ea1c36b",
+          "b": "6938b90c-e6b4-438f-a6b2-a7dd1136088f",
+          "marriage": "legal",
+          "from": null,
+          "to": null
+        }
+      ],
+      "events": [],
+      "employmentPeriods": [],
+      "accounts": [
+        {
+          "id": "aed7cd2f-052f-4bce-b3c5-800cb49ca636",
+          "kind": "deposit",
+          "owner": "93919a6a-9047-42ae-9d1e-d3b42ea1c36b",
+          "marketValue": {
+            "value": 38000000,
+            "state": "confirmed",
+            "origin": {
+              "kind": "manual"
+            }
+          },
+          "asOf": "2026-09",
+          "contributions": []
+        },
+        {
+          "id": "88f04d55-6662-4dc9-b078-76a6507e7f28",
+          "kind": "deposit",
+          "owner": "6938b90c-e6b4-438f-a6b2-a7dd1136088f",
+          "marketValue": {
+            "value": 12000000,
+            "state": "confirmed",
+            "origin": {
+              "kind": "manual"
+            }
+          },
+          "asOf": "2026-09",
+          "contributions": []
+        },
+        {
+          "id": "0e215d61-62e0-4aa4-80e8-05810ffb0ef6",
+          "kind": "taxable",
+          "owner": "93919a6a-9047-42ae-9d1e-d3b42ea1c36b",
+          "marketValue": {
+            "value": 15000000,
+            "state": "confirmed",
+            "origin": {
+              "kind": "manual"
+            }
+          },
+          "costBasis": {
+            "value": 10000000,
+            "state": "confirmed",
+            "origin": {
+              "kind": "manual"
+            }
+          },
+          "asOf": "2026-09",
+          "assetMix": [
+            {
+              "assetClass": "equity.global",
+              "share": "0.6"
+            },
+            {
+              "assetClass": "bond.global",
+              "share": "0.4"
+            }
+          ],
+          "contributions": []
+        },
+        {
+          "id": "dead096d-7b6c-4d1c-bfd9-ec2609dbee9a",
+          "kind": "nisa",
+          "owner": "93919a6a-9047-42ae-9d1e-d3b42ea1c36b",
+          "marketValue": {
+            "value": 5000000,
+            "state": "confirmed",
+            "origin": {
+              "kind": "manual"
+            }
+          },
+          "costBasis": {
+            "value": 4000000,
+            "state": "confirmed",
+            "origin": {
+              "kind": "manual"
+            }
+          },
+          "asOf": "2026-09",
+          "assetMix": [
+            {
+              "assetClass": "equity.global",
+              "share": "1"
+            }
+          ],
+          "contributions": [
+            {
+              "from": {
+                "at": "2026-10"
+              },
+              "to": {
+                "at": "2031-12"
+              },
+              "monthly": 30000
+            }
+          ]
+        },
+        {
+          "id": "6a0c4cb3-5924-46f0-ba63-42c3d03c6ad0",
+          "kind": "realEstate",
+          "owner": "93919a6a-9047-42ae-9d1e-d3b42ea1c36b",
+          "marketValue": {
+            "value": 85000000,
+            "state": "confirmed",
+            "origin": {
+              "kind": "manual"
+            }
+          },
+          "asOf": "2026-10",
+          "contributions": [],
+          "property": {
+            "name": "見本コーポ（架空）",
+            "kind": "apartment",
+            "location": "○○県○○市（架空）",
+            "units": 6,
+            "area": {
+              "land": "330",
+              "floor": "260"
+            },
+            "tenure": "ownership",
+            "memo": "見本の物件（架空）",
+            "structure": "wood",
+            "builtYear": 2005,
+            "landShare": "0.85",
+            "acquisition": {
+              "price": 48000000,
+              "at": "2005-03"
+            },
+            "rental": {
+              "monthly": {
+                "value": 408000,
+                "state": "confirmed",
+                "origin": {
+                  "kind": "manual"
+                }
+              },
+              "vacancyRate": "0.05"
+            },
+            "expenses": {
+              "rate": "0.05",
+              "annual": {
+                "value": 900000,
+                "state": "confirmed",
+                "origin": {
+                  "kind": "manual"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "insuranceContracts": [
+        {
+          "id": "115eb308-412d-467f-98eb-e16f0eed75f3",
+          "template": "insurance.wholeLife",
+          "policyholder": "93919a6a-9047-42ae-9d1e-d3b42ea1c36b",
+          "insured": "93919a6a-9047-42ae-9d1e-d3b42ea1c36b",
+          "contractDate": "1992-04",
+          "currency": "JPY",
+          "premium": {
+            "amount": 22000,
+            "frequency": "monthly",
+            "payUntil": {
+              "at": "2015-07"
+            }
+          },
+          "deductionCategory": {
+            "type": "general",
+            "regime": "old"
+          },
+          "beneficiaries": [
+            {
+              "member": "6938b90c-e6b4-438f-a6b2-a7dd1136088f",
+              "share": "1"
+            }
+          ],
+          "coverages": [
+            {
+              "id": "5f10cbff-c1c7-4ad7-97ac-f33384baada1",
+              "role": "main",
+              "benefit": "death",
+              "amount": 20000000
+            }
+          ],
+          "simple": {
+            "returnRate": "0.85"
+          }
+        }
+      ],
+      "residentTaxAssessments": [
+        {
+          "id": "1b730cdf-9b92-46e4-bfe8-f1ab325e88b5",
+          "member": "93919a6a-9047-42ae-9d1e-d3b42ea1c36b",
+          "fiscalYear": 2026,
+          "amount": {
+            "value": 380000,
+            "state": "confirmed",
+            "origin": {
+              "kind": "manual"
+            }
+          }
+        },
+        {
+          "id": "5ffd086a-98eb-4d8b-b9c4-afe512c1911e",
+          "member": "6938b90c-e6b4-438f-a6b2-a7dd1136088f",
+          "fiscalYear": 2026,
+          "amount": {
+            "value": 0,
+            "state": "confirmed",
+            "origin": {
+              "kind": "manual"
+            }
+          }
+        }
+      ],
+      "premiumRates": [
+        {
+          "id": "20ab0882-1941-42a5-af5e-7bece3710150",
+          "kind": "nationalHealth",
+          "parts": {
+            "medical": {
+              "incomeRate": {
+                "value": "0.077",
+                "state": "confirmed",
+                "origin": {
+                  "kind": "manual"
+                }
+              },
+              "perCapita": {
+                "value": 47000,
+                "state": "confirmed",
+                "origin": {
+                  "kind": "manual"
+                }
+              },
+              "perHousehold": {
+                "value": 0,
+                "state": "confirmed",
+                "origin": {
+                  "kind": "manual"
+                }
+              }
+            },
+            "elderlySupport": {
+              "incomeRate": {
+                "value": "0.028",
+                "state": "confirmed",
+                "origin": {
+                  "kind": "manual"
+                }
+              },
+              "perCapita": {
+                "value": 16000,
+                "state": "confirmed",
+                "origin": {
+                  "kind": "manual"
+                }
+              },
+              "perHousehold": {
+                "value": 0,
+                "state": "confirmed",
+                "origin": {
+                  "kind": "manual"
+                }
+              }
+            },
+            "care": {
+              "incomeRate": {
+                "value": "0.025",
+                "state": "confirmed",
+                "origin": {
+                  "kind": "manual"
+                }
+              },
+              "perCapita": {
+                "value": 17000,
+                "state": "confirmed",
+                "origin": {
+                  "kind": "manual"
+                }
+              },
+              "perHousehold": {
+                "value": 0,
+                "state": "confirmed",
+                "origin": {
+                  "kind": "manual"
+                }
+              }
+            },
+            "childSupport": {
+              "incomeRate": {
+                "value": "0.0024",
+                "state": "confirmed",
+                "origin": {
+                  "kind": "manual"
+                }
+              },
+              "perCapita": {
+                "value": 1100,
+                "state": "confirmed",
+                "origin": {
+                  "kind": "manual"
+                }
+              },
+              "perHousehold": {
+                "value": 0,
+                "state": "confirmed",
+                "origin": {
+                  "kind": "manual"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "residences": [
+        {
+          "id": "899ad6ab-6e3b-435e-b27f-2be8f7bdef94",
+          "kind": "own",
+          "from": {
+            "at": "1979-04"
+          },
+          "to": null,
+          "propertyTax": {
+            "annual": {
+              "value": 200000,
+              "state": "confirmed",
+              "origin": {
+                "kind": "manual"
+              }
+            },
+            "growth": "0"
+          },
+          "maintenance": {
+            "monthly": {
+              "value": 15000,
+              "state": "confirmed",
+              "origin": {
+                "kind": "manual"
+              }
+            },
+            "growth": "0.01"
+          },
+          "ownership": [
+            {
+              "member": "93919a6a-9047-42ae-9d1e-d3b42ea1c36b",
+              "share": "1"
+            }
+          ],
+          "valuation": {
+            "value": {
+              "value": 72000000,
+              "state": "confirmed",
+              "origin": {
+                "kind": "manual"
+              }
+            },
+            "asOf": "2026-10",
+            "structure": "wood",
+            "builtYear": 1999,
+            "landShare": "0.92"
+          }
+        }
+      ],
+      "livingExpenses": [
+        {
+          "id": "8a11bc89-fb6b-4f74-85e8-2ea7f2ae0007",
+          "mode": "total",
+          "monthly": {
+            "value": 300000,
+            "state": "confirmed",
+            "origin": {
+              "kind": "manual"
+            }
+          },
+          "stages": [
+            {
+              "at": {
+                "memberAge": {
+                  "member": "93919a6a-9047-42ae-9d1e-d3b42ea1c36b",
+                  "years": 80,
+                  "months": 0
+                }
+              },
+              "label": "age80",
+              "ratio": "0.88"
+            }
+          ]
+        }
+      ],
+      "periodicExpenses": [],
+      "pensionRecords": [
+        {
+          "id": "14b523d5-37fd-44fb-a90c-7764bca5b6ac",
+          "member": "93919a6a-9047-42ae-9d1e-d3b42ea1c36b",
+          "kind": "receiving",
+          "asOf": "2026-06",
+          "amounts": {
+            "basic": {
+              "value": 844900,
+              "state": "confirmed",
+              "origin": {
+                "kind": "manual"
+              }
+            },
+            "employee": {
+              "value": 1620000,
+              "state": "confirmed",
+              "origin": {
+                "kind": "manual"
+              }
+            }
+          }
+        },
+        {
+          "id": "576c08a2-427f-46df-b27c-c55314c49d4c",
+          "member": "6938b90c-e6b4-438f-a6b2-a7dd1136088f",
+          "kind": "receiving",
+          "asOf": "2026-06",
+          "amounts": {
+            "basic": {
+              "value": 847300,
+              "state": "confirmed",
+              "origin": {
+                "kind": "manual"
+              }
+            },
+            "employee": {
+              "value": 180000,
+              "state": "confirmed",
+              "origin": {
+                "kind": "manual"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "inheritanceTax": {
+      "detailed": true,
+      "funeral": 2000000,
+      "lands": [
+        {
+          "object": "899ad6ab-6e3b-435e-b27f-2be8f7bdef94",
+          "area": "200",
+          "method": "routePrice",
+          "routePrice": 260000,
+          "secondary": {
+            "acquirer": "noHome",
+            "met": true,
+            "member": "38565190-42e3-4040-9c4c-7e1582e2d41f"
+          }
+        },
+        {
+          "object": "6a0c4cb3-5924-46f0-ba63-42c3d03c6ad0",
+          "method": "routePrice",
+          "routePrice": 180000,
+          "buildingValue": 14000000,
+          "leaseholdRatio": "D",
+          "primary": {
+            "acquirer": "successor",
+            "met": true,
+            "member": "1c2fc307-2f8f-44e5-bac3-6448657ff248"
+          },
+          "secondary": {
+            "acquirer": "successor",
+            "met": true,
+            "member": "1c2fc307-2f8f-44e5-bac3-6448657ff248"
+          }
+        }
+      ]
+    },
+    "assumptions": {
+      "investmentReturn": {
+        "default": "0.01"
+      },
+      "depositReturn": {
+        "default": "0.001"
+      },
+      "wageGrowth": {
+        "default": "0.01"
+      },
+      "inflation": {
+        "default": "0.01"
+      },
+      "pensionMacroSlide": {
+        "default": "0.004"
+      },
+      "assetReturns": {
+        "equity.global": {
+          "default": "0.04"
+        },
+        "bond.global": {
+          "default": "0.015"
+        }
+      }
+    }
+  }
+}
