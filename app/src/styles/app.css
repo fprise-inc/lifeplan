@@ -540,6 +540,9 @@ html.big .lever input[type="range"] { height: 36px; }
 .unit-btn { border: 1.5px solid var(--ink-2); background: var(--card); border-radius: 5px; padding: 2px 7px; font-size: 0.82rem; font-weight: 700; cursor: pointer; }
 .suffix { font-size: 0.88rem; font-weight: 700; }
 .fld-hint { font-size: 0.82rem; color: var(--ink-2); white-space: pre-line; }
+/* 幅いっぱいの1行に置く欄（FieldDef.wide。学校の行の学校名・学部・学科）。欄の下の説明は読みやすい長さで折り返す */
+.fields > .fld.fld-wide { grid-column: 1 / -1; }
+.fld.fld-wide .fld-hint { max-width: 46em; }
 .fld-help { font-size: 0.78rem; color: var(--ink-2); margin-top: 2px; }
 /* 欄の横の提案（控えから見た実際の割合など。0031） */
 .fld-suggest { font-size: 0.82rem; margin-top: 4px; padding: 4px 8px; border-radius: 6px; background: var(--wash, #eef5f3); color: var(--tx-teal, #2f5f59); display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; }
@@ -2151,8 +2154,9 @@ html.big .help-pop { font-size: 0.92rem; }
 
 /* 打って一覧から選ぶ欄（学校名など。FieldViews.tsx の SearchPicker。0217） */
 .pick { position: relative; display: inline-block; width: min(26em, 100%); }
-.pick-q { width: 100%; box-sizing: border-box; }
-.pick-list { position: absolute; top: calc(100% + 4px); left: 0; width: min(420px, calc(100vw - 48px)); margin: 0; padding: 4px; list-style: none; background: var(--card); border: 1px solid var(--line-3, #c4cad2); border-radius: 10px; box-shadow: 0 8px 24px rgba(20, 30, 50, 0.16); z-index: 20; max-height: min(420px, 60vh); overflow-y: auto; }
+.fld-c .pick > input.pick-q { width: 100%; max-width: none; box-sizing: border-box; }
+/* 候補の一覧は欄と同じ幅（欄の中に収める。欄より広くすると、右の列の欄ではパネルの右にはみ出して横のスクロールが起き、パネルの中身が横にずれた。2026-11-29） */
+.pick-list { position: absolute; top: calc(100% + 4px); left: 0; width: 100%; box-sizing: border-box; margin: 0; padding: 4px; list-style: none; background: var(--card); border: 1px solid var(--line-3, #c4cad2); border-radius: 10px; box-shadow: 0 8px 24px rgba(20, 30, 50, 0.16); z-index: 20; max-height: min(420px, 60vh); overflow-y: auto; }
 .pick-list li { padding: 6px 10px; border-radius: 7px; cursor: pointer; display: grid; gap: 1px; line-height: 1.4; }
 .pick-list li.act { background: var(--prop-bg); outline: 1.5px solid var(--prop); outline-offset: -1.5px; }
 .pick-list li.cur .pick-name { font-weight: 700; }
