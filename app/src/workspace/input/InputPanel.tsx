@@ -490,7 +490,7 @@ export function InputPanel({ wh, itemId, level, onLevel, onSave, onClose, comput
           {stageStart !== undefined ? (
             <p class="ip-docread" data-panel-read-doc={itemId}>
               <span>書類から読む: {stageStart.line}。</span>
-              <button type="button" class="link-btn" onClick={() => readDoc(stageStart.start)} data-panel-read-doc-open title="書類の読み取りへ進みます（保存していない変更は保存します）。読んだ値は確かめて承認したものだけが入ります">
+              <button type="button" class="link-btn" onClick={() => readDoc(stageStart.start)} data-panel-read-doc-open title="書類の読み取りへ進みます（保存していない変更は保存します）。読んだ値は確認して承認したものだけが入ります">
                 書類から読む
               </button>
             </p>
@@ -562,7 +562,7 @@ export function InputPanel({ wh, itemId, level, onLevel, onSave, onClose, comput
                   </button>
                 </p>
               ) : (
-                <button type="button" class="fld-fill" onClick={() => setAsking(true)} title="見えている推定のままの値を、その値のまま確定にします（押すと確かめの1行が出ます）" data-confirm-all>
+                <button type="button" class="fld-fill" onClick={() => setAsking(true)} title="見えている推定のままの値を、その値のまま確定にします（押すと確認の文が1行出ます）" data-confirm-all>
                   {confirmAllLabel(estimatedShown, estimatedShown < estimatedAll ? "見えている" : "")}
                 </button>
               )}
@@ -650,7 +650,7 @@ export function InputPanel({ wh, itemId, level, onLevel, onSave, onClose, comput
                             </li>
                           ))}
                         </ul>
-                        {/* 目安でかかりそうな世帯にだけ、一言とボタン「土地の評価を入れて試算する」（押すと相続税も試算するにチェックし、区画「相続税の試算」が標準に出る。
+                        {/* 目安で基礎控除を超える世帯にだけ（0円の時点だけでも。0039 の追記 2026-11-27）、一言とボタン「土地の評価を入れて試算する」（押すと相続税も試算するにチェックし、区画「相続税の試算」が標準に出る。
                             ボタンはふつうの段の小。0231・0240。2026-11-23 にリンクからボタンへ） */}
                         {detailPrompt(shown, inheritance) !== null ? (
                           <div class="ip-inherit-detail" data-inherit-detail-prompt>
@@ -660,12 +660,13 @@ export function InputPanel({ wh, itemId, level, onLevel, onSave, onClose, comput
                             </button>
                           </div>
                         ) : null}
-                        {inheritanceView(shown, inheritance).notIncluded.length > 0 ? (
-                          <p class="ip-inherit-note">
-                            含めていないもの: {inheritanceView(shown, inheritance).notIncluded.join("・")}
-                            <Help label="含めていないもの">税理士などが試算した額が分かれば、「詳細」の「税理士などが出した相続税の額」に入れると、目安の代わりにその額を出します。</Help>
+                        {/* 含めていないもの: 相続税も試算していない世帯は、試算すると入る物と試算しても含めていない物の2行（0039 の追記 2026-11-27） */}
+                        {inheritanceView(shown, inheritance).notIncluded.map((l, i, all) => (
+                          <p key={l.label} class="ip-inherit-note" data-inherit-not-included>
+                            {l.label}: {l.items.join("・")}
+                            {i === all.length - 1 ? <Help label="含めていないもの">税理士などが試算した額が分かれば、「詳細」の「税理士などが出した相続税の額」に入れると、目安の代わりにその額を出します。</Help> : null}
                           </p>
-                        ) : null}
+                        ))}
                       </>
                     ) : null}
                   </div>
