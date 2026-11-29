@@ -766,8 +766,19 @@ function stageFields(goalId: string, i: number, s: EducationStage, nurseryStart:
     });
     return fields;
   }
-  // 高校のあとの学校の種類（大学・短大・専門学校・行かない）は、その学校の行の先頭で選ぶ（高校の行の「高校・高専」と同じ形。2026-11-14）
+  // 高校のあとの学校の種類（大学・短大・専門学校・行かない）は、その学校の行の先頭で選ぶ（高校の行の「高校・高専」と同じ形。2026-11-14）。
+  // 詳細でも先頭のまま（学校名の1行はこの欄の次）
   if (isHigher(s.stage)) fields.push(higherKindField(goalId));
+  // 学校名（学校の一覧から探して選ぶ。学部・学科の一覧がある学校は学部・学科も。0217）。詳細の欄で、学校の行のいちばん上
+  // （大学などの行は「大学・短大・専門学校」の次）に幅いっぱいの1行で置く。公立・私立や学校名の有無で欄の数が変わっても、学校名の位置と、
+  // ほかの欄の並びが動かない。選ぶと出る欄の下の説明も幅いっぱいで短く収まる（0217 の追記 2026-11-29）
+  if (showsSchoolField(s.stage)) {
+    const childOf = (wh: WorkingHousehold) => (wh.request.input.household.goals ?? []).find((g) => g.id === goalId)?.owner;
+    fields.push({ ...schoolNameField({ key: `${key}/school`, find, childOf, after: (prev, next, wh) => dropStaleEstimates(prev, next, lunchNow(wh)) }), wide: true });
+    const code = typeof (s.school as { school?: unknown } | undefined)?.school === "string" ? ((s.school as { school: string }).school) : null;
+    const dep = departmentField({ key: `${key}/unit`, find, code });
+    if (dep !== null) fields.push({ ...dep, wide: true });
+  }
   // 公立・私立は、公立・私立のある段すべてで標準（段によって選べたり選べなかったりすると分かりにくい。
   // 進路の型でまとめて変えられるので手間は増えない。0078 の 2026-10-29 の追記）。系統は詳細（文系・理系の差は小さい）。0078
   const reestimate = (_h: Household, target: Obj, _v: unknown, wh: WorkingHousehold) => {
@@ -885,21 +896,16 @@ function stageFields(goalId: string, i: number, s: EducationStage, nurseryStart:
     const f = fields[at];
     if (at >= 0 && f !== undefined) fields[at] = withSchoolRows(f, rowsInfoNow, "入学金");
   }
-  if (isK12(s.stage)) fields.push(...k12Fields(goalId, i, s, key, find, sid, outChoice));
+  if (isK12(s.stage)) fields.push(...k12Fields(goalId, s, key, find, sid, outChoice));
   // 高専・大学・短大・専門学校の学校外の費用（月額）。統計の平均が無いので空欄は0円。「学校ごとに入れる」のときは標準
   if (isOtherOutStage(s.stage) && !rowsMode) fields.push({ ...otherOutField(key, find, s, outChoice === "custom" ? "simple" : "detail"), ...stageAddress(goalId, sid, "outOfSchool", "monthly") });
-  // 学校名（学校の一覧から探して選ぶ。学部・学科の一覧がある学校は学部・学科も。0217）
-  if (showsSchoolField(s.stage)) {
-    const childOf = (wh: WorkingHousehold) => (wh.request.input.household.goals ?? []).find((g) => g.id === goalId)?.owner;
-    fields.push(schoolNameField({ key: `${key}/school`, find, childOf, after: (prev, next, wh) => dropStaleEstimates(prev, next, lunchNow(wh)) }));
-    const code = typeof (s.school as { school?: unknown } | undefined)?.school === "string" ? ((s.school as { school: string }).school) : null;
-    const dep = departmentField({ key: `${key}/unit`, find, code });
-    if (dep !== null) fields.push(dep);
-  }
   // 在学年数: 標準が1つに決まる段はその年数を最初から見せる（省略時の既定）。決まらない段（専門学校）は推定
   const years = plain({ key: `${key}/years`, item: "goal.education", label: s.stage === "kindergarten" ? "通う年数" : "在学年数", level: "detail", kind: "int", suffix: "年", min: 1, max: 6, find, path: ["years"], optional: true, ...(YEARS_VARY[s.stage] === undefined ? { fallback: stageYears({ ...s, years: undefined }) } : {}), help: yearsHelp(s.stage) });
   const vary = YEARS_VARY[s.stage];
   fields.push(vary === undefined ? years : { ...years, get: (wh) => { const st = years.get(wh); return st.value === null ? { ...st, estimated: vary, hint: `${stageYears({ ...s, years: undefined })}年（推定）`, blankHint: `${stageYears({ ...s, years: undefined })}年制で計算（1〜4年の課程あり）` } : st; }, blankEstimate: (wh) => (years.get(wh).value === null ? stageYears({ ...s, years: undefined }) : null) });
+  // 給食費（公立の小学校・中学校だけ）は欄の並びの最後（公立・私立を切り替えても、ほかの欄の位置が動かない）
+  const lunch = lunchField(goalId, i, s, key, find, sid);
+  if (lunch !== null) fields.push(lunch);
   if (higher) {
     fields.push(
       plain({ key: `${key}/delay`, item: "goal.education", label: "浪人の年数", level: "detail", kind: "int", suffix: "年", min: 0, max: 5, find, path: ["delayYears"], optional: true, fallback: 0, help: DELAY_HELP }),
@@ -994,39 +1000,47 @@ function setStageLunch(h: Household, goalId: string, stageIndex: number, v: stri
   else delete st.schoolLunch;
 }
 
-/** 幼稚園〜高校の段の詳細の欄: 給食費の選び方（公立の小学校・中学校）・学校外の費用（月額）・部活動などの費用（中学校・高校） */
-function k12Fields(goalId: string, i: number, s: EducationStage, key: string, find: Finder, sid: string | undefined, outChoice: OutChoice): FieldDef[] {
-  const rowsMode = outChoice === "rows";
-  const out: FieldDef[] = [];
+/**
+ * 公立の小学校・中学校の段の詳細の欄「給食費」（ほかの段・私立などは null）。公立のときだけ出る欄なので、学校の行の欄の並びの最後に置く
+ * （途中に置くと、公立・私立を切り替えるたびに後ろの欄が1つずつ詰め直されて位置が飛ぶ。0217 の追記 2026-11-29）
+ */
+function lunchField(goalId: string, i: number, s: EducationStage, key: string, find: Finder, sid: string | undefined): FieldDef | null {
   const goalNow = (wh: WorkingHousehold) => (wh.request.input.household.goals ?? []).find((g) => g.id === goalId);
   const stageNow = (wh: WorkingHousehold) => find(wh.request.input.household, wh) as EducationStage | undefined;
   const pub = (s.sector ?? "public") === "public";
-  if (pub && (s.stage === "elementary" || s.stage === "juniorHigh")) {
-    const lunch = lunchStat(s.stage);
-    const options = s.stage === "elementary" ? LUNCH_ELEMENTARY : s.schoolLunch === "paid" ? [...LUNCH_JUNIOR, { value: "paid", label: "全額を払う" }] : LUNCH_JUNIOR;
-    out.push({
-      ...field({
-        key: `${key}/lunch`,
-        item: "goal.education",
-        label: "給食費",
-        level: "detail",
-        kind: "select",
-        options,
-        help:
-          (s.stage === "elementary"
-            ? "制度どおりは、令和8年度から公立小学校の給食費を国の負担軽減の基準額（月5,200円×11か月）まで学校の費用から引きます。"
-            : "公立中学校の給食費は、国の負担軽減の対象外（国が検討中）なので、制度どおりは全額を払う計算です。") +
-          `お住まいの自治体が給食費を無償にしていれば「自治体が無償化」。給食費の平均は年約${lunch === null ? "—" : manText(lunch)}（子供の学習費調査・令和5年度）`,
-        get: (wh) => {
-          const st = stageNow(wh);
-          const v = st?.schoolLunch ?? goalNow(wh)?.education?.schoolLunch ?? "";
-          return { value: v, ...(v === "" ? { implicit: true } : {}) };
-        },
-        set: (wh, v) => mutate(wh, (h) => setStageLunch(h, goalId, i, typeof v === "string" ? v : "")),
-      }),
-      ...stageAddress(goalId, sid, "schoolLunch"),
-    });
-  }
+  if (!pub || (s.stage !== "elementary" && s.stage !== "juniorHigh")) return null;
+  const lunch = lunchStat(s.stage);
+  const options = s.stage === "elementary" ? LUNCH_ELEMENTARY : s.schoolLunch === "paid" ? [...LUNCH_JUNIOR, { value: "paid", label: "全額を払う" }] : LUNCH_JUNIOR;
+  return {
+    ...field({
+      key: `${key}/lunch`,
+      item: "goal.education",
+      label: "給食費",
+      level: "detail",
+      kind: "select",
+      options,
+      help:
+        (s.stage === "elementary"
+          ? "制度どおりは、令和8年度から公立小学校の給食費を国の負担軽減の基準額（月5,200円×11か月）まで学校の費用から引きます。"
+          : "公立中学校の給食費は、国の負担軽減の対象外（国が検討中）なので、制度どおりは全額を払う計算です。") +
+        `お住まいの自治体が給食費を無償にしていれば「自治体が無償化」。給食費の平均は年約${lunch === null ? "—" : manText(lunch)}（子供の学習費調査・令和5年度）`,
+      get: (wh) => {
+        const st = stageNow(wh);
+        const v = st?.schoolLunch ?? goalNow(wh)?.education?.schoolLunch ?? "";
+        return { value: v, ...(v === "" ? { implicit: true } : {}) };
+      },
+      set: (wh, v) => mutate(wh, (h) => setStageLunch(h, goalId, i, typeof v === "string" ? v : "")),
+    }),
+    ...stageAddress(goalId, sid, "schoolLunch"),
+  };
+}
+
+/** 幼稚園〜高校の段の詳細の欄: 学校外の費用（月額）・部活動などの費用（中学校・高校）。給食費は lunchField（欄の並びの最後） */
+function k12Fields(goalId: string, s: EducationStage, key: string, find: Finder, sid: string | undefined, outChoice: OutChoice): FieldDef[] {
+  const rowsMode = outChoice === "rows";
+  const out: FieldDef[] = [];
+  const stageNow = (wh: WorkingHousehold) => find(wh.request.input.household, wh) as EducationStage | undefined;
+  const pub = (s.sector ?? "public") === "public";
   // 学校外の費用（塾・習い事など）の月額。空欄は統計の平均（推定）。塾・習い事を別に入れているときは学校ごとの額を数えないので出さない。
   // 「学校ごとに入れる」のときは標準に出す。保育園・幼稚園（3歳から）は「園の外の費用（習い事など）」（2026-11-14）
   const stat = stageStatistic(s);

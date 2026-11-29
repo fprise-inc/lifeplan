@@ -1415,8 +1415,13 @@ function SearchPicker({ id, def, wh, value, onPick }: { id: string; def: SearchD
   const found = open && ready && q.trim() !== "" ? def.find(wh, q) : { items: [] as SearchItem[], total: 0 };
   const items: SearchItem[] = [...def.fixed, ...found.items];
   useEffect(() => setAct(-1), [query]);
+  // 選んでいる候補が見えるように、候補の一覧の中だけを上下に動かす（scrollIntoView はパネルまで動かし、横にもずらすことがあるので使わない）
   useEffect(() => {
-    if (open) list.current?.querySelector<HTMLElement>("li.act")?.scrollIntoView({ block: "nearest" });
+    const ul = list.current;
+    const li = open ? ul?.querySelector<HTMLElement>("li.act") : null;
+    if (ul == null || li == null) return;
+    if (li.offsetTop < ul.scrollTop) ul.scrollTop = li.offsetTop;
+    else if (li.offsetTop + li.offsetHeight > ul.scrollTop + ul.clientHeight) ul.scrollTop = li.offsetTop + li.offsetHeight - ul.clientHeight;
   }, [act, open]);
   const choose = (it: SearchItem | undefined) => {
     if (it === undefined) return;
@@ -1827,7 +1832,7 @@ export function Field({ f: given, wh, onEdit }: { f: FieldDef; wh: WorkingHouseh
     </>
   );
   return (
-    <div class={`fld${isCheck ? " is-check" : ""}${shownStatus === "estimated" ? " is-est" : shownStatus !== null && shownStatus !== "confirmed" ? ` is-${STATUS_CLASS[shownStatus]}` : ""}`} data-field={f.key}>
+    <div class={`fld${isCheck ? " is-check" : ""}${f.wide === true ? " fld-wide" : ""}${shownStatus === "estimated" ? " is-est" : shownStatus !== null && shownStatus !== "confirmed" ? ` is-${STATUS_CLASS[shownStatus]}` : ""}`} data-field={f.key}>
       {isCheck ? null : (
         <div class="fld-l">
           {nameLabel}
