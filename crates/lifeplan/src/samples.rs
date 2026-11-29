@@ -333,7 +333,11 @@ mod tests {
         // 全部に当てはまる物だけ
         assert_eq!(
             pick(&["シニア", "収益不動産"]),
-            vec!["sampleSeniorRental".to_owned()]
+            vec!["sampleSeniorRental".to_owned(), "sampleInheritanceSeniors".to_owned()]
+        );
+        assert_eq!(
+            pick(&["シニア", "収益不動産", "年金生活"]),
+            vec!["sampleInheritanceSeniors".to_owned()]
         );
         assert!(pick(&["自営業"]).contains(&"sampleSelfEmployedFamily".to_owned()));
         assert!(pick(&["役員"]).contains(&"sampleExecutive".to_owned()));
