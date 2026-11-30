@@ -1,15 +1,16 @@
 // 事務所の既定値の画面「事務所の見た目と機能」（0261）: 事務所の見た目（0121）・法人経営者向けの機能（0107）・機能を有効にするコード（0110・0015 の追記）。
 // 見た目と「合算BS を使う」の印は、ほかの画面と同じく下の帯の「保存」でまとめて保存する。コードを入れる・外す・AI からの候補を入れるは、
-// 押すとすぐ効く（コードの確かめは本体。事務所の既定値の欄ではないので、保存のボタンは要らない）
+// 押すとその場でコードを保存する（コードの確かめは本体。事務所の既定値の欄ではない）。コードを入れて新しく使えるようになった機能は、
+// 印を下書きに付けるだけで、自動では保存しない（下の「保存」を押すと効く。0261 の追記 2026-11-30）
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { BrandingSection } from "./BrandingSection.tsx";
 import type { OfficeBranding, OfficeLogo } from "./branding.ts";
-import { candidateChange, checkText, codeFor, enabledLine, expiredText, expiresLabel, FEATURE_LABELS, featureErrorText, featureOn, keptSamplesText, NOTICE_FADE_TEXT, noticeCodes, receivedAtText, renewText, type FeatureId, type FeatureStatus } from "./featureCodes.ts";
+import { candidateChange, checkText, codeAddedNotice, codeFor, enabledLine, expiredText, expiresLabel, featureErrorText, featureOn, keptSamplesText, NOTICE_FADE_TEXT, noticeCodes, receivedAtText, renewText, type FeatureStatus } from "./featureCodes.ts";
 import { CheckField, OfficeGroup, OfficeSection } from "./OfficeFields.tsx";
 
 export interface CodeActions {
-  /** コードを入れる（本体が確かめる。断るときは E_FEATURE_CODE_… の符号）。入れるとすぐ効く */
+  /** コードを入れる（本体が確かめる。断るときは E_FEATURE_CODE_… の符号）。コードはその場で保存する（事務所の既定値の印は変えない） */
   onAddCode?: (code: string) => Promise<FeatureStatus>;
   /** コードを外す（ref は状態の印） */
   onRemoveCode?: (ref: string) => Promise<FeatureStatus>;
@@ -28,6 +29,8 @@ export interface LookPageProps extends CodeActions {
   features: FeatureStatus;
   /** 「合算BS を使う」の印（保存前の値） */
   combinedBs: boolean;
+  /** 「合算BS を使う」の印（保存してある値。世帯に出すかはこちらで決まる） */
+  savedCombinedBs: boolean;
   /** 出していないセットの見本を直した版の数（セットの名前ごと。消していないことを知らせに足す。0247 の7） */
   keptSamples?: readonly { name: string; count: number }[];
   onCombinedBs: (on: boolean) => void;
@@ -41,7 +44,8 @@ export function LookPage(p: LookPageProps) {
   const [codeOpen, setCodeOpen] = useState(false);
   const [codeText, setCodeText] = useState("");
   const [codeBusy, setCodeBusy] = useState(false);
-  const [codeMsg, setCodeMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  /** untilSaved: 「保存を押すと使える」の知らせ（印を保存したら、もう出さない） */
+  const [codeMsg, setCodeMsg] = useState<{ ok: boolean; text: string; untilSaved?: boolean } | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const combinedCode = codeFor(features, "combinedBs");
   /** 出していないセットの見本を直した版を消していないこと（コードの知らせ・印を外したときに足す） */
@@ -52,13 +56,12 @@ export function LookPage(p: LookPageProps) {
     try {
       if (p.onAddCode === undefined) return;
       const st = await p.onAddCode(codeText);
-      const added = (Object.keys(FEATURE_LABELS) as FeatureId[]).filter((f) => featureOn(st, f) && !featureOn(features, f));
-      // 新しく使えるようになった機能は、印も付けた状態で区画を出す（印は区画の中で外せる。App が事務所データにも書く）
-      if (added.includes("combinedBs")) p.onCombinedBs(true);
-      const c = codeFor(st, "combinedBs");
+      // 新しく使えるようになった機能は、印を下書きに付けて区画を出す（自動では保存しない。下の「保存」で効く。印は区画の中で外せる）
+      const n = codeAddedNotice({ from: "input", before: features, after: st, saved: p.savedCombinedBs, draft: p.combinedBs });
+      if (n.mark) p.onCombinedBs(true);
       setCodeText("");
       setCodeOpen(false);
-      setCodeMsg({ ok: true, text: c !== null ? `コードを入れました。${FEATURE_LABELS.combinedBs}を使えます（${enabledLine(c)}）。上の区画に出ています（保存は要りません）。` : "コードを入れました。" });
+      setCodeMsg({ ok: true, text: n.text, untilSaved: !p.savedCombinedBs });
     } catch (e) {
       setCodeMsg({ ok: false, text: featureErrorText(e) });
     } finally {
@@ -71,9 +74,14 @@ export function LookPage(p: LookPageProps) {
     try {
       if (p.onDecideCandidate === undefined) return;
       const st = await p.onDecideCandidate(id, accept);
-      if (accept && featureOn(st, "combinedBs") && !featureOn(features, "combinedBs")) p.onCombinedBs(true);
-      const c = codeFor(st, "combinedBs");
-      setCodeMsg({ ok: true, text: !accept ? "AIからの候補を捨てました（コードは入れていません）。" : c !== null ? `AIからの候補のコードを入れました。${FEATURE_LABELS.combinedBs}を使えます（${enabledLine(c)}）。上の区画に出ています（保存は要りません）。` : "AIからの候補のコードを入れました。" });
+      if (!accept) {
+        setCodeMsg({ ok: true, text: "AIからの候補を捨てました（コードは入れていません）。" });
+        return;
+      }
+      // コードを入れ口から入れたときと同じ: 印は下書きに付けるだけ
+      const n = codeAddedNotice({ from: "candidate", before: features, after: st, saved: p.savedCombinedBs, draft: p.combinedBs });
+      if (n.mark) p.onCombinedBs(true);
+      setCodeMsg({ ok: true, text: n.text, untilSaved: !p.savedCombinedBs });
     } catch (e) {
       setCodeMsg({ ok: false, text: featureErrorText(e) });
     } finally {
@@ -131,6 +139,11 @@ export function LookPage(p: LookPageProps) {
             <div class="os-checks os-checks-wide">
               <CheckField name="combinedBs" label="合算BS（経営者個人と会社のバランスシート）を使う" checked={p.combinedBs} onChange={p.onCombinedBs} data={{ "data-office-feature": "combinedBs" }} />
             </div>
+            {p.combinedBs !== p.savedCombinedBs ? (
+              <p class="pl-sub" data-feature-mark-unsaved>
+                {p.combinedBs ? "印はまだ保存していません。下の「保存」を押すと、役員として働く人のいる世帯に出ます。" : "印を外しましたが、まだ保存していません。下の「保存」を押すと、世帯に出なくなります。"}
+              </p>
+            ) : null}
             {!p.combinedBs && keptText !== "" ? (
               <p class="pl-sub" data-feature-kept-samples>
                 印を外している間は、世帯の一覧の見本に法人経営者の見本は出ません。{keptText}
@@ -171,10 +184,10 @@ export function LookPage(p: LookPageProps) {
         <OfficeSection
           id="os-code"
           title="機能を有効にするコード"
-          help="受け取ったコードを入れると、その機能が使えるようになります。本物か・期限内かは、この PC の中で確認します。入れるとすぐ効きます（保存のボタンは押さなくてかまいません）。コードを入れている間は、提供元が止めたコードかどうかを、起動したときと1日1回、配信元の一覧で確認します（送るのは一覧を取る依頼だけで、コード・お名前・世帯の情報は送りません。つながらないときは今のまま使えます）。"
+          help="受け取ったコードを入れると、その機能が使えるようになります。本物か・期限内かは、この PC の中で確認します。コードは、入れる・外すとその場で保存します（コードのために下の「保存」を押す必要はありません）。新しく使えるようになった機能は、上の区画の「使う」に印を付けた状態にします。印はほかの欄と同じく、下の「保存」を押したときに保存され、そのときから世帯に出ます。コードを入れている間は、提供元が止めたコードかどうかを、起動したときと1日1回、配信元の一覧で確認します（送るのは一覧を取る依頼だけで、コード・お名前・世帯の情報は送りません。つながらないときは今のまま使えます）。"
           data={{ "data-feature-code-area": "" }}
         >
-          <Lead>入れるとすぐ効きます（保存は要りません）。</Lead>
+          <Lead>コードは、入れる・外すとその場で保存します。機能の「使う」の印は、下の「保存」で保存します。</Lead>
           <div class="os-code">
             {(features.candidates ?? []).map((c) => (
               <div class="os-code-cand" key={c.id} role="group" aria-label="AIからの、機能を有効にするコードの候補" data-feature-candidate={c.id}>
@@ -254,7 +267,7 @@ export function LookPage(p: LookPageProps) {
                 </button>
               </p>
             ))}
-            {codeMsg !== null ? (
+            {codeMsg !== null && !(codeMsg.untilSaved === true && p.savedCombinedBs) ? (
               <p class={codeMsg.ok ? "rp-note" : "fatal"} role="status" data-feature-code-msg>
                 {codeMsg.text}
               </p>

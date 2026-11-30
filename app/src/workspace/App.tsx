@@ -80,7 +80,7 @@ import { TEMPLATE_MAX, templateForSave } from "./hearing/selection.ts";
 import { OFFICIAL_EXTENSIONS } from "./extensions/official.ts";
 import { activeExtensions, demoExtValues, extensionChapters, extensionFieldEdit, extensionViews, featureOf, fitsHousehold, hasValues } from "./extensions/run.ts";
 import type { ExtValue } from "../../../report/src/index.ts";
-import { combinedHiddenText, expiredFor, featureOn, NO_FEATURES, type FeatureStatus } from "./office/featureCodes.ts";
+import { combinedHiddenText, expiredFor, NO_FEATURES, type FeatureStatus } from "./office/featureCodes.ts";
 import { FpTools } from "./tools/FpTools.tsx";
 import { EndYearNote, Insights, useInheritanceFor } from "./tools/Insights.tsx";
 import { pensionNotices } from "./input/stages/pension.ts";
@@ -613,11 +613,7 @@ export function App() {
   const [officeLoaded, setOfficeLoaded] = useState(false);
   /** 機能を有効にするコード（0110。本体が確かめた状態）。コードの入っていない機能は、設定の区画も画面も出さない */
   const [featureStatus, setFeatureStatus] = useState<FeatureStatus>(NO_FEATURES);
-  const featureStatusRef = useRef<FeatureStatus>(NO_FEATURES);
-  const putFeatureStatus = (st: FeatureStatus) => {
-    featureStatusRef.current = st;
-    setFeatureStatus(st);
-  };
+  const putFeatureStatus = (st: FeatureStatus) => setFeatureStatus(st);
   /**
    * 今出す見本のセットと、その中の見本（本体が持つモデル世帯だけ）。コードで出すセット（法人経営者の見本）は、合算BS が出るのと同じ条件のときだけ
    * （0247 の7。samples/sets.ts の sampleSetShown）。見本の棚（見出し・行・数）・棚から開く・起動のときの最初の見本は、これだけを使う
@@ -4374,16 +4370,10 @@ export function App() {
           }}
           features={featureStatus}
           onAddCode={async (code) => {
-            const before = featureStatusRef.current;
             const st = await host.office.addFeatureCode(code);
             putFeatureStatus(st);
-            // 新しく使えるようになった機能は、事務所の設定の印も付ける（コードを入れたら区画と画面が出る。印は区画の中で外せる）
-            const cur = officeSettingsRef.current;
-            if (featureOn(st, "combinedBs") && !featureOn(before, "combinedBs") && !cur.features.combinedBs) {
-              const next: OfficeSettings = { ...cur, features: { ...cur.features, combinedBs: true } };
-              await host.office.putDefaults(next as unknown as Record<string, unknown>);
-              putOfficeSettings(next);
-            }
+            // 事務所の既定値の印（features.combinedBs）はここでは書かない。新しく使えるようになった機能は、パネルが下書きに印を付け、
+            // FP が下の「保存」を押したときに事務所データに入る（0261 の追記 2026-11-30。前は入れたときに自動で保存していた）
             return st;
           }}
           onRemoveCode={async (ref) => {
@@ -4404,17 +4394,10 @@ export function App() {
             return st;
           }}
           onDecideCandidate={async (id, accept) => {
-            const before = featureStatusRef.current;
             const st = await host.office.decideFeatureCandidate(id, accept);
             putFeatureStatus(st);
             void ai.refresh();
-            // AIからの候補を入れて新しく使えるようになった機能も、事務所の設定の印を付ける（コードを入れ口から入れたときと同じ）
-            const cur = officeSettingsRef.current;
-            if (accept && featureOn(st, "combinedBs") && !featureOn(before, "combinedBs") && !cur.features.combinedBs) {
-              const next: OfficeSettings = { ...cur, features: { ...cur.features, combinedBs: true } };
-              await host.office.putDefaults(next as unknown as Record<string, unknown>);
-              putOfficeSettings(next);
-            }
+            // AIからの候補を入れたときも、印は書かない（コードを入れ口から入れたときと同じ。下書きの印を「保存」で入れる）
             return st;
           }}
         />
