@@ -269,8 +269,8 @@ mod tests {
         let v = list(&ListSamplesArgs::default());
         let hs = v["households"].as_array().unwrap();
         assert_eq!(hs.len(), shelf().len());
-        // ファイナンシアの見本12件（0247 の9）
-        assert_eq!(shelf().len(), 12);
+        // ファイナンシアの見本13件（0247 の9 と 2026-11-29 の追記）
+        assert_eq!(shelf().len(), 13);
         // 数KB に収める（0199。前は約30KB）
         let bytes = v.to_string().len();
         assert!(bytes <= 8 * 1024, "{bytes}");
@@ -333,7 +333,14 @@ mod tests {
         // 全部に当てはまる物だけ
         assert_eq!(
             pick(&["シニア", "収益不動産"]),
-            vec!["sampleSeniorRental".to_owned()]
+            vec![
+                "sampleSeniorRental".to_owned(),
+                "sampleInheritanceSeniors".to_owned()
+            ]
+        );
+        assert_eq!(
+            pick(&["シニア", "収益不動産", "年金生活"]),
+            vec!["sampleInheritanceSeniors".to_owned()]
         );
         assert!(pick(&["自営業"]).contains(&"sampleSelfEmployedFamily".to_owned()));
         assert!(pick(&["役員"]).contains(&"sampleExecutive".to_owned()));

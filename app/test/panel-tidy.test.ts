@@ -29,8 +29,9 @@ describe("欄の説明は「?」の中", () => {
     const wh = open(m);
     for (const s of STAGE_ORDER) {
       const html = panel(wh, s.id);
-      // 欄の下に残すのは、入れた文字の問題・注意・時点の読み・出来事の状態だけ（fld-help bad / warn / when-read / 選べる出来事が無い）
-      const helps = [...html.matchAll(/<div class="fld-help([^"]*)"[^>]*>([^<]*)/g)].map((x) => ({ cls: (x[1] ?? "").trim(), text: x[2] ?? "" }));
+      // 欄の下に残すのは、入れた文字の問題・注意・時点の読み・出来事の状態と、空欄の意味が欄に収まらないときの「空欄なら: ○○」だけ
+      // （fld-help bad / warn / when-read / 選べる出来事が無い / data-field-blank。空欄の意味は説明ではなく値の読み方。0131）
+      const helps = [...html.matchAll(/<div class="fld-help([^"]*)"([^>]*)>([^<]*)/g)].filter((x) => !(x[2] ?? "").includes("data-field-blank=")).map((x) => ({ cls: (x[1] ?? "").trim(), text: x[3] ?? "" }));
       const plain = helps.filter((x) => x.cls === "" && x.text !== "選べる出来事がまだありません");
       expect(plain, `${s.label}`).toEqual([]);
       expect(html).not.toContain('class="fld-help est-basis"');

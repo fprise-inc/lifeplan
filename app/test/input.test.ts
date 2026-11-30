@@ -146,6 +146,8 @@ describe("モデル世帯の往復（世帯データ → 入力の表示 → 世
         }
         const v2 = perturb(f, s.value, wh);
         if (v2 === undefined) continue;
+        // 相続税の試算の取得する人を配偶者にすると、選んでいた取得する子を外す（配偶者の取得には子を読まない。0251）ので、子を選んだ土地では元に戻らない
+        if (v2 === "spouse" && /^inherit\/land\/.+\/primary\/acquirer$/.test(f.key) && (wh.request.input.inheritanceTax?.lands ?? []).some((l) => f.key.includes(l.object) && l.primary?.member !== undefined)) continue;
         const w1 = f.set(wh, v2);
         const got = f.get(w1).value;
         if (f.kind === "pct" || f.kind === "decimal") expect(sameRate(got as string, v2 as string), f.key).toBe(true);

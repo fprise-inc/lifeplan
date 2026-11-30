@@ -18,7 +18,7 @@ describe("AI接続口の見本の一覧の目印", () => {
 
   it("ファイナンシアの見本を、棚と同じ名前・家族の形と年代・項目で、棚と同じ順（セットの定義の順）に返す。番号は持たない", () => {
     expect(list.map((s) => s.id)).toEqual(BASIC.map((d) => d.id));
-    expect(list).toHaveLength(12);
+    expect(list).toHaveLength(13);
     expect(list[0]?.id).toBe("sampleDualAssetsInvest");
     for (const s of list) expect(Object.keys(s).sort()).toEqual(["id", "tags", "title"]);
     for (const d of BASIC) {
@@ -38,6 +38,7 @@ describe("AI接続口の見本の一覧の目印", () => {
     expect(new Set(tagged("子育て"))).toEqual(new Set(BASIC.filter((d) => d.traits.includes("教育費")).map((d) => d.id)));
     expect(tagged("シニア")).toContain("samplePensionerCouple");
     expect(tagged("シニア")).toContain("sampleSeniorRental");
+    expect(tagged("シニア")).toContain("sampleInheritanceSeniors");
     for (const s of list) expect(new Set(s.tags).size, s.id).toBe(s.tags.length);
   });
 

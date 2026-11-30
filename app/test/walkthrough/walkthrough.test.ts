@@ -412,7 +412,7 @@ describe.skipIf(!RUN)("通しの入力（画面のキー入力で世帯を入れ
       bandReset = await s.page.eval<string>(`return document.querySelector("[data-sample-band]")?.innerText ?? ""`);
     }, 600_000);
     it("見本を開いて入力項目のパネルを開いて閉じるだけ・棚の見本を全部開いただけでは、直した版はできない", () => {
-      expect(names).toHaveLength(12);
+      expect(names).toHaveLength(13);
       expect(afterWalk).toEqual([]);
       expect(afterOpenAll).toEqual([]);
       expect(bandBefore).toContain("数字を変えると、変えた内容はこの見本に残ります。元の内容に戻したいときは「最初の状態に戻す」を押してください。");
