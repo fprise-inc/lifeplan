@@ -174,6 +174,13 @@ describe("「確かめ」を画面の言葉に書き戻さない（確認の一�
     expect(left(strs)).toEqual([]);
   });
 
+  it("SDK の束と帳票の見本（合算BS など。画面・提案書・AI 接続口の答えに出る文字列・宣言・Typst の帳票）", () => {
+    const dir = join(REPO_DIR, "sdk", "examples");
+    const strs = [...files(dir, /\.ts$/).filter(notTest).flatMap(tsStrings), ...files(dir, /\.json$/).flatMap(jsonStrings), ...files(dir, /\.typ$/).flatMap(typstText)];
+    expect(strs.length).toBeGreaterThan(100);
+    expect(left(strs)).toEqual([]);
+  });
+
   it("アプリ本体と AI 接続口の Rust の文字列（同意の説明文・試験の部分・配布元の道具を除く）", () => {
     // 配布元の道具（src/bin・コードの発行）はアプリに出ない
     const tool = (f: string) => f.includes("/src/bin/") || f.endsWith("crates/feature-code/src/issuer.rs");

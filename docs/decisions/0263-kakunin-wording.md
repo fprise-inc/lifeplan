@@ -65,3 +65,12 @@
 ### 7. 試験
 
 - `app/test/terms.test.ts` に、画面に出る文字列（`app/src`・`hearing/src`・`statement/src`・`report/src`・`engine/src` の文字列、アプリ本体と `crates` の Rust の文字列〔試験の部分と配布元の道具を除く〕、手引き・AI 接続口の説明・対応範囲の一覧・ヒアリングの公開ページ〔手引きの探す言葉の行を除く〕、AI 接続口の道具の入力の説明の見本〔`crates/lifeplan/tests/fixtures/tools`・`propose-inputs`〕）に「確かめ」が無いことを足した。例外はファイルの単位で、同意の説明文と探す言葉の辞書の2つだけ。同意の説明文が前の言葉のままであること（例外が本当に要ること）と、手引きの探す言葉に前と後の名前が両方あることも確認する。
+
+### 8. 同梱の束（合算BS）の文〔追記〕
+
+- 合算BS の束（`sdk/examples/extensions/combined-bs/`）の部品が作る文は、最初の言い換えの試験の外（`sdk/examples`）にあり、前の言い方が4か所残っていた（0264 の未確定）。画面の資産と負債のタブの見るもの・提案書の章・AI 接続口の答え（get_combined_bs）に同じ文が出るので、束の部品で直した。
+  - お知らせ「会社の数字か家計の入力を確かめてください」→「…を確認してください」、「試算表の数字を確かめてください」→「…を確認してください」
+  - 段階の1文（創業期）「ほかの手立てを一緒に確かめましょう」→「…一緒に確認しましょう」
+  - 合算の純資産が負のときの1文「どちらの側から整えるかを、一緒に確かめましょう」→「…一緒に確認しましょう」
+- AI 接続口の答えの見本（`crates/lifeplan/tests/fixtures/combined-bs/expected.json`）を作り直した。
+- `app/test/terms.test.ts` の試験に、`sdk/examples` の文字列（TypeScript・宣言の JSON・Typst の帳票）を足した。
