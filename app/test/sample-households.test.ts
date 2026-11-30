@@ -6,6 +6,8 @@
 // - 計算は画面と同じく、計算に入れない夢などを外した要求（forEngine）で見る
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { h as el } from "preact";
+import { renderToString } from "preact-render-to-string";
 import { describe, expect, it } from "vitest";
 import { forEngine } from "../src/engine/moneyRows.ts";
 import type { EngineRequest } from "../src/engine/types.ts";
@@ -16,7 +18,10 @@ import { FIRST_SAMPLE_ID, firstSampleId, OFF_SHELF_DEMOS, SAMPLE_SETS, shownSamp
 import { guessShape, reservedSampleNames, SAMPLE_TRAITS, sampleNameKey, shapeText } from "../src/workspace/store/numbering.ts";
 import { fromRequest } from "../src/workspace/input/household.ts";
 import { setDetailed } from "../src/workspace/input/inheritanceLand.ts";
-import { inheritanceRequest } from "../src/workspace/input/inheritanceLine.ts";
+import { inheritanceRequest, inheritanceView, timelineView } from "../src/workspace/input/inheritanceLine.ts";
+import { InheritanceTimeline } from "../src/workspace/input/InheritanceTimeline.tsx";
+import { allFields } from "../src/workspace/input/form.ts";
+import { buildStage } from "../src/workspace/input/stages/index.ts";
 import { inputItems } from "../src/workspace/input/items.ts";
 import { addMonths, ageReachedMonth, applyLevers, LEVER_KEYS, pensionStarted, readLevers, type LeverKey } from "../src/workspace/levers.ts";
 import { buildCatalog, leverSteps } from "../src/workspace/plans/items.ts";
@@ -398,12 +403,12 @@ describe("相続に備える夫婦・70代（相続税の試算を見せる見�
     expect(p.payable).toBeGreaterThan(100 * man);
     expect(p.assets.smallLandReduction).toBeGreaterThan(0);
     const [l1, l2] = p.lands!;
-    expect(l1).toMatchObject({ object: home.id, method: "routePrice", land: 200 * 260_000, use: "residence" });
-    expect(l1!.special).toMatchObject({ status: "applied", acquirer: "spouse", defaulted: true, appliedArea: "200" });
+    expect(l1).toMatchObject({ object: home.id, method: "routePrice", land: 190 * 216_000, use: "residence" });
+    expect(l1!.special).toMatchObject({ status: "applied", acquirer: "spouse", defaulted: true, appliedArea: "190" });
     expect(l2).toMatchObject({ object: apt.id, method: "routePrice", use: "rental" });
     expect(l2!.special).toMatchObject({ status: "applied", acquirer: "successor", member: son!.id });
     // 貸家建付地: 路線価×面積から 借地権割合 D（60%）×借家権割合30%×賃貸割合 を引いた額（路線価×面積より小さい）
-    expect(l2!.land).toBeLessThan(330 * 180_000);
+    expect(l2!.land).toBeLessThan(230 * 216_000);
     // 自宅を先に詰め、残りの面積で貸付を使う（面積の上限の注意）
     expect(Number(l2!.special!.appliedArea)).toBeGreaterThan(0);
     expect(Number(l2!.special!.appliedArea)).toBeLessThan(200);
@@ -419,9 +424,9 @@ describe("相続に備える夫婦・70代（相続税の試算を見せる見�
     expect(l1!.buildingSource).toBe("estimate");
     expect(l1!.buildingFloor).toBe(true);
     expect(l2!.buildingSource).toBe("entered");
-    // 貸家: 入れた額 1,400万円 ×（1−借家権割合30%×賃貸割合）
-    expect(l2!.building).toBeLessThan(14_000_000);
-    expect(l2!.building).toBeGreaterThan(14_000_000 * 0.7 - 1);
+    // 貸家: 入れた額 900万円 ×（1−借家権割合30%×賃貸割合）
+    expect(l2!.building).toBeLessThan(9_000_000);
+    expect(l2!.building).toBeGreaterThan(9_000_000 * 0.7 - 1);
   });
 
   it("いま配偶者が亡くなったら: かからない見込み。二人とも亡くなった後: 税額が出る", () => {
@@ -458,14 +463,85 @@ describe("相続に備える夫婦・70代（相続税の試算を見せる見�
     expect(off.timeline).toBeUndefined();
   });
 
-  it.each(["2027-01", "2027-03", "2027-06"])("境目: 計算基準月が %s（1〜3月・ご本人の誕生月）でも、税額・特例・推移が同じ形で出る", (month) => {
+  it.each(["2027-01", "2027-03", "2027-05", "2027-06", "2027-07", "2026-11"])("境目: 計算基準月が %s（1〜3月・ご本人の誕生月の前後・配偶者の誕生月）でも、税額・特例・推移・前提の1行が同じ形で出る", (month) => {
     const moved = structuredClone(wh);
     moved.request.input.baseMonth = month;
-    const m = estimate(moved);
+    const res = preview(forEngine(inheritanceRequest(moved.request, { timeline: true })));
+    const m = res.inheritanceTax!;
     const p = m.points.find((x) => x.point === "now" && x.decedent === self.id)!;
     expect(p.status).toBe("ok");
     expect(p.payable).toBeGreaterThan(0);
     expect(p.lands!.map((l) => l.special?.status)).toEqual(["applied", "applied"]);
-    expect(m.timeline!.series.find((s) => s.key === "entered")!.rows[0]!.year).toBe(2027);
+    expect(m.timeline!.series.find((s) => s.key === "entered")!.rows[0]!.year).toBe(Number(month.slice(0, 4)));
+    expect(timelineView(moved, res)!.bothAfterNote).toContain("年まで見込んだ額");
+  });
+
+  it("数字の大きさ: ご本人の課税価格は1億〜2億円（国税庁の課税価格階級で、課税のある人の2番目に多い階級）。財産の構成は土地・預貯金・有価証券が統計の構成比に近い", () => {
+    const p = now(self.id);
+    expect(p.assets.taxablePrice).toBeGreaterThan(100_000_000);
+    expect(p.assets.taxablePrice).toBeLessThanOrEqual(200_000_000);
+    const lands = p.lands!.reduce((sum, l) => sum + l.land, 0) - (p.assets.smallLandReduction ?? 0);
+    const buildings = p.lands!.reduce((sum, l) => sum + l.building, 0);
+    const financial = p.assets.financial ?? 0;
+    const all = lands + buildings + financial + (p.assets.insurance ?? 0) - (p.assets.insuranceExempt ?? 0);
+    // 令和6年分の課税のある被相続人の構成比: 土地30.2%・家屋4.8%・有価証券17.8%・現金預貯金等34.9%（その他は12.3%。見本は生命保険金等だけ）
+    expect(lands / all).toBeGreaterThan(0.25);
+    expect(lands / all).toBeLessThan(0.35);
+    expect(financial / all).toBeGreaterThan(0.5);
+    expect(financial / all).toBeLessThan(0.65);
+    expect(p.assets.funeral).toBe(1_700_000);
+  });
+
+  it("前提の違い: 「二人とも亡くなった後」の目安は、推移の表の二次より大きい（夫婦の財産を先の年まで見込む・一次で取得したお金を使わない）。推移の表の上に1行で書く", () => {
+    const res = preview(forEngine(inheritanceRequest(wh.request, { timeline: true })));
+    const both = res.inheritanceTax!.points.find((p) => p.point === "bothAfter")!;
+    const entered = res.inheritanceTax!.timeline!.series.find((s) => s.key === "entered")!.rows;
+    expect(both.valuationYear).toBe(wh.request.input.endYear);
+    expect(both.payable).toBeGreaterThan(entered[0]!.secondary * 5);
+    expect(both.payable).toBeGreaterThan(entered.at(-1)!.secondary);
+    const v = timelineView(wh, res)!;
+    expect(v.bothAfterNote).toBe(`上の「二人とも亡くなった後」の目安（${String(wh.request.input.endYear)}年）は、夫婦の財産をその年まで見込んだ額なので、この表の二次とは前提が違い、額が大きく違うことがあります`);
+    const html = renderToString(el(InheritanceTimeline, { wh, result: res }));
+    expect(html).toContain("data-timeline-both-after");
+    expect(html.indexOf("data-timeline-premise")).toBeLessThan(html.indexOf("data-timeline-both-after"));
+    expect(html.indexOf("data-timeline-both-after")).toBeLessThan(html.indexOf("data-timeline-rows"));
+    // 内訳の「二人とも亡くなった後」の時点も、同じ年で出す
+    const view = inheritanceView(wh, res).points.find((x) => x.title.includes("二人とも亡くなった後"));
+    expect(view?.details.some((d) => d.includes(`財産（${String(wh.request.input.endYear)}年末）`))).toBe(true);
+    // FP が「二人とも亡くなった後」の額を入れたとき・税額が出ないときは、その目安と比べる1行を出さない
+    const fp = structuredClone(res);
+    fp.inheritanceTax!.points = fp.inheritanceTax!.points.map((p) => (p.point === "bothAfter" ? { ...p, state: "confirmed" as const } : p));
+    expect(timelineView(wh, fp)!.bothAfterNote).toBeNull();
+    const zero = structuredClone(res);
+    zero.inheritanceTax!.points = zero.inheritanceTax!.points.map((p) => (p.point === "bothAfter" ? { ...p, noTax: true, payable: 0 } : p));
+    expect(timelineView(wh, zero)!.bothAfterNote).toBeNull();
+  });
+
+  it("入れ方の違い: 見本から作った世帯（保存して開き直した世帯）は同じ数字。写して FP が路線価と建物の額を直した世帯は、直した値で出し直す", () => {
+    const saved = fromBody(
+      bodyOf({
+        wh,
+        workspace: { template: "sampleInheritanceSeniors", band: [], base: CURRENT, selected: CURRENT, shownItems: [] },
+        display: { result: DEFAULT_DISPLAY_SETTINGS, balance: DEFAULT_BALANCE_SETTINGS },
+        carry: { extDefinitions: {}, ext: {} },
+      }),
+    );
+    expect(saved.wh.request.input.inheritanceTax).toEqual(wh.request.input.inheritanceTax);
+    const again = estimate(saved.wh);
+    expect(again.points.map((p) => [p.point, p.decedent, p.payable])).toEqual(r.points.map((p) => [p.point, p.decedent, p.payable]));
+    expect(again.timeline!.series).toEqual(r.timeline!.series);
+    // 写して手直し: 自宅の路線価を25万円に、アパートの建物の固定資産税評価額を空欄（推定）にする
+    const field = (w: typeof wh, key: string) => allFields(buildStage("inheritance", w)).find((f) => f.key === key)!;
+    let edited = field(saved.wh, `inherit/land/${home.id}/routePrice`).set(saved.wh, "250000");
+    edited = field(edited, `inherit/land/${apt.id}/building`).set(edited, "");
+    const e = estimate(edited);
+    const p = e.points.find((x) => x.point === "now" && x.decedent === self.id)!;
+    const [l1, l2] = p.lands!;
+    expect(l1!.land).toBe(190 * 250_000);
+    expect(l1!.special).toMatchObject({ status: "applied", appliedArea: "190" });
+    expect(l2!.buildingSource).toBe("estimate");
+    expect(p.payable).toBeGreaterThan(0);
+    expect(p.payable).not.toBe(now(self.id).payable);
+    expect(e.timeline!.series.find((s) => s.key === "entered")!.rows[0]!.primary).toBe(p.payable);
   });
 });

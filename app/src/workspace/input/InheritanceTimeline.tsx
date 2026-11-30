@@ -38,6 +38,11 @@ export function InheritanceTimeline({ wh, result }: { wh: WorkingHousehold; resu
       <p class="sub" data-timeline-premise>
         {view.premise}
       </p>
+      {view.bothAfterNote !== null ? (
+        <p class="sub" data-timeline-both-after>
+          {view.bothAfterNote}
+        </p>
+      ) : null}
       {view.secondaryMissing !== null ? (
         <p class="sub warn" data-timeline-no-secondary>
           {view.secondaryMissing}

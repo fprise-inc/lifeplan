@@ -89,7 +89,7 @@
           "kind": "deposit",
           "owner": "93919a6a-9047-42ae-9d1e-d3b42ea1c36b",
           "marketValue": {
-            "value": 38000000,
+            "value": 51000000,
             "state": "confirmed",
             "origin": {
               "kind": "manual"
@@ -117,14 +117,14 @@
           "kind": "taxable",
           "owner": "93919a6a-9047-42ae-9d1e-d3b42ea1c36b",
           "marketValue": {
-            "value": 15000000,
+            "value": 21000000,
             "state": "confirmed",
             "origin": {
               "kind": "manual"
             }
           },
           "costBasis": {
-            "value": 10000000,
+            "value": 15000000,
             "state": "confirmed",
             "origin": {
               "kind": "manual"
@@ -185,7 +185,7 @@
           "kind": "realEstate",
           "owner": "93919a6a-9047-42ae-9d1e-d3b42ea1c36b",
           "marketValue": {
-            "value": 85000000,
+            "value": 71000000,
             "state": "confirmed",
             "origin": {
               "kind": "manual"
@@ -199,21 +199,21 @@
             "location": "○○県○○市（架空）",
             "units": 6,
             "area": {
-              "land": "330",
-              "floor": "260"
+              "land": "230",
+              "floor": "230"
             },
             "tenure": "ownership",
             "memo": "見本の物件（架空）",
             "structure": "wood",
             "builtYear": 2005,
-            "landShare": "0.85",
+            "landShare": "0.87",
             "acquisition": {
               "price": 48000000,
               "at": "2005-03"
             },
             "rental": {
               "monthly": {
-                "value": 408000,
+                "value": 390000,
                 "state": "confirmed",
                 "origin": {
                   "kind": "manual"
@@ -224,7 +224,7 @@
             "expenses": {
               "rate": "0.05",
               "annual": {
-                "value": 900000,
+                "value": 700000,
                 "state": "confirmed",
                 "origin": {
                   "kind": "manual"
@@ -408,7 +408,7 @@
           "to": null,
           "propertyTax": {
             "annual": {
-              "value": 200000,
+              "value": 170000,
               "state": "confirmed",
               "origin": {
                 "kind": "manual"
@@ -434,7 +434,7 @@
           ],
           "valuation": {
             "value": {
-              "value": 72000000,
+              "value": 56000000,
               "state": "confirmed",
               "origin": {
                 "kind": "manual"
@@ -452,7 +452,7 @@
           "id": "8a11bc89-fb6b-4f74-85e8-2ea7f2ae0007",
           "mode": "total",
           "monthly": {
-            "value": 300000,
+            "value": 246000,
             "state": "confirmed",
             "origin": {
               "kind": "manual"
@@ -468,7 +468,7 @@
                 }
               },
               "label": "age80",
-              "ratio": "0.88"
+              "ratio": "0.87"
             }
           ]
         }
@@ -489,7 +489,7 @@
               }
             },
             "employee": {
-              "value": 1620000,
+              "value": 1152800,
               "state": "confirmed",
               "origin": {
                 "kind": "manual"
@@ -504,14 +504,14 @@
           "asOf": "2026-06",
           "amounts": {
             "basic": {
-              "value": 847300,
+              "value": 844900,
               "state": "confirmed",
               "origin": {
                 "kind": "manual"
               }
             },
             "employee": {
-              "value": 180000,
+              "value": 0,
               "state": "confirmed",
               "origin": {
                 "kind": "manual"
@@ -523,13 +523,13 @@
     },
     "inheritanceTax": {
       "detailed": true,
-      "funeral": 2000000,
+      "funeral": 1700000,
       "lands": [
         {
           "object": "899ad6ab-6e3b-435e-b27f-2be8f7bdef94",
-          "area": "200",
+          "area": "190",
           "method": "routePrice",
-          "routePrice": 260000,
+          "routePrice": 216000,
           "secondary": {
             "acquirer": "noHome",
             "met": true,
@@ -539,8 +539,8 @@
         {
           "object": "6a0c4cb3-5924-46f0-ba63-42c3d03c6ad0",
           "method": "routePrice",
-          "routePrice": 180000,
-          "buildingValue": 14000000,
+          "routePrice": 216000,
+          "buildingValue": 9000000,
           "leaseholdRatio": "D",
           "primary": {
             "acquirer": "successor",

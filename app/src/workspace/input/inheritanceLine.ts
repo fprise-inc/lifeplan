@@ -306,6 +306,11 @@ export interface TimelineView {
   premise: string;
   /** 二次を計算していない理由（二次の相続人がいない）。計算していれば null */
   secondaryMissing: string | null;
+  /**
+   * 表の上に出す、上の「二人とも亡くなった後」の目安との前提の違いの1文。目安は夫婦の財産を表の最後の年まで見込んだ額、表の二次は一次で取得したお金を
+   * 二次まで使わないとした額なので、額が大きく違う（2026-11-30。0251 の追記）。その目安に税額が出ていない・FP が額を入れた・二次を計算していないときは null
+   */
+  bothAfterNote: string | null;
   /** 入れた分け方の名前（入れていなければ「法定相続分どおり」） */
   entered: string;
   /** 入れた分け方の年ごとの行 */
@@ -325,13 +330,19 @@ export function timelineView(wh: WorkingHousehold, r: PreviewResult | null): Tim
   const enteredText = divisionText(wh);
   const plainLegal = d?.spouseShare === undefined;
   const survivor = memberLabel(wh, tl.second);
+  const both = r?.inheritanceTax?.points.find((p) => p.point === "bothAfter");
+  const secondaryMissing = tl.secondaryStatus === "noHeirs" ? `二次は計算していません（${survivor}の相続人〔兄弟姉妹など〕が入っていません）。${NO_HEIRS_HINT}` : null;
   const series = tl.series
     .filter((s) => !(s.key === "legal" && plainLegal))
     .map((s) => ({ key: s.key, label: s.key === "entered" ? (enteredText !== null ? `入れた分け方（${enteredText}）` : "法定相続分どおり") : (SERIES_LABEL[s.key]?.(survivor) ?? s.key), rows: s.rows }));
   return {
     lead: `${memberLabel(wh, tl.first)}が先に亡くなるとして（年は表の行）、${survivor}は${tl.secondMonth.slice(0, 4)}年${String(Number(tl.secondMonth.slice(5, 7)))}月に亡くなるとして`,
     premise: "一次で取得したお金は、二次まで使わない（増えも減りもしない）として出しています",
-    secondaryMissing: tl.secondaryStatus === "noHeirs" ? `二次は計算していません（${survivor}の相続人〔兄弟姉妹など〕が入っていません）。${NO_HEIRS_HINT}` : null,
+    secondaryMissing,
+    bothAfterNote:
+      secondaryMissing === null && both !== undefined && both.status === "ok" && !both.noTax && both.state === "estimated"
+        ? `上の「${bothAfterLabel(wh.request.input.household)}」の目安（${String(both.valuationYear)}年）は、夫婦の財産をその年まで見込んだ額なので、この表の二次とは前提が違い、額が大きく違うことがあります`
+        : null,
     entered: enteredText !== null ? `入れた分け方（${enteredText}）` : "法定相続分どおり",
     rows: entered.rows,
     series,
