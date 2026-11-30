@@ -44,6 +44,7 @@ fn source(input: Value) -> SharedHouseholdSource {
         fictional: false,
         entered: None,
         followup: None,
+        combined_bs: None,
     }
 }
 

@@ -1,0 +1,2092 @@
+[
+ {
+  "name": "法人経営者の見本（貸付金の組が合わない・連帯保証・成熟期）",
+  "sample": "sampleOwnerCompany",
+  "company": {
+   "asOf": "2026-09",
+   "amounts": {
+    "cash": 67000000,
+    "receivables": 24000000,
+    "inventory": 15000000,
+    "otherCurrent": 16000000,
+    "land": 41000000,
+    "buildings": 43000000,
+    "investments": 30000000,
+    "otherFixed": 2000000,
+    "shortDebt": 11000000,
+    "longDebt": 66000000,
+    "loanFromOwner": 6000000,
+    "otherLiabilities": 52000000,
+    "capital": 10000000,
+    "retained": 93000000,
+    "monthlyFixed": 6000000,
+    "monthlyLoanPay": 550000
+   },
+   "stage": "mature",
+   "restated": {
+    "inventory": 11000000,
+    "buildings": 29000000,
+    "land": 57000000
+   }
+  },
+  "expected": {
+   "schema": "combined-bs@1.0",
+   "status": "ok",
+   "asOf": "2026-09",
+   "asOfLabel": "2026年9月末",
+   "householdAt": {
+    "year": 2026,
+    "label": "2026年の年末（現状のプラン。入力した値から）"
+   },
+   "groups": {
+    "liquid": "現預金・すぐ使えるお金",
+    "market": "値動きのある運用",
+    "locked": "引き出せないお金",
+    "illiquid": "そのほかの資産（換金しにくいもの）",
+    "mortgage": "住宅ローン",
+    "propertyLoan": "不動産のローン",
+    "debt": "借入金など"
+   },
+   "steps": {
+    "side": {
+     "owner": {
+      "name": "経営者個人（家計）",
+      "assets": [
+       {
+        "key": "deposit",
+        "label": "預金",
+        "group": "liquid",
+        "amount": 18454006
+       },
+       {
+        "key": "nisa",
+        "label": "NISA",
+        "group": "market",
+        "amount": 10755750
+       },
+       {
+        "key": "mutualAid",
+        "label": "小規模企業共済",
+        "group": "locked",
+        "amount": 12210000
+       },
+       {
+        "key": "land",
+        "label": "土地",
+        "group": "illiquid",
+        "amount": 46898542
+       },
+       {
+        "key": "building",
+        "label": "建物",
+        "group": "illiquid",
+        "amount": 9890909
+       },
+       {
+        "key": "ownShares",
+        "label": "自社株（出資額）",
+        "group": "illiquid",
+        "amount": 10000000
+       },
+       {
+        "key": "loanToCompany",
+        "label": "会社への貸付金",
+        "group": "illiquid",
+        "amount": 5000000
+       }
+      ],
+      "liabilities": [],
+      "totalAssets": 113209207,
+      "totalLiabilities": 0,
+      "netWorth": 113209207
+     },
+     "company": {
+      "name": "会社",
+      "assets": [
+       {
+        "key": "co-cash",
+        "label": "現預金",
+        "group": "liquid",
+        "amount": 67000000
+       },
+       {
+        "key": "co-receivables",
+        "label": "売上債権",
+        "group": "illiquid",
+        "amount": 24000000
+       },
+       {
+        "key": "co-inventory",
+        "label": "在庫",
+        "group": "illiquid",
+        "amount": 15000000
+       },
+       {
+        "key": "co-otherCurrent",
+        "label": "その他の流動資産",
+        "group": "illiquid",
+        "amount": 16000000
+       },
+       {
+        "key": "co-land",
+        "label": "土地",
+        "group": "illiquid",
+        "amount": 41000000
+       },
+       {
+        "key": "co-buildings",
+        "label": "建物など",
+        "group": "illiquid",
+        "amount": 43000000
+       },
+       {
+        "key": "co-investments",
+        "label": "投資など",
+        "group": "illiquid",
+        "amount": 30000000
+       },
+       {
+        "key": "co-otherFixed",
+        "label": "その他の固定資産",
+        "group": "illiquid",
+        "amount": 2000000
+       }
+      ],
+      "liabilities": [
+       {
+        "key": "co-shortDebt",
+        "label": "短期借入金",
+        "group": "debt",
+        "amount": 11000000
+       },
+       {
+        "key": "co-longDebt",
+        "label": "長期借入金",
+        "group": "debt",
+        "amount": 66000000
+       },
+       {
+        "key": "co-loanFromOwner",
+        "label": "経営者からの借入金",
+        "group": "debt",
+        "amount": 6000000
+       },
+       {
+        "key": "co-otherLiabilities",
+        "label": "その他の負債",
+        "group": "debt",
+        "amount": 52000000
+       }
+      ],
+      "totalAssets": 238000000,
+      "totalLiabilities": 135000000,
+      "netWorth": 103000000
+     }
+    },
+    "netted": {
+     "owner": {
+      "name": "経営者個人（家計）・相殺の後",
+      "assets": [
+       {
+        "key": "deposit",
+        "label": "預金",
+        "group": "liquid",
+        "amount": 18454006
+       },
+       {
+        "key": "nisa",
+        "label": "NISA",
+        "group": "market",
+        "amount": 10755750
+       },
+       {
+        "key": "mutualAid",
+        "label": "小規模企業共済",
+        "group": "locked",
+        "amount": 12210000
+       },
+       {
+        "key": "land",
+        "label": "土地",
+        "group": "illiquid",
+        "amount": 46898542
+       },
+       {
+        "key": "building",
+        "label": "建物",
+        "group": "illiquid",
+        "amount": 9890909
+       }
+      ],
+      "liabilities": [],
+      "totalAssets": 98209207,
+      "totalLiabilities": 0,
+      "netWorth": 98209207
+     },
+     "company": {
+      "name": "会社・相殺の後",
+      "assets": [
+       {
+        "key": "co-cash",
+        "label": "現預金",
+        "group": "liquid",
+        "amount": 67000000
+       },
+       {
+        "key": "co-receivables",
+        "label": "売上債権",
+        "group": "illiquid",
+        "amount": 24000000
+       },
+       {
+        "key": "co-inventory",
+        "label": "在庫",
+        "group": "illiquid",
+        "amount": 15000000
+       },
+       {
+        "key": "co-otherCurrent",
+        "label": "その他の流動資産",
+        "group": "illiquid",
+        "amount": 16000000
+       },
+       {
+        "key": "co-land",
+        "label": "土地",
+        "group": "illiquid",
+        "amount": 41000000
+       },
+       {
+        "key": "co-buildings",
+        "label": "建物など",
+        "group": "illiquid",
+        "amount": 43000000
+       },
+       {
+        "key": "co-investments",
+        "label": "投資など",
+        "group": "illiquid",
+        "amount": 30000000
+       },
+       {
+        "key": "co-otherFixed",
+        "label": "その他の固定資産",
+        "group": "illiquid",
+        "amount": 2000000
+       }
+      ],
+      "liabilities": [
+       {
+        "key": "co-shortDebt",
+        "label": "短期借入金",
+        "group": "debt",
+        "amount": 11000000
+       },
+       {
+        "key": "co-longDebt",
+        "label": "長期借入金",
+        "group": "debt",
+        "amount": 66000000
+       },
+       {
+        "key": "co-otherLiabilities",
+        "label": "その他の負債",
+        "group": "debt",
+        "amount": 52000000
+       }
+      ],
+      "totalAssets": 238000000,
+      "totalLiabilities": 129000000,
+      "netWorth": 109000000
+     }
+    },
+    "combined": {
+     "name": "合算（経営者個人＋会社）",
+     "assets": [
+      {
+       "key": "deposit",
+       "label": "預金",
+       "group": "liquid",
+       "amount": 18454006
+      },
+      {
+       "key": "co-cash",
+       "label": "現預金（会社）",
+       "group": "liquid",
+       "amount": 67000000
+      },
+      {
+       "key": "nisa",
+       "label": "NISA",
+       "group": "market",
+       "amount": 10755750
+      },
+      {
+       "key": "mutualAid",
+       "label": "小規模企業共済",
+       "group": "locked",
+       "amount": 12210000
+      },
+      {
+       "key": "land",
+       "label": "土地",
+       "group": "illiquid",
+       "amount": 46898542
+      },
+      {
+       "key": "building",
+       "label": "建物",
+       "group": "illiquid",
+       "amount": 9890909
+      },
+      {
+       "key": "co-receivables",
+       "label": "売上債権（会社）",
+       "group": "illiquid",
+       "amount": 24000000
+      },
+      {
+       "key": "co-inventory",
+       "label": "在庫（会社）",
+       "group": "illiquid",
+       "amount": 15000000
+      },
+      {
+       "key": "co-otherCurrent",
+       "label": "その他の流動資産（会社）",
+       "group": "illiquid",
+       "amount": 16000000
+      },
+      {
+       "key": "co-land",
+       "label": "土地（会社）",
+       "group": "illiquid",
+       "amount": 41000000
+      },
+      {
+       "key": "co-buildings",
+       "label": "建物など（会社）",
+       "group": "illiquid",
+       "amount": 43000000
+      },
+      {
+       "key": "co-investments",
+       "label": "投資など（会社）",
+       "group": "illiquid",
+       "amount": 30000000
+      },
+      {
+       "key": "co-otherFixed",
+       "label": "その他の固定資産（会社）",
+       "group": "illiquid",
+       "amount": 2000000
+      }
+     ],
+     "liabilities": [
+      {
+       "key": "co-shortDebt",
+       "label": "短期借入金（会社）",
+       "group": "debt",
+       "amount": 11000000
+      },
+      {
+       "key": "co-longDebt",
+       "label": "長期借入金（会社）",
+       "group": "debt",
+       "amount": 66000000
+      },
+      {
+       "key": "co-otherLiabilities",
+       "label": "その他の負債（会社）",
+       "group": "debt",
+       "amount": 52000000
+      }
+     ],
+     "totalAssets": 336209207,
+     "totalLiabilities": 129000000,
+     "netWorth": 207209207
+    }
+   },
+   "pairs": [
+    {
+     "key": "shares",
+     "label": "自社株と資本金",
+     "owner": {
+      "label": "自社株（出資額）",
+      "amount": 10000000
+     },
+     "company": {
+      "label": "資本金（ほかの株主の分を除く）",
+      "amount": 10000000
+     },
+     "matched": true,
+     "difference": 0
+    },
+    {
+     "key": "loanToCompany",
+     "label": "会社への貸付金と、会社の経営者からの借入金",
+     "owner": {
+      "label": "会社への貸付金",
+      "amount": 5000000
+     },
+     "company": {
+      "label": "経営者からの借入金",
+      "amount": 6000000
+     },
+     "matched": false,
+     "difference": -1000000
+    },
+    {
+     "key": "loanFromCompany",
+     "label": "会社からの借入金と、会社の経営者への貸付金",
+     "owner": {
+      "label": "会社からの借入金",
+      "amount": 0
+     },
+     "company": {
+      "label": "経営者への貸付金",
+      "amount": 0
+     },
+     "matched": true,
+     "difference": 0
+    },
+    {
+     "key": "unpaid",
+     "label": "会社への未払金と、会社の経営者への立替金",
+     "owner": {
+      "label": "会社への未払金",
+      "amount": 0
+     },
+     "company": {
+      "label": "経営者への立替金",
+      "amount": 0
+     },
+     "matched": true,
+     "difference": 0
+    }
+   ],
+   "netWorth": {
+    "company": 93000000,
+    "others": 0,
+    "owner": 114209207,
+    "total": 207209207,
+    "parts": [
+     {
+      "key": "netCompany",
+      "label": "会社の財産（剰余金）",
+      "amount": 93000000
+     },
+     {
+      "key": "netOwner",
+      "label": "個人の財産",
+      "amount": 114209207
+     }
+    ]
+   },
+   "indicators": [
+    {
+     "key": "total",
+     "label": "総合（合算）",
+     "cash": 85454006,
+     "monthly": 6954000,
+     "months": 12.3,
+     "text": "目安の6か月分を満たし、12か月分にも届いています。"
+    },
+    {
+     "key": "owner",
+     "label": "個人（家計）",
+     "cash": 18454006,
+     "monthly": 404000,
+     "months": 45.7,
+     "text": "目安の6か月分を満たし、12か月分にも届いています。"
+    },
+    {
+     "key": "company",
+     "label": "会社",
+     "cash": 67000000,
+     "monthly": 6550000,
+     "months": 10.2,
+     "text": "目安の6か月分に届いています。できれば12か月分を目指しましょう。"
+    }
+   ],
+   "stage": {
+    "label": "成熟期",
+    "text": "個人の側を中心に備え、事業の引き継ぎ・相続・退職金の準備を始める時期と考えられます。"
+   },
+   "restated": {
+    "used": false,
+    "rows": [
+     {
+      "key": "inventory",
+      "label": "在庫",
+      "book": 15000000,
+      "adjusted": 11000000
+     },
+     {
+      "key": "buildings",
+      "label": "建物など",
+      "book": 43000000,
+      "adjusted": 29000000
+     },
+     {
+      "key": "land",
+      "label": "土地",
+      "book": 41000000,
+      "adjusted": 57000000
+     }
+    ]
+   },
+   "notices": [
+    "会社への貸付金と、会社の経営者からの借入金: 経営者の側は500万円、会社の側は600万円です。合算では会社の側の額に合わせて見ています。家計の入力に書き漏れがあれば、直してください。",
+    "経営者の連帯保証（6,600万円）は、会社の借入金として合算の負債に入っているので、二重には数えません。"
+   ]
+  }
+ },
+ {
+  "name": "直した額で並べる",
+  "sample": "sampleOwnerCompany",
+  "company": {
+   "asOf": "2026-09",
+   "amounts": {
+    "cash": 67000000,
+    "receivables": 24000000,
+    "inventory": 15000000,
+    "otherCurrent": 16000000,
+    "land": 41000000,
+    "buildings": 43000000,
+    "investments": 30000000,
+    "otherFixed": 2000000,
+    "shortDebt": 11000000,
+    "longDebt": 66000000,
+    "loanFromOwner": 6000000,
+    "otherLiabilities": 52000000,
+    "capital": 10000000,
+    "retained": 93000000,
+    "monthlyFixed": 6000000,
+    "monthlyLoanPay": 550000
+   },
+   "stage": "mature",
+   "restated": {
+    "inventory": 11000000,
+    "buildings": 29000000,
+    "land": 57000000
+   },
+   "useRestated": true
+  },
+  "expected": {
+   "schema": "combined-bs@1.0",
+   "status": "ok",
+   "asOf": "2026-09",
+   "asOfLabel": "2026年9月末",
+   "householdAt": {
+    "year": 2026,
+    "label": "2026年の年末（現状のプラン。入力した値から）"
+   },
+   "groups": {
+    "liquid": "現預金・すぐ使えるお金",
+    "market": "値動きのある運用",
+    "locked": "引き出せないお金",
+    "illiquid": "そのほかの資産（換金しにくいもの）",
+    "mortgage": "住宅ローン",
+    "propertyLoan": "不動産のローン",
+    "debt": "借入金など"
+   },
+   "steps": {
+    "side": {
+     "owner": {
+      "name": "経営者個人（家計）",
+      "assets": [
+       {
+        "key": "deposit",
+        "label": "預金",
+        "group": "liquid",
+        "amount": 18454006
+       },
+       {
+        "key": "nisa",
+        "label": "NISA",
+        "group": "market",
+        "amount": 10755750
+       },
+       {
+        "key": "mutualAid",
+        "label": "小規模企業共済",
+        "group": "locked",
+        "amount": 12210000
+       },
+       {
+        "key": "land",
+        "label": "土地",
+        "group": "illiquid",
+        "amount": 46898542
+       },
+       {
+        "key": "building",
+        "label": "建物",
+        "group": "illiquid",
+        "amount": 9890909
+       },
+       {
+        "key": "ownShares",
+        "label": "自社株（出資額）",
+        "group": "illiquid",
+        "amount": 10000000
+       },
+       {
+        "key": "loanToCompany",
+        "label": "会社への貸付金",
+        "group": "illiquid",
+        "amount": 5000000
+       }
+      ],
+      "liabilities": [],
+      "totalAssets": 113209207,
+      "totalLiabilities": 0,
+      "netWorth": 113209207
+     },
+     "company": {
+      "name": "会社（直した額）",
+      "assets": [
+       {
+        "key": "co-cash",
+        "label": "現預金",
+        "group": "liquid",
+        "amount": 67000000
+       },
+       {
+        "key": "co-receivables",
+        "label": "売上債権",
+        "group": "illiquid",
+        "amount": 24000000
+       },
+       {
+        "key": "co-inventory",
+        "label": "在庫",
+        "group": "illiquid",
+        "amount": 11000000
+       },
+       {
+        "key": "co-otherCurrent",
+        "label": "その他の流動資産",
+        "group": "illiquid",
+        "amount": 16000000
+       },
+       {
+        "key": "co-land",
+        "label": "土地",
+        "group": "illiquid",
+        "amount": 57000000
+       },
+       {
+        "key": "co-buildings",
+        "label": "建物など",
+        "group": "illiquid",
+        "amount": 29000000
+       },
+       {
+        "key": "co-investments",
+        "label": "投資など",
+        "group": "illiquid",
+        "amount": 30000000
+       },
+       {
+        "key": "co-otherFixed",
+        "label": "その他の固定資産",
+        "group": "illiquid",
+        "amount": 2000000
+       }
+      ],
+      "liabilities": [
+       {
+        "key": "co-shortDebt",
+        "label": "短期借入金",
+        "group": "debt",
+        "amount": 11000000
+       },
+       {
+        "key": "co-longDebt",
+        "label": "長期借入金",
+        "group": "debt",
+        "amount": 66000000
+       },
+       {
+        "key": "co-loanFromOwner",
+        "label": "経営者からの借入金",
+        "group": "debt",
+        "amount": 6000000
+       },
+       {
+        "key": "co-otherLiabilities",
+        "label": "その他の負債",
+        "group": "debt",
+        "amount": 52000000
+       }
+      ],
+      "totalAssets": 236000000,
+      "totalLiabilities": 135000000,
+      "netWorth": 101000000
+     }
+    },
+    "netted": {
+     "owner": {
+      "name": "経営者個人（家計）・相殺の後",
+      "assets": [
+       {
+        "key": "deposit",
+        "label": "預金",
+        "group": "liquid",
+        "amount": 18454006
+       },
+       {
+        "key": "nisa",
+        "label": "NISA",
+        "group": "market",
+        "amount": 10755750
+       },
+       {
+        "key": "mutualAid",
+        "label": "小規模企業共済",
+        "group": "locked",
+        "amount": 12210000
+       },
+       {
+        "key": "land",
+        "label": "土地",
+        "group": "illiquid",
+        "amount": 46898542
+       },
+       {
+        "key": "building",
+        "label": "建物",
+        "group": "illiquid",
+        "amount": 9890909
+       }
+      ],
+      "liabilities": [],
+      "totalAssets": 98209207,
+      "totalLiabilities": 0,
+      "netWorth": 98209207
+     },
+     "company": {
+      "name": "会社（直した額）・相殺の後",
+      "assets": [
+       {
+        "key": "co-cash",
+        "label": "現預金",
+        "group": "liquid",
+        "amount": 67000000
+       },
+       {
+        "key": "co-receivables",
+        "label": "売上債権",
+        "group": "illiquid",
+        "amount": 24000000
+       },
+       {
+        "key": "co-inventory",
+        "label": "在庫",
+        "group": "illiquid",
+        "amount": 11000000
+       },
+       {
+        "key": "co-otherCurrent",
+        "label": "その他の流動資産",
+        "group": "illiquid",
+        "amount": 16000000
+       },
+       {
+        "key": "co-land",
+        "label": "土地",
+        "group": "illiquid",
+        "amount": 57000000
+       },
+       {
+        "key": "co-buildings",
+        "label": "建物など",
+        "group": "illiquid",
+        "amount": 29000000
+       },
+       {
+        "key": "co-investments",
+        "label": "投資など",
+        "group": "illiquid",
+        "amount": 30000000
+       },
+       {
+        "key": "co-otherFixed",
+        "label": "その他の固定資産",
+        "group": "illiquid",
+        "amount": 2000000
+       }
+      ],
+      "liabilities": [
+       {
+        "key": "co-shortDebt",
+        "label": "短期借入金",
+        "group": "debt",
+        "amount": 11000000
+       },
+       {
+        "key": "co-longDebt",
+        "label": "長期借入金",
+        "group": "debt",
+        "amount": 66000000
+       },
+       {
+        "key": "co-otherLiabilities",
+        "label": "その他の負債",
+        "group": "debt",
+        "amount": 52000000
+       }
+      ],
+      "totalAssets": 236000000,
+      "totalLiabilities": 129000000,
+      "netWorth": 107000000
+     }
+    },
+    "combined": {
+     "name": "合算（経営者個人＋会社）",
+     "assets": [
+      {
+       "key": "deposit",
+       "label": "預金",
+       "group": "liquid",
+       "amount": 18454006
+      },
+      {
+       "key": "co-cash",
+       "label": "現預金（会社）",
+       "group": "liquid",
+       "amount": 67000000
+      },
+      {
+       "key": "nisa",
+       "label": "NISA",
+       "group": "market",
+       "amount": 10755750
+      },
+      {
+       "key": "mutualAid",
+       "label": "小規模企業共済",
+       "group": "locked",
+       "amount": 12210000
+      },
+      {
+       "key": "land",
+       "label": "土地",
+       "group": "illiquid",
+       "amount": 46898542
+      },
+      {
+       "key": "building",
+       "label": "建物",
+       "group": "illiquid",
+       "amount": 9890909
+      },
+      {
+       "key": "co-receivables",
+       "label": "売上債権（会社）",
+       "group": "illiquid",
+       "amount": 24000000
+      },
+      {
+       "key": "co-inventory",
+       "label": "在庫（会社）",
+       "group": "illiquid",
+       "amount": 11000000
+      },
+      {
+       "key": "co-otherCurrent",
+       "label": "その他の流動資産（会社）",
+       "group": "illiquid",
+       "amount": 16000000
+      },
+      {
+       "key": "co-land",
+       "label": "土地（会社）",
+       "group": "illiquid",
+       "amount": 57000000
+      },
+      {
+       "key": "co-buildings",
+       "label": "建物など（会社）",
+       "group": "illiquid",
+       "amount": 29000000
+      },
+      {
+       "key": "co-investments",
+       "label": "投資など（会社）",
+       "group": "illiquid",
+       "amount": 30000000
+      },
+      {
+       "key": "co-otherFixed",
+       "label": "その他の固定資産（会社）",
+       "group": "illiquid",
+       "amount": 2000000
+      }
+     ],
+     "liabilities": [
+      {
+       "key": "co-shortDebt",
+       "label": "短期借入金（会社）",
+       "group": "debt",
+       "amount": 11000000
+      },
+      {
+       "key": "co-longDebt",
+       "label": "長期借入金（会社）",
+       "group": "debt",
+       "amount": 66000000
+      },
+      {
+       "key": "co-otherLiabilities",
+       "label": "その他の負債（会社）",
+       "group": "debt",
+       "amount": 52000000
+      }
+     ],
+     "totalAssets": 334209207,
+     "totalLiabilities": 129000000,
+     "netWorth": 205209207
+    }
+   },
+   "pairs": [
+    {
+     "key": "shares",
+     "label": "自社株と資本金",
+     "owner": {
+      "label": "自社株（出資額）",
+      "amount": 10000000
+     },
+     "company": {
+      "label": "資本金（ほかの株主の分を除く）",
+      "amount": 10000000
+     },
+     "matched": true,
+     "difference": 0
+    },
+    {
+     "key": "loanToCompany",
+     "label": "会社への貸付金と、会社の経営者からの借入金",
+     "owner": {
+      "label": "会社への貸付金",
+      "amount": 5000000
+     },
+     "company": {
+      "label": "経営者からの借入金",
+      "amount": 6000000
+     },
+     "matched": false,
+     "difference": -1000000
+    },
+    {
+     "key": "loanFromCompany",
+     "label": "会社からの借入金と、会社の経営者への貸付金",
+     "owner": {
+      "label": "会社からの借入金",
+      "amount": 0
+     },
+     "company": {
+      "label": "経営者への貸付金",
+      "amount": 0
+     },
+     "matched": true,
+     "difference": 0
+    },
+    {
+     "key": "unpaid",
+     "label": "会社への未払金と、会社の経営者への立替金",
+     "owner": {
+      "label": "会社への未払金",
+      "amount": 0
+     },
+     "company": {
+      "label": "経営者への立替金",
+      "amount": 0
+     },
+     "matched": true,
+     "difference": 0
+    }
+   ],
+   "netWorth": {
+    "company": 91000000,
+    "others": 0,
+    "owner": 114209207,
+    "total": 205209207,
+    "parts": [
+     {
+      "key": "netCompany",
+      "label": "会社の財産（剰余金）",
+      "amount": 91000000
+     },
+     {
+      "key": "netOwner",
+      "label": "個人の財産",
+      "amount": 114209207
+     }
+    ]
+   },
+   "indicators": [
+    {
+     "key": "total",
+     "label": "総合（合算）",
+     "cash": 85454006,
+     "monthly": 6954000,
+     "months": 12.3,
+     "text": "目安の6か月分を満たし、12か月分にも届いています。"
+    },
+    {
+     "key": "owner",
+     "label": "個人（家計）",
+     "cash": 18454006,
+     "monthly": 404000,
+     "months": 45.7,
+     "text": "目安の6か月分を満たし、12か月分にも届いています。"
+    },
+    {
+     "key": "company",
+     "label": "会社",
+     "cash": 67000000,
+     "monthly": 6550000,
+     "months": 10.2,
+     "text": "目安の6か月分に届いています。できれば12か月分を目指しましょう。"
+    }
+   ],
+   "stage": {
+    "label": "成熟期",
+    "text": "個人の側を中心に備え、事業の引き継ぎ・相続・退職金の準備を始める時期と考えられます。"
+   },
+   "restated": {
+    "used": true,
+    "rows": [
+     {
+      "key": "inventory",
+      "label": "在庫",
+      "book": 15000000,
+      "adjusted": 11000000
+     },
+     {
+      "key": "buildings",
+      "label": "建物など",
+      "book": 43000000,
+      "adjusted": 29000000
+     },
+     {
+      "key": "land",
+      "label": "土地",
+      "book": 41000000,
+      "adjusted": 57000000
+     }
+    ]
+   },
+   "notices": [
+    "会社への貸付金と、会社の経営者からの借入金: 経営者の側は500万円、会社の側は600万円です。合算では会社の側の額に合わせて見ています。家計の入力に書き漏れがあれば、直してください。",
+    "経営者の連帯保証（6,600万円）は、会社の借入金として合算の負債に入っているので、二重には数えません。"
+   ]
+  }
+ },
+ {
+  "name": "組の額がすべて合う",
+  "sample": "sampleOwnerCompany",
+  "company": {
+   "asOf": "2026-09",
+   "amounts": {
+    "cash": 67000000,
+    "receivables": 24000000,
+    "inventory": 15000000,
+    "otherCurrent": 16000000,
+    "land": 41000000,
+    "buildings": 43000000,
+    "investments": 30000000,
+    "otherFixed": 2000000,
+    "shortDebt": 11000000,
+    "longDebt": 66000000,
+    "loanFromOwner": 5000000,
+    "otherLiabilities": 53000000,
+    "capital": 10000000,
+    "retained": 93000000,
+    "monthlyFixed": 6000000,
+    "monthlyLoanPay": 550000
+   },
+   "stage": "mature",
+   "restated": {
+    "inventory": 11000000,
+    "buildings": 29000000,
+    "land": 57000000
+   }
+  },
+  "expected": {
+   "schema": "combined-bs@1.0",
+   "status": "ok",
+   "asOf": "2026-09",
+   "asOfLabel": "2026年9月末",
+   "householdAt": {
+    "year": 2026,
+    "label": "2026年の年末（現状のプラン。入力した値から）"
+   },
+   "groups": {
+    "liquid": "現預金・すぐ使えるお金",
+    "market": "値動きのある運用",
+    "locked": "引き出せないお金",
+    "illiquid": "そのほかの資産（換金しにくいもの）",
+    "mortgage": "住宅ローン",
+    "propertyLoan": "不動産のローン",
+    "debt": "借入金など"
+   },
+   "steps": {
+    "side": {
+     "owner": {
+      "name": "経営者個人（家計）",
+      "assets": [
+       {
+        "key": "deposit",
+        "label": "預金",
+        "group": "liquid",
+        "amount": 18454006
+       },
+       {
+        "key": "nisa",
+        "label": "NISA",
+        "group": "market",
+        "amount": 10755750
+       },
+       {
+        "key": "mutualAid",
+        "label": "小規模企業共済",
+        "group": "locked",
+        "amount": 12210000
+       },
+       {
+        "key": "land",
+        "label": "土地",
+        "group": "illiquid",
+        "amount": 46898542
+       },
+       {
+        "key": "building",
+        "label": "建物",
+        "group": "illiquid",
+        "amount": 9890909
+       },
+       {
+        "key": "ownShares",
+        "label": "自社株（出資額）",
+        "group": "illiquid",
+        "amount": 10000000
+       },
+       {
+        "key": "loanToCompany",
+        "label": "会社への貸付金",
+        "group": "illiquid",
+        "amount": 5000000
+       }
+      ],
+      "liabilities": [],
+      "totalAssets": 113209207,
+      "totalLiabilities": 0,
+      "netWorth": 113209207
+     },
+     "company": {
+      "name": "会社",
+      "assets": [
+       {
+        "key": "co-cash",
+        "label": "現預金",
+        "group": "liquid",
+        "amount": 67000000
+       },
+       {
+        "key": "co-receivables",
+        "label": "売上債権",
+        "group": "illiquid",
+        "amount": 24000000
+       },
+       {
+        "key": "co-inventory",
+        "label": "在庫",
+        "group": "illiquid",
+        "amount": 15000000
+       },
+       {
+        "key": "co-otherCurrent",
+        "label": "その他の流動資産",
+        "group": "illiquid",
+        "amount": 16000000
+       },
+       {
+        "key": "co-land",
+        "label": "土地",
+        "group": "illiquid",
+        "amount": 41000000
+       },
+       {
+        "key": "co-buildings",
+        "label": "建物など",
+        "group": "illiquid",
+        "amount": 43000000
+       },
+       {
+        "key": "co-investments",
+        "label": "投資など",
+        "group": "illiquid",
+        "amount": 30000000
+       },
+       {
+        "key": "co-otherFixed",
+        "label": "その他の固定資産",
+        "group": "illiquid",
+        "amount": 2000000
+       }
+      ],
+      "liabilities": [
+       {
+        "key": "co-shortDebt",
+        "label": "短期借入金",
+        "group": "debt",
+        "amount": 11000000
+       },
+       {
+        "key": "co-longDebt",
+        "label": "長期借入金",
+        "group": "debt",
+        "amount": 66000000
+       },
+       {
+        "key": "co-loanFromOwner",
+        "label": "経営者からの借入金",
+        "group": "debt",
+        "amount": 5000000
+       },
+       {
+        "key": "co-otherLiabilities",
+        "label": "その他の負債",
+        "group": "debt",
+        "amount": 53000000
+       }
+      ],
+      "totalAssets": 238000000,
+      "totalLiabilities": 135000000,
+      "netWorth": 103000000
+     }
+    },
+    "netted": {
+     "owner": {
+      "name": "経営者個人（家計）・相殺の後",
+      "assets": [
+       {
+        "key": "deposit",
+        "label": "預金",
+        "group": "liquid",
+        "amount": 18454006
+       },
+       {
+        "key": "nisa",
+        "label": "NISA",
+        "group": "market",
+        "amount": 10755750
+       },
+       {
+        "key": "mutualAid",
+        "label": "小規模企業共済",
+        "group": "locked",
+        "amount": 12210000
+       },
+       {
+        "key": "land",
+        "label": "土地",
+        "group": "illiquid",
+        "amount": 46898542
+       },
+       {
+        "key": "building",
+        "label": "建物",
+        "group": "illiquid",
+        "amount": 9890909
+       }
+      ],
+      "liabilities": [],
+      "totalAssets": 98209207,
+      "totalLiabilities": 0,
+      "netWorth": 98209207
+     },
+     "company": {
+      "name": "会社・相殺の後",
+      "assets": [
+       {
+        "key": "co-cash",
+        "label": "現預金",
+        "group": "liquid",
+        "amount": 67000000
+       },
+       {
+        "key": "co-receivables",
+        "label": "売上債権",
+        "group": "illiquid",
+        "amount": 24000000
+       },
+       {
+        "key": "co-inventory",
+        "label": "在庫",
+        "group": "illiquid",
+        "amount": 15000000
+       },
+       {
+        "key": "co-otherCurrent",
+        "label": "その他の流動資産",
+        "group": "illiquid",
+        "amount": 16000000
+       },
+       {
+        "key": "co-land",
+        "label": "土地",
+        "group": "illiquid",
+        "amount": 41000000
+       },
+       {
+        "key": "co-buildings",
+        "label": "建物など",
+        "group": "illiquid",
+        "amount": 43000000
+       },
+       {
+        "key": "co-investments",
+        "label": "投資など",
+        "group": "illiquid",
+        "amount": 30000000
+       },
+       {
+        "key": "co-otherFixed",
+        "label": "その他の固定資産",
+        "group": "illiquid",
+        "amount": 2000000
+       }
+      ],
+      "liabilities": [
+       {
+        "key": "co-shortDebt",
+        "label": "短期借入金",
+        "group": "debt",
+        "amount": 11000000
+       },
+       {
+        "key": "co-longDebt",
+        "label": "長期借入金",
+        "group": "debt",
+        "amount": 66000000
+       },
+       {
+        "key": "co-otherLiabilities",
+        "label": "その他の負債",
+        "group": "debt",
+        "amount": 53000000
+       }
+      ],
+      "totalAssets": 238000000,
+      "totalLiabilities": 130000000,
+      "netWorth": 108000000
+     }
+    },
+    "combined": {
+     "name": "合算（経営者個人＋会社）",
+     "assets": [
+      {
+       "key": "deposit",
+       "label": "預金",
+       "group": "liquid",
+       "amount": 18454006
+      },
+      {
+       "key": "co-cash",
+       "label": "現預金（会社）",
+       "group": "liquid",
+       "amount": 67000000
+      },
+      {
+       "key": "nisa",
+       "label": "NISA",
+       "group": "market",
+       "amount": 10755750
+      },
+      {
+       "key": "mutualAid",
+       "label": "小規模企業共済",
+       "group": "locked",
+       "amount": 12210000
+      },
+      {
+       "key": "land",
+       "label": "土地",
+       "group": "illiquid",
+       "amount": 46898542
+      },
+      {
+       "key": "building",
+       "label": "建物",
+       "group": "illiquid",
+       "amount": 9890909
+      },
+      {
+       "key": "co-receivables",
+       "label": "売上債権（会社）",
+       "group": "illiquid",
+       "amount": 24000000
+      },
+      {
+       "key": "co-inventory",
+       "label": "在庫（会社）",
+       "group": "illiquid",
+       "amount": 15000000
+      },
+      {
+       "key": "co-otherCurrent",
+       "label": "その他の流動資産（会社）",
+       "group": "illiquid",
+       "amount": 16000000
+      },
+      {
+       "key": "co-land",
+       "label": "土地（会社）",
+       "group": "illiquid",
+       "amount": 41000000
+      },
+      {
+       "key": "co-buildings",
+       "label": "建物など（会社）",
+       "group": "illiquid",
+       "amount": 43000000
+      },
+      {
+       "key": "co-investments",
+       "label": "投資など（会社）",
+       "group": "illiquid",
+       "amount": 30000000
+      },
+      {
+       "key": "co-otherFixed",
+       "label": "その他の固定資産（会社）",
+       "group": "illiquid",
+       "amount": 2000000
+      }
+     ],
+     "liabilities": [
+      {
+       "key": "co-shortDebt",
+       "label": "短期借入金（会社）",
+       "group": "debt",
+       "amount": 11000000
+      },
+      {
+       "key": "co-longDebt",
+       "label": "長期借入金（会社）",
+       "group": "debt",
+       "amount": 66000000
+      },
+      {
+       "key": "co-otherLiabilities",
+       "label": "その他の負債（会社）",
+       "group": "debt",
+       "amount": 53000000
+      }
+     ],
+     "totalAssets": 336209207,
+     "totalLiabilities": 130000000,
+     "netWorth": 206209207
+    }
+   },
+   "pairs": [
+    {
+     "key": "shares",
+     "label": "自社株と資本金",
+     "owner": {
+      "label": "自社株（出資額）",
+      "amount": 10000000
+     },
+     "company": {
+      "label": "資本金（ほかの株主の分を除く）",
+      "amount": 10000000
+     },
+     "matched": true,
+     "difference": 0
+    },
+    {
+     "key": "loanToCompany",
+     "label": "会社への貸付金と、会社の経営者からの借入金",
+     "owner": {
+      "label": "会社への貸付金",
+      "amount": 5000000
+     },
+     "company": {
+      "label": "経営者からの借入金",
+      "amount": 5000000
+     },
+     "matched": true,
+     "difference": 0
+    },
+    {
+     "key": "loanFromCompany",
+     "label": "会社からの借入金と、会社の経営者への貸付金",
+     "owner": {
+      "label": "会社からの借入金",
+      "amount": 0
+     },
+     "company": {
+      "label": "経営者への貸付金",
+      "amount": 0
+     },
+     "matched": true,
+     "difference": 0
+    },
+    {
+     "key": "unpaid",
+     "label": "会社への未払金と、会社の経営者への立替金",
+     "owner": {
+      "label": "会社への未払金",
+      "amount": 0
+     },
+     "company": {
+      "label": "経営者への立替金",
+      "amount": 0
+     },
+     "matched": true,
+     "difference": 0
+    }
+   ],
+   "netWorth": {
+    "company": 93000000,
+    "others": 0,
+    "owner": 113209207,
+    "total": 206209207,
+    "parts": [
+     {
+      "key": "netCompany",
+      "label": "会社の財産（剰余金）",
+      "amount": 93000000
+     },
+     {
+      "key": "netOwner",
+      "label": "個人の財産",
+      "amount": 113209207
+     }
+    ]
+   },
+   "indicators": [
+    {
+     "key": "total",
+     "label": "総合（合算）",
+     "cash": 85454006,
+     "monthly": 6954000,
+     "months": 12.3,
+     "text": "目安の6か月分を満たし、12か月分にも届いています。"
+    },
+    {
+     "key": "owner",
+     "label": "個人（家計）",
+     "cash": 18454006,
+     "monthly": 404000,
+     "months": 45.7,
+     "text": "目安の6か月分を満たし、12か月分にも届いています。"
+    },
+    {
+     "key": "company",
+     "label": "会社",
+     "cash": 67000000,
+     "monthly": 6550000,
+     "months": 10.2,
+     "text": "目安の6か月分に届いています。できれば12か月分を目指しましょう。"
+    }
+   ],
+   "stage": {
+    "label": "成熟期",
+    "text": "個人の側を中心に備え、事業の引き継ぎ・相続・退職金の準備を始める時期と考えられます。"
+   },
+   "restated": {
+    "used": false,
+    "rows": [
+     {
+      "key": "inventory",
+      "label": "在庫",
+      "book": 15000000,
+      "adjusted": 11000000
+     },
+     {
+      "key": "buildings",
+      "label": "建物など",
+      "book": 43000000,
+      "adjusted": 29000000
+     },
+     {
+      "key": "land",
+      "label": "土地",
+      "book": 41000000,
+      "adjusted": 57000000
+     }
+    ]
+   },
+   "notices": [
+    "経営者の連帯保証（6,600万円）は、会社の借入金として合算の負債に入っているので、二重には数えません。"
+   ]
+  }
+ },
+ {
+  "name": "剰余金がマイナス（純資産の内訳を箱に積まない）",
+  "sample": "sampleOwnerCompany",
+  "company": {
+   "asOf": "2026-09",
+   "amounts": {
+    "cash": 5000000,
+    "receivables": 0,
+    "inventory": 15000000,
+    "otherCurrent": 0,
+    "land": 0,
+    "buildings": 43000000,
+    "investments": 0,
+    "otherFixed": 2000000,
+    "shortDebt": 11000000,
+    "longDebt": 66000000,
+    "loanFromOwner": 6000000,
+    "otherLiabilities": 52000000,
+    "capital": 10000000,
+    "retained": -20000000,
+    "monthlyFixed": 6000000,
+    "monthlyLoanPay": 550000
+   },
+   "stage": "mature",
+   "restated": {
+    "inventory": 11000000,
+    "buildings": 29000000,
+    "land": 57000000
+   }
+  },
+  "expected": {
+   "schema": "combined-bs@1.0",
+   "status": "ok",
+   "asOf": "2026-09",
+   "asOfLabel": "2026年9月末",
+   "householdAt": {
+    "year": 2026,
+    "label": "2026年の年末（現状のプラン。入力した値から）"
+   },
+   "groups": {
+    "liquid": "現預金・すぐ使えるお金",
+    "market": "値動きのある運用",
+    "locked": "引き出せないお金",
+    "illiquid": "そのほかの資産（換金しにくいもの）",
+    "mortgage": "住宅ローン",
+    "propertyLoan": "不動産のローン",
+    "debt": "借入金など"
+   },
+   "steps": {
+    "side": {
+     "owner": {
+      "name": "経営者個人（家計）",
+      "assets": [
+       {
+        "key": "deposit",
+        "label": "預金",
+        "group": "liquid",
+        "amount": 18454006
+       },
+       {
+        "key": "nisa",
+        "label": "NISA",
+        "group": "market",
+        "amount": 10755750
+       },
+       {
+        "key": "mutualAid",
+        "label": "小規模企業共済",
+        "group": "locked",
+        "amount": 12210000
+       },
+       {
+        "key": "land",
+        "label": "土地",
+        "group": "illiquid",
+        "amount": 46898542
+       },
+       {
+        "key": "building",
+        "label": "建物",
+        "group": "illiquid",
+        "amount": 9890909
+       },
+       {
+        "key": "ownShares",
+        "label": "自社株（出資額）",
+        "group": "illiquid",
+        "amount": 10000000
+       },
+       {
+        "key": "loanToCompany",
+        "label": "会社への貸付金",
+        "group": "illiquid",
+        "amount": 5000000
+       }
+      ],
+      "liabilities": [],
+      "totalAssets": 113209207,
+      "totalLiabilities": 0,
+      "netWorth": 113209207
+     },
+     "company": {
+      "name": "会社",
+      "assets": [
+       {
+        "key": "co-cash",
+        "label": "現預金",
+        "group": "liquid",
+        "amount": 5000000
+       },
+       {
+        "key": "co-inventory",
+        "label": "在庫",
+        "group": "illiquid",
+        "amount": 15000000
+       },
+       {
+        "key": "co-buildings",
+        "label": "建物など",
+        "group": "illiquid",
+        "amount": 43000000
+       },
+       {
+        "key": "co-otherFixed",
+        "label": "その他の固定資産",
+        "group": "illiquid",
+        "amount": 2000000
+       }
+      ],
+      "liabilities": [
+       {
+        "key": "co-shortDebt",
+        "label": "短期借入金",
+        "group": "debt",
+        "amount": 11000000
+       },
+       {
+        "key": "co-longDebt",
+        "label": "長期借入金",
+        "group": "debt",
+        "amount": 66000000
+       },
+       {
+        "key": "co-loanFromOwner",
+        "label": "経営者からの借入金",
+        "group": "debt",
+        "amount": 6000000
+       },
+       {
+        "key": "co-otherLiabilities",
+        "label": "その他の負債",
+        "group": "debt",
+        "amount": 52000000
+       }
+      ],
+      "totalAssets": 65000000,
+      "totalLiabilities": 135000000,
+      "netWorth": -70000000
+     }
+    },
+    "netted": {
+     "owner": {
+      "name": "経営者個人（家計）・相殺の後",
+      "assets": [
+       {
+        "key": "deposit",
+        "label": "預金",
+        "group": "liquid",
+        "amount": 18454006
+       },
+       {
+        "key": "nisa",
+        "label": "NISA",
+        "group": "market",
+        "amount": 10755750
+       },
+       {
+        "key": "mutualAid",
+        "label": "小規模企業共済",
+        "group": "locked",
+        "amount": 12210000
+       },
+       {
+        "key": "land",
+        "label": "土地",
+        "group": "illiquid",
+        "amount": 46898542
+       },
+       {
+        "key": "building",
+        "label": "建物",
+        "group": "illiquid",
+        "amount": 9890909
+       }
+      ],
+      "liabilities": [],
+      "totalAssets": 98209207,
+      "totalLiabilities": 0,
+      "netWorth": 98209207
+     },
+     "company": {
+      "name": "会社・相殺の後",
+      "assets": [
+       {
+        "key": "co-cash",
+        "label": "現預金",
+        "group": "liquid",
+        "amount": 5000000
+       },
+       {
+        "key": "co-inventory",
+        "label": "在庫",
+        "group": "illiquid",
+        "amount": 15000000
+       },
+       {
+        "key": "co-buildings",
+        "label": "建物など",
+        "group": "illiquid",
+        "amount": 43000000
+       },
+       {
+        "key": "co-otherFixed",
+        "label": "その他の固定資産",
+        "group": "illiquid",
+        "amount": 2000000
+       }
+      ],
+      "liabilities": [
+       {
+        "key": "co-shortDebt",
+        "label": "短期借入金",
+        "group": "debt",
+        "amount": 11000000
+       },
+       {
+        "key": "co-longDebt",
+        "label": "長期借入金",
+        "group": "debt",
+        "amount": 66000000
+       },
+       {
+        "key": "co-otherLiabilities",
+        "label": "その他の負債",
+        "group": "debt",
+        "amount": 52000000
+       }
+      ],
+      "totalAssets": 65000000,
+      "totalLiabilities": 129000000,
+      "netWorth": -64000000
+     }
+    },
+    "combined": {
+     "name": "合算（経営者個人＋会社）",
+     "assets": [
+      {
+       "key": "deposit",
+       "label": "預金",
+       "group": "liquid",
+       "amount": 18454006
+      },
+      {
+       "key": "co-cash",
+       "label": "現預金（会社）",
+       "group": "liquid",
+       "amount": 5000000
+      },
+      {
+       "key": "nisa",
+       "label": "NISA",
+       "group": "market",
+       "amount": 10755750
+      },
+      {
+       "key": "mutualAid",
+       "label": "小規模企業共済",
+       "group": "locked",
+       "amount": 12210000
+      },
+      {
+       "key": "land",
+       "label": "土地",
+       "group": "illiquid",
+       "amount": 46898542
+      },
+      {
+       "key": "building",
+       "label": "建物",
+       "group": "illiquid",
+       "amount": 9890909
+      },
+      {
+       "key": "co-inventory",
+       "label": "在庫（会社）",
+       "group": "illiquid",
+       "amount": 15000000
+      },
+      {
+       "key": "co-buildings",
+       "label": "建物など（会社）",
+       "group": "illiquid",
+       "amount": 43000000
+      },
+      {
+       "key": "co-otherFixed",
+       "label": "その他の固定資産（会社）",
+       "group": "illiquid",
+       "amount": 2000000
+      }
+     ],
+     "liabilities": [
+      {
+       "key": "co-shortDebt",
+       "label": "短期借入金（会社）",
+       "group": "debt",
+       "amount": 11000000
+      },
+      {
+       "key": "co-longDebt",
+       "label": "長期借入金（会社）",
+       "group": "debt",
+       "amount": 66000000
+      },
+      {
+       "key": "co-otherLiabilities",
+       "label": "その他の負債（会社）",
+       "group": "debt",
+       "amount": 52000000
+      }
+     ],
+     "totalAssets": 163209207,
+     "totalLiabilities": 129000000,
+     "netWorth": 34209207
+    }
+   },
+   "pairs": [
+    {
+     "key": "shares",
+     "label": "自社株と資本金",
+     "owner": {
+      "label": "自社株（出資額）",
+      "amount": 10000000
+     },
+     "company": {
+      "label": "資本金（ほかの株主の分を除く）",
+      "amount": 10000000
+     },
+     "matched": true,
+     "difference": 0
+    },
+    {
+     "key": "loanToCompany",
+     "label": "会社への貸付金と、会社の経営者からの借入金",
+     "owner": {
+      "label": "会社への貸付金",
+      "amount": 5000000
+     },
+     "company": {
+      "label": "経営者からの借入金",
+      "amount": 6000000
+     },
+     "matched": false,
+     "difference": -1000000
+    },
+    {
+     "key": "loanFromCompany",
+     "label": "会社からの借入金と、会社の経営者への貸付金",
+     "owner": {
+      "label": "会社からの借入金",
+      "amount": 0
+     },
+     "company": {
+      "label": "経営者への貸付金",
+      "amount": 0
+     },
+     "matched": true,
+     "difference": 0
+    },
+    {
+     "key": "unpaid",
+     "label": "会社への未払金と、会社の経営者への立替金",
+     "owner": {
+      "label": "会社への未払金",
+      "amount": 0
+     },
+     "company": {
+      "label": "経営者への立替金",
+      "amount": 0
+     },
+     "matched": true,
+     "difference": 0
+    }
+   ],
+   "netWorth": {
+    "company": -80000000,
+    "others": 0,
+    "owner": 114209207,
+    "total": 34209207,
+    "parts": null
+   },
+   "indicators": [
+    {
+     "key": "total",
+     "label": "総合（合算）",
+     "cash": 23454006,
+     "monthly": 6954000,
+     "months": 3.4,
+     "text": "目安の6か月分より少なめです。まず6か月分を目指しましょう。"
+    },
+    {
+     "key": "owner",
+     "label": "個人（家計）",
+     "cash": 18454006,
+     "monthly": 404000,
+     "months": 45.7,
+     "text": "目安の6か月分を満たし、12か月分にも届いています。"
+    },
+    {
+     "key": "company",
+     "label": "会社",
+     "cash": 5000000,
+     "monthly": 6550000,
+     "months": 0.8,
+     "text": "目安の6か月分より少なめです。まず3か月分、次に6か月分を目指しましょう。"
+    }
+   ],
+   "stage": {
+    "label": "成熟期",
+    "text": "個人の側を中心に備え、事業の引き継ぎ・相続・退職金の準備を始める時期と考えられます。"
+   },
+   "restated": {
+    "used": false,
+    "rows": [
+     {
+      "key": "inventory",
+      "label": "在庫",
+      "book": 15000000,
+      "adjusted": 11000000
+     },
+     {
+      "key": "buildings",
+      "label": "建物など",
+      "book": 43000000,
+      "adjusted": 29000000
+     },
+     {
+      "key": "land",
+      "label": "土地",
+      "book": 0,
+      "adjusted": 57000000
+     }
+    ]
+   },
+   "notices": [
+    "会社への貸付金と、会社の経営者からの借入金: 経営者の側は500万円、会社の側は600万円です。合算では会社の側の額に合わせて見ています。家計の入力に書き漏れがあれば、直してください。",
+    "会社の資産の合計と、負債と純資産（資本金・剰余金）の合計が6,000万円違います。図では剰余金を「資産−負債−資本金」で見ています。試算表の数字を確かめてください。",
+    "経営者の連帯保証（6,600万円）は、会社の借入金として合算の負債に入っているので、二重には数えません。"
+   ]
+  }
+ }
+]

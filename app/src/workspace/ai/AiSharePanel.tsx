@@ -13,7 +13,7 @@ import { CloseX, useEscClose } from "../../presentation/CloseX.tsx";
 import type { AiConsentDecision, AiConsentMethod, AiHost, AiHouseholdView, AiStatus } from "../../engine/host.ts";
 import { listDateWritten, proseDateWritten } from "../../dates.ts";
 import { NotesOptions } from "./AiNotesOptions.tsx";
-import { aiDocumentsUseOf, aiMessage, aiNotesUseOf, maskWords, NOTES_BLOCKED_TEXT, NOTES_PAUSED_TEXT, notesRecordText, aiUseAllowed, aiUseOf, codeOf, consentCoversDocuments, consentMethods, DECISION_LABELS, dateTimeProse, dateTimeText, durationText, END_REASONS, grantStateText, itemName, METHODS, methodLabel, readCount, remainingText, shareState, SHARE_STATE_TEXT, todayText } from "./model.ts";
+import { aiDocumentsUseOf, aiMessage, aiNotesUseOf, maskWords, NOTES_BLOCKED_TEXT, NOTES_PAUSED_TEXT, notesRecordText, aiUseAllowed, aiUseOf, codeOf, COMBINED_SHARE_NOTE, consentCoversDocuments, consentMethods, DECISION_LABELS, dateTimeProse, dateTimeText, durationText, END_REASONS, grantStateText, itemName, METHODS, methodLabel, readCount, remainingText, shareState, SHARE_STATE_TEXT, todayText } from "./model.ts";
 
 export type AiPanelTab = "consent" | "records";
 
@@ -27,6 +27,8 @@ export interface AiSharePanelProps {
   onOpenConnector: () => void;
   onClose: () => void;
   initialTab?: AiPanelTab;
+  /** 合算BS の会社の数字も AI が読める世帯か（画面で合算BS が出て、会社の数字を入れた世帯。0264） */
+  combinedBs?: boolean;
 }
 
 interface ConsentForm {
@@ -324,6 +326,11 @@ export function AiSharePanel(p: AiSharePanelProps) {
                 {v.share.notesPaused === true ? <p class="in-note" data-ai-sharing-notes-paused>{NOTES_PAUSED_TEXT}</p> : null}
                 {noDocuments ? <p class="in-note" data-ai-sharing-no-documents>{NO_DOCUMENTS_NOTE}</p> : null}
                 {use === "officePolicy" ? <p class="in-note" data-ai-sharing-office>{OFFICE_POLICY_NOTE}</p> : null}
+                {p.combinedBs === true ? (
+                  <p class="in-note" data-ai-sharing-combined>
+                    {COMBINED_SHARE_NOTE}
+                  </p>
+                ) : null}
                 <button type="button" class="btn danger" disabled={busy} onClick={() => void run(() => p.ai.stopShare(p.householdId), "共有を取り消しました")} data-ai-stop>
                   共有を取り消す
                 </button>
@@ -382,6 +389,7 @@ export function AiSharePanel(p: AiSharePanelProps) {
                   <li>取り消しで止まるのは今後の読み取りだけです。すでに送った内容は、AIの会社の側に残ります。</li>
                   {noDocuments ? <li data-ai-share-no-documents>{NO_DOCUMENTS_NOTE}</li> : null}
                   {use === "officePolicy" ? <li data-ai-share-office>{OFFICE_POLICY_NOTE}</li> : null}
+                  {p.combinedBs === true ? <li data-ai-share-combined>{COMBINED_SHARE_NOTE}</li> : null}
                 </ul>
                 <div class="ai-actions">
                   <button type="submit" class="btn primary" disabled={busy || destination.trim() === "" || (v.aiNotesUse !== undefined && notesOn && aiUseAllowed(aiNotesUseOf(v)) && lookedWords !== words)} data-ai-share-start>

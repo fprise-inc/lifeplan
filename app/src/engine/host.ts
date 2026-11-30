@@ -603,6 +603,8 @@ export interface AiNotesPreview {
   customerNo: string;
   texts: { item: string; author: string; text: string; spans: [number, number][] }[];
   suspects: string[];
+  /** 合算BS の会社の数字も AI が読めるか（0264。無い本体は false と同じ） */
+  combinedBs?: boolean;
 }
 
 /** まとめて渡すときに渡さなかった世帯の理由（0248） */

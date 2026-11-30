@@ -18,7 +18,7 @@ import { group } from "../../presentation/format.ts";
 import type { YenBasis } from "../input/units.ts";
 
 /** 入力項目の外で縮約版に入る項目の名前（AIに渡した記録・共有の画面の「渡す項目」。0195） */
-const EXTRA_ITEM_LABELS: Record<string, string> = { postRetirement: "定年後の働き方の条件" };
+const EXTRA_ITEM_LABELS: Record<string, string> = { postRetirement: "定年後の働き方の条件", "combinedBs.company": "会社の数字（合算BS）" };
 
 /** 入力項目IDの短い名前。知らない ID はそのまま */
 export const itemName = (id: string): string => ITEM_LABELS[id] || EXTRA_ITEM_LABELS[id] || id;

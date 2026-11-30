@@ -98,7 +98,7 @@ pub fn prepare(request: &str, office: &str) -> Result<String, String> {
 }
 
 /// 計算の答えの主な数字と家族の年齢（画面の「プランを比較」の数え方と表の年齢の行と同じ関数。app/src/connector/summary.ts。0194）を、
-/// 計算と同じ固めた新しい実行環境で動かす。preview は表示の形の計算の出力、request は計算の前の処理を当てる前の要求（数字の根拠と同じ）、
+/// 計算と同じ固めた新しい実行環境で動かす。preview は表示の形の計算の出力、request は計算の前の処理をする前の要求（数字の根拠と同じ）、
 /// args は年齢など。戻り値は JSON の文字
 pub fn summarize(preview: &str, request: &str, args: &str) -> Result<String, String> {
     let run = || -> Result<String, engine_host::HostError> {
@@ -153,8 +153,20 @@ pub fn table(args: &str) -> Result<String, String> {
     run().map_err(|e| e.code().to_owned())
 }
 
+/// 合算BS（経営者個人と会社のバランスシート。資産と負債のタブの見るもの・提案書の章と同じ束の部品。app/src/connector/combined.ts。0264）を、
+/// 計算と同じ固めた新しい実行環境で作る。preview は現状のプランの表示の形の計算の出力、request は計算の前の処理をする前の要求、
+/// company は会社の数字（アプリ本体が出す条件を確認して渡した物）。戻り値は JSON の文字（status: ok・noExecutive・noCompany・noHousehold）
+pub fn combined(preview: &str, request: &str, company: &str) -> Result<String, String> {
+    let run = || -> Result<String, engine_host::HostError> {
+        let sandbox = Sandbox::new(&Limits::DEFAULT)?;
+        sandbox.eval_script(assets::EXPLAIN_JS)?;
+        sandbox.call_function("FinanciaExplain", "combined", (preview, request, company))
+    };
+    run().map_err(|e| e.code().to_owned())
+}
+
 /// 年金の見込みの写しの要求（画面の比較の表の年金の行と同じ。app/src/connector/summary.ts の pensionRequests。0199）を、
-/// 計算と同じ固めた新しい実行環境で作る。request は計算の前の処理を当てる前の要求。戻り値は `{ std, claimed }` の JSON の文字
+/// 計算と同じ固めた新しい実行環境で作る。request は計算の前の処理をする前の要求。戻り値は `{ std, claimed }` の JSON の文字
 pub fn pension_requests(request: &str) -> Result<String, String> {
     let run = || -> Result<String, engine_host::HostError> {
         let sandbox = Sandbox::new(&Limits::DEFAULT)?;

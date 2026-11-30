@@ -85,6 +85,7 @@ fn source(id: &str, with_texts: bool) -> SharedHouseholdSource {
         fictional: false,
         entered: None,
         followup: None,
+        combined_bs: None,
     }
 }
 
@@ -197,6 +198,7 @@ async fn standalone_tools_work_without_the_app() {
         "list_shared_households",
         "get_shared_household",
         "summarize_shared_households",
+        "get_combined_bs",
         "propose_scenario",
         "propose_inputs",
         "propose_feature_code",
@@ -330,6 +332,7 @@ async fn standalone_tools_work_without_the_app() {
         ("list_shared_households", json!({})),
         ("get_shared_household", json!({ "share_id": "s-1" })),
         ("summarize_shared_households", json!({})),
+        ("get_combined_bs", json!({ "share_id": "s-1" })),
         ("calculate", json!({ "share_id": "s-1" })),
         (
             "explain_value",
@@ -4107,6 +4110,163 @@ async fn compare_shared_households() {
     ep.shutdown();
     c.cancel().await.unwrap();
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 合算BS（get_combined_bs。0264）: 出す条件（機能を有効にするコード → 事務所の設定の印 → 役員として働く人のいる世帯 → 会社の数字）を画面と
+/// 同じ順で確認し、満たす世帯だけ、画面の資産と負債のタブの見るものと同じ答え（app/test/connector-combined.test.ts が作る見本）を返す。
+/// 満たさない世帯は理由を返し、世帯の中身を渡さず記録にも残さない。コードの無い事務所への答えに、コードのことを書かない
+#[tokio::test(flavor = "multi_thread")]
+async fn combined_bs_for_a_shared_household() {
+    let dir = temp_dir("combined-bs");
+    let clock = ManualClock::new(1_792_198_923_000);
+    let reg = Arc::new(ShareRegistry::with_clock(Arc::new(clock.clone())));
+    // 事務所の既定値の見せ方だけの欄（コードと印）。テストの中で切り替える
+    let office = Arc::new(std::sync::Mutex::new(
+        json!({ "features": { "combinedBs": true }, "featureCodes": ["combinedBs"] }),
+    ));
+    let o = office.clone();
+    reg.set_office_display(Some(Arc::new(move || Some(o.lock().unwrap().clone()))));
+    let ep = AppEndpoint::start(reg.clone(), VERSION, &dir).unwrap();
+    let (c, _) = connect(&dir).await;
+
+    let p = repo().join("crates/lifeplan/tests/fixtures/combined-bs/expected.json");
+    let cases: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
+    assert!(cases.len() >= 4);
+    let mut shared: Vec<(String, String)> = Vec::new();
+    for (i, case) in cases.iter().enumerate() {
+        let name = case["name"].as_str().unwrap();
+        let mut s = source(case["sample"].as_str().unwrap(), false);
+        s.household_id = format!("5b0c9e4e-1f1a-4b8e-9a51-3d2f7c6e8a{i:02}");
+        s.combined_bs = Some(case["company"].clone());
+        let g = reg.grant(s.clone(), grant_opts()).unwrap();
+        let got = call_ok(&c, "get_combined_bs", json!({ "share_id": g.share_id })).await;
+        assert_eq!(got["available"], true, "{name}: {got}");
+        assert_eq!(got["shareId"], json!(g.share_id));
+        assert_eq!(got["alias"], json!(g.alias));
+        assert!(got["note"].as_str().unwrap().contains("将来の時点"));
+        assert!(got.get("status").is_none());
+        // 画面の見るものと同じ答え（見本と項目ごとに同じ）
+        for (k, v) in case["expected"].as_object().unwrap() {
+            if k != "status" {
+                assert_eq!(&got[k], v, "{name}: {k} が画面と違います");
+            }
+        }
+        // 顧客番号・内部ID・メモ・人が書いた文は渡らない
+        let text = got.to_string();
+        for secret in [
+            s.household_id.as_str(),
+            CUSTOMER_NUMBER,
+            MEMO,
+            "上のお子さん",
+        ] {
+            assert!(!text.contains(secret), "{name}: {secret} が渡っています");
+        }
+        // 読んだことが記録に残る（項目に会社の数字 combinedBs.company を足す）
+        let rec = reg.records(&s.household_id);
+        let reads: Vec<_> = rec[0]
+            .reads
+            .iter()
+            .filter(|r| r.tool == "get_combined_bs")
+            .collect();
+        assert_eq!(reads.len(), 1, "{name}");
+        assert!(reads[0].fields.iter().any(|f| f == "combinedBs.company"));
+        assert!(reads[0].fields.iter().any(|f| f.starts_with("account.")));
+        assert!(reads[0].digest.starts_with("sha256:"));
+        shared.push((g.share_id.clone(), s.household_id.clone()));
+    }
+    // 会社の数字が違えば中身の指紋も違う
+    let digest = |id: &str| {
+        reg.records(id)[0]
+            .reads
+            .iter()
+            .find(|r| r.tool == "get_combined_bs")
+            .unwrap()
+            .digest
+            .clone()
+    };
+    assert_ne!(digest(&shared[0].1), digest(&shared[1].1));
+
+    // 出さない世帯: 理由と短い文を返し、世帯の中身は渡さない（記録にも残さない）
+    let (sid, hid) = shared[0].clone();
+    let reads_now = |id: &str| reg.records(id)[0].reads.len();
+    let before = reads_now(&hid);
+    let ask = |office_now: Value| {
+        *office.lock().unwrap() = office_now;
+    };
+    let check = |got: &Value, reason: &str| {
+        assert_eq!(got["available"], false, "{got}");
+        assert_eq!(got["reason"], reason, "{got}");
+        assert!(got["message"].as_str().is_some_and(|m| !m.is_empty()));
+        assert!(
+            got.get("input").is_none() && got.get("steps").is_none(),
+            "{got}"
+        );
+        assert!(!got.to_string().contains("67000000"), "{got}");
+    };
+    // コードが無い（印は付いている）・コードも印も無い: 使っていない。コードのことは書かない
+    for o in [
+        json!({ "features": { "combinedBs": true }, "featureCodes": [] }),
+        json!({ "features": { "combinedBs": false }, "featureCodes": [] }),
+    ] {
+        ask(o);
+        let got = call_ok(&c, "get_combined_bs", json!({ "share_id": sid })).await;
+        check(&got, "notUsed");
+        assert!(!got.to_string().contains("コード"), "{got}");
+    }
+    // コードはあるが印が無い: 印の場所を案内する
+    ask(json!({ "features": { "combinedBs": false }, "featureCodes": ["combinedBs"] }));
+    let got = call_ok(&c, "get_combined_bs", json!({ "share_id": sid })).await;
+    check(&got, "officeOff");
+    assert!(got["message"]
+        .as_str()
+        .unwrap()
+        .contains("法人経営者向けの機能"));
+    // 事務所の既定値を読めない（アプリが読めない・欄が無い）: 使っていないとみる
+    ask(Value::Null);
+    let got = call_ok(&c, "get_combined_bs", json!({ "share_id": sid })).await;
+    check(&got, "notUsed");
+    assert_eq!(reads_now(&hid), before, "出さないときは記録に残さない");
+    ask(json!({ "features": { "combinedBs": true }, "featureCodes": ["combinedBs"] }));
+
+    // 役員として働く人のいない世帯（会社の数字が入っていても）
+    let mut s = source("salariedCoupleTwoKids", false);
+    s.household_id = "7d1f0c2a-3b4c-4d5e-8f60-718293a4b5c6".into();
+    s.combined_bs = Some(cases[0]["company"].clone());
+    let g = reg.grant(s, grant_opts()).unwrap();
+    let got = call_ok(&c, "get_combined_bs", json!({ "share_id": g.share_id })).await;
+    check(&got, "noExecutive");
+    assert!(got["message"].as_str().unwrap().contains("会社役員"));
+    // 会社の数字が空（無い・額がすべて0・基準日だけ）
+    for (i, company) in [
+        None,
+        Some(json!({ "amounts": { "cash": 0 } })),
+        Some(json!({ "asOf": "2026-09" })),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut s = source("sampleOwnerCompany", false);
+        s.household_id = format!("1e2d3c4b-5a69-4788-9a0b-c1d2e3f405{i:02}");
+        s.combined_bs = company;
+        let g = reg.grant(s, grant_opts()).unwrap();
+        let got = call_ok(&c, "get_combined_bs", json!({ "share_id": g.share_id })).await;
+        check(&got, "noCompany");
+    }
+    // 宣言に合わない値だけ（アプリ本体は形を落とさない数の物も、接続口が束の宣言で確認して捨てる）
+    let mut s = source("sampleOwnerCompany", false);
+    s.household_id = "1e2d3c4b-5a69-4788-9a0b-c1d2e3f40599".into();
+    s.combined_bs = Some(json!({ "amounts": { "cash": -5, "nope": 3 } }));
+    let g = reg.grant(s, grant_opts()).unwrap();
+    let got = call_ok(&c, "get_combined_bs", json!({ "share_id": g.share_id })).await;
+    check(&got, "noCompany");
+
+    // 取り消した後・知らない共有 ID は、ほかの世帯の道具と同じく断る
+    assert!(reg.revoke(&sid));
+    let (err, msg) = call(&c, "get_combined_bs", json!({ "share_id": sid })).await;
+    assert!(err, "{msg}");
+    let (err, _) = call(&c, "get_combined_bs", json!({ "share_id": "s-unknown" })).await;
+    assert!(err);
+    drop(ep);
 }
 
 /// 顧客のフォローの要約（summarize_shared_households。0248）: 1世帯1行で、区分・前回の面談の日・控えと次の面談の目安・印の数・

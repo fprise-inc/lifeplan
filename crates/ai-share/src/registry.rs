@@ -3,6 +3,7 @@
 
 use crate::basis::{ai_documents_use, ai_notes_use, ai_use, AiUse};
 use crate::clock::{iso8601, Clock, SystemClock};
+use crate::combined::{self, CombinedState, COMBINED_FIELDS};
 use crate::display;
 use crate::display_proposals::{
     self, DisplayCandidate, HouseholdDisplayCandidate, HouseholdDisplayPending,
@@ -203,6 +204,15 @@ pub const FOLLOWUP_FIELDS: [&str; 5] = [
     "followup.lastSnapshotMonth",
     "followup.recheckMarks",
 ];
+
+/// 世帯を読む依頼の返事に添える物（縮約版の外の材料）
+enum Extra {
+    None,
+    /// 顧客のフォローの要約の材料（0248）
+    Followup,
+    /// 合算BS の会社の数字（出す条件を確認した後。0264）
+    Combined(Value),
+}
 
 /// この PC のアプリのエラーの記録を読む所（読めなければ None）。アプリ本体が入れる（0234）
 pub type ErrorLogSource = Arc<dyn Fn() -> Option<Value> + Send + Sync>;
@@ -1622,7 +1632,7 @@ impl ShareRegistry {
         tool: &str,
         caller: &Caller,
     ) -> Result<String, Refusal> {
-        self.get_payload(share_id, tool, caller, false, false)
+        self.get_payload(share_id, tool, caller, false, Extra::None)
             .map(|v| v.to_string())
     }
 
@@ -1635,7 +1645,7 @@ impl ShareRegistry {
         tool: &str,
         caller: &Caller,
     ) -> Result<String, Refusal> {
-        let mut payload = self.get_payload(share_id, tool, caller, true, false)?;
+        let mut payload = self.get_payload(share_id, tool, caller, true, Extra::None)?;
         payload["officeEstimates"] = self.office_estimates();
         Ok(payload.to_string())
     }
@@ -1659,7 +1669,7 @@ impl ShareRegistry {
         tool: &str,
         caller: &Caller,
     ) -> Result<String, Refusal> {
-        let mut payload = self.get_payload(share_id, tool, caller, true, true)?;
+        let mut payload = self.get_payload(share_id, tool, caller, true, Extra::Followup)?;
         payload["officeEstimates"] = self.office_estimates();
         // 区分の名前は、ロックを放してから事務所の設定から読む（名前は事務所が決めた短い言葉。お客さまの文ではない）
         let code = payload["followup"]["category"].as_str().map(str::to_owned);
@@ -1680,13 +1690,64 @@ impl ShareRegistry {
         Ok(payload.to_string())
     }
 
+    /// 合算BS の読み取り（get_combined_bs。0264）: 出す条件を画面と同じ順（機能を有効にするコード → 事務所の設定の印 → 役員として働く人のいる
+    /// 世帯 → 会社の数字）で確認する。満たすときは、計算に使う読み取り（`handle_get_for_calc`）と同じ返事に、会社の数字
+    /// `combinedBs: { state: "available", company }`（数・真偽・短い英数字の文字だけ）を添え、AIに渡した記録には縮約版の項目に
+    /// `combinedBs.company` を足し、中身の指紋にも会社の数字を入れて残す。満たさないときは、世帯の中身を渡さず（記録にも残さない）、
+    /// `combinedBs: { state: <理由> }` だけを返す（理由は `combined::CombinedState` の名前。コードが無いときは notUsed で、コードのことは書かない）
+    pub fn handle_get_combined_bs(
+        &self,
+        share_id: &str,
+        tool: &str,
+        caller: &Caller,
+    ) -> Result<String, Refusal> {
+        // 事務所の条件（コードと印）は、共有の台帳のロックを放してから読む（事務所の値を読む所は、アプリ本体の保存の部品のロックを取る）
+        let gate = self.combined_office_gate();
+        let (state, company, alias) = {
+            let now = self.now();
+            let mut st = self.lock();
+            usable(&mut st, share_id, now)?;
+            let share = st.shares.get(share_id).ok_or_else(not_shared)?;
+            let company = share.source.combined_bs.clone();
+            let state = combined::state_of(gate, &share.source.input, company.as_ref());
+            (state, company, share.alias.clone())
+        };
+        let company = match (state, company) {
+            (CombinedState::Available, Some(c)) => c,
+            _ => {
+                return Ok(json!({
+                    "shareId": share_id,
+                    "alias": alias,
+                    "combinedBs": { "state": state.name() },
+                })
+                .to_string())
+            }
+        };
+        let mut payload =
+            self.get_payload(share_id, tool, caller, true, Extra::Combined(company))?;
+        payload["officeEstimates"] = self.office_estimates();
+        Ok(payload.to_string())
+    }
+
+    /// 合算BS の事務所の側の条件（機能を有効にするコードと事務所の設定の印。0264）。事務所の既定値の見せ方だけの欄を読む所（`set_office_display`）
+    /// から読む。読む所が無い・読めないときは「使っていない」。共有の台帳のロックを持たずに呼ぶこと（読む所は保存の部品のロックを取る）。
+    /// AI に渡す中身の確認画面も、これと世帯の条件（`combined::state_of`）で、合算BS の会社の数字が渡るかを出す
+    pub fn combined_office_gate(&self) -> CombinedState {
+        let source = self
+            .office_display
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
+        combined::office_gate(&source.and_then(|f| f()).unwrap_or(Value::Null))
+    }
+
     fn get_payload(
         &self,
         share_id: &str,
         tool: &str,
         caller: &Caller,
         for_calc: bool,
-        followup: bool,
+        extra: Extra,
     ) -> Result<Value, Refusal> {
         let now = self.now();
         let mut st = self.lock();
@@ -1736,8 +1797,18 @@ impl ShareRegistry {
         }
         let mut fields = reduced.fields.clone();
         let mut digest = content_digest(scope.name(), &reduced, &share.pseudonyms);
+        // 合算BS の会社の数字（0264）: 返した数字を記録の項目と指紋に入れる
+        if let Extra::Combined(company) = &extra {
+            fields.extend(COMBINED_FIELDS.iter().map(|f| (*f).to_owned()));
+            digest = format!(
+                "sha256:{:x}",
+                Sha256::digest(format!("{digest}\ncombinedBs\n{company}").as_bytes())
+            );
+            payload["combinedBs"] =
+                json!({ "state": CombinedState::Available.name(), "company": company });
+        }
         // 顧客のフォローの要約の材料（0248）: 返した材料を記録の項目と指紋に入れる
-        if followup {
+        if matches!(extra, Extra::Followup) {
             let facts = share.source.followup.clone().unwrap_or_default();
             let mut facts = serde_json::to_value(&facts).unwrap_or(Value::Null);
             fields.extend(FOLLOWUP_FIELDS.iter().map(|f| (*f).to_owned()));

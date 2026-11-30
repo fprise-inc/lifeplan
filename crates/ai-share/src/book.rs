@@ -644,6 +644,8 @@ impl HouseholdBook {
             fictional: self.fictional,
             entered: Some(entered_of(&self.body)),
             followup: Some(followup_of(&self.body, self.category.as_deref())),
+            // 合算BS の会社の数字（0264）: 数・真偽・短い英数字の文字だけ。出す条件は共有の台帳が読むときに確認する
+            combined_bs: crate::combined::company_of(&self.body),
         })
     }
 

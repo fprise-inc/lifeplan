@@ -89,6 +89,7 @@ fn source(id: &str) -> SharedHouseholdSource {
         fictional: false,
         entered: None,
         followup: None,
+        combined_bs: None,
     }
 }
 
