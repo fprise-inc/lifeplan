@@ -80,7 +80,7 @@ export function balanceView(input: ExtInput): BalanceView {
         { cells: ["合算の純資産", mn(r.netWorth.total)], tone: "total" as const },
       ],
     },
-    ...(r.netWorth.total < 0 ? { note: "合算した資産より負債が多い状態です。会社と個人のどちらの側から整えるかを、一緒に確かめましょう。" } : {}),
+    ...(r.netWorth.total < 0 ? { note: "合算した資産より負債が多い状態です。会社と個人のどちらの側から整えるかを、一緒に確認しましょう。" } : {}),
   });
   sections.push({
     key: "months",
