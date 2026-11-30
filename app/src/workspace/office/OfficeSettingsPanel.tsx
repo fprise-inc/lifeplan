@@ -343,6 +343,7 @@ export function OfficeSettingsPanel(p: OfficeSettingsPanelProps) {
             shared={shared}
             features={features}
             combinedBs={d.s.features.combinedBs}
+            savedCombinedBs={base.s.features.combinedBs}
             keptSamples={p.keptSamples ?? []}
             onCombinedBs={(on) => setS((x) => ({ ...x, features: { ...x.features, combinedBs: on } }))}
             {...(p.onAddCode !== undefined ? { onAddCode: p.onAddCode } : {})}

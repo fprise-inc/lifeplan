@@ -453,7 +453,10 @@ function devCheckBranding(v: unknown): { ok: true; value: Record<string, unknown
  * 本体と同じく、コードが入っているときだけ、最初に状態を読んだときと1日1回と「今すぐ確かめる」で読む */
 type DevKeys = { feature_code?: string[]; revocation?: string[]; feature_code_revocation?: string[] };
 const devDist = parseToml(readFileSync(join(REPO_DIR, "config", "distribution.toml"), "utf8")) as { keys?: DevKeys; dev_keys?: DevKeys };
-const devAllFeatureKeys = publicKeys([...(devDist.keys?.feature_code ?? []), ...(devDist.dev_keys?.feature_code ?? [])]);
+// FINANCIA_DEV_FEATURE_TEST_KEYS（「鍵の名前:公開鍵」をコンマで並べる）: 見えないブラウザの確かめ（test/walkthrough）が、その場で作った鍵で
+// 署名したコードを入れるための鍵。開発用のサーバーの代わりだけが読む（本体・製品のビルドには入らない）
+const devTestFeatureKeys = (process.env.FINANCIA_DEV_FEATURE_TEST_KEYS ?? "").split(",").filter((l) => l.trim() !== "");
+const devAllFeatureKeys = publicKeys([...(devDist.keys?.feature_code ?? []), ...(devDist.dev_keys?.feature_code ?? []), ...devTestFeatureKeys]);
 const devRevocationKeys = publicKeys([...(devDist.keys?.revocation ?? []), ...(devDist.dev_keys?.revocation ?? [])]);
 const devCodeRevocationKeys = publicKeys([...(devDist.keys?.feature_code_revocation ?? []), ...(devDist.dev_keys?.feature_code_revocation ?? [])]);
 type DevCandidate = { id: string; receivedAt: string; code: string; connector: string | null };

@@ -116,6 +116,23 @@ export function candidateChange(c: FeatureCandidateView): { feature: string; bef
   return ids.map((f) => ({ feature: FEATURE_LABELS[f], before: c.before.includes(f), after: c.after.includes(f) }));
 }
 
+/**
+ * コードを入れた・AIからの候補のコードを入れた後（0110 の追記 2026-11-30・0261 の追記 2026-11-30）。
+ * コードはその場で保存してある（本体）。「合算BS を使う」の印は自動で保存しない: 新しく使えるようになったときは、下書きに印を付けるだけ（mark）で、
+ * 下の「保存」を押したときに事務所の既定値に入り、世帯に出る。文は、コードを保存したことと、次に押すもの（印を保存していなければ「保存」）を言い切る。
+ * saved は保存してある印、draft は今の下書きの印
+ */
+export function codeAddedNotice(a: { from: "input" | "candidate"; before: FeatureStatus; after: FeatureStatus; saved: boolean; draft: boolean }): { mark: boolean; text: string } {
+  const head = `${a.from === "candidate" ? "AIからの候補のコードを入れました" : "コードを入れました"}（コードは保存しました）。`;
+  if (!featureOn(a.after, "combinedBs")) return { mark: false, text: head };
+  const label = `「${FEATURE_LABELS.combinedBs}を使う」`;
+  const mark = !featureOn(a.before, "combinedBs") && !a.draft;
+  if (a.saved) return { mark, text: `${head}${FEATURE_LABELS.combinedBs}を使えます（${label}の印は前から保存してあります）。` };
+  if (mark) return { mark, text: `${head}${label}に印を付けました。下の「保存」を押すと使えるようになります。` };
+  if (a.draft) return { mark, text: `${head}${label}に印が付いています。下の「保存」を押すと使えるようになります。` };
+  return { mark, text: `${head}使うときは、上の区画の${label}に印を付けて、下の「保存」を押してください。` };
+}
+
 /** 入れられなかったときの文（本体の符号から） */
 export function featureErrorText(e: unknown): string {
   const code = typeof e === "string" ? e : e instanceof Error ? e.message : "";
