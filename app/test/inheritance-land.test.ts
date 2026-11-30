@@ -10,7 +10,7 @@ import { fromRequest, type WorkingHousehold } from "../src/workspace/input/house
 import { buildingEstimateOf, DETAILED_HELP, isDetailed, landTargets, SECTION_NOTICE, setDetailed, withLandEstimates } from "../src/workspace/input/inheritanceLand.ts";
 import { DETAIL_ADDS, DETAIL_BUTTON, detailPrompt, ESTIMATE_NOTICE, inheritanceRequest, inheritanceView, NOT_INCLUDED_LABEL, NOT_INCLUDED_TEXT } from "../src/workspace/input/inheritanceLine.ts";
 import { buildStage } from "../src/workspace/input/stages/index.ts";
-import { refSites } from "../src/workspace/input/refs.ts";
+import { danglingRefs, keepRefs, refSites } from "../src/workspace/input/refs.ts";
 import { modelHousehold, preview } from "./helpers.ts";
 
 const stage = (wh: WorkingHousehold): StageDef => buildStage("inheritance", wh);
@@ -113,7 +113,25 @@ describe("相続税も試算する世帯", () => {
   it("持ち家・物件を外したら、その不動産の設定の行も消す（片付けの一覧）", () => {
     const w = fieldOf(on, `inherit/land/${home.id}/area`).set(on, "150");
     const sites = refSites(w.request.input as never).filter((s) => s.item === "inheritanceTax.lands");
-    expect(sites.map((s) => [s.id, s.target])).toEqual([[home.id, "residence"]]);
+    expect(sites.map((s) => [s.id, s.target])).toEqual([[home.id, "property"]]);
+  });
+
+  it("外した後の片付け（keepRefs）で、持ち家の行も物件の行も消える。外した後の世帯からは持ち家だったか物件だったか分からなくても消す", () => {
+    const w = fieldOf(on, `inherit/land/${home.id}/area`).set(on, "150");
+    const apt = (w.request.input.household.accounts ?? []).find((a) => a.kind === "realEstate")!;
+    const w2 = fieldOf(w, `inherit/land/${apt.id}/area`).set(w, "300");
+    expect(w2.request.input.inheritanceTax?.lands?.map((l) => l.object)).toEqual([home.id, apt.id]);
+    const drop = (x: WorkingHousehold, f: (h: typeof x.request.input.household) => void): WorkingHousehold => {
+      const r = structuredClone(x.request);
+      f(r.input.household);
+      return keepRefs(x, { ...x, request: r });
+    };
+    const noHome = drop(w2, (h) => void (h.residences = (h.residences ?? []).filter((r) => r.id !== home.id)));
+    expect(noHome.request.input.inheritanceTax?.lands?.map((l) => l.object)).toEqual([apt.id]);
+    expect(danglingRefs(noHome.request.input as never)).toEqual([]);
+    const noApt = drop(w2, (h) => void (h.accounts = (h.accounts ?? []).filter((a) => a.id !== apt.id)));
+    expect(noApt.request.input.inheritanceTax?.lands?.map((l) => l.object)).toEqual([home.id]);
+    expect(danglingRefs(noApt.request.input as never)).toEqual([]);
   });
 });
 
