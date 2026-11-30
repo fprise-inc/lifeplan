@@ -41,6 +41,12 @@ pub enum Request {
     /// フォローの要約の材料 `followup`（区分の記号と名前・前回の面談の日・面談の数・最後の控えの年月・「次回確かめる」の印の数。文は入れない）を添えたもの。
     /// `tool` は読んだ道具の名前（AIに渡した記録の `reads` に残す）。接続口とアプリは同じ版でしかつながらないので、足しても `IPC_VERSION` は変えない
     GetShareFollowup { share_id: String, tool: String },
+    /// 合算BS（経営者個人と会社のバランスシート）のための読み取り（get_combined_bs。0264）。アプリ本体が出す条件（機能を有効にするコード・
+    /// 事務所の設定の印・役員として働く人のいる世帯・会社の数字）を画面と同じ順で確認し、満たすときは `GetShare` の計算に使う読み取りと同じ形に
+    /// `combinedBs: { state: "available", company }`（会社の数字。数・真偽・短い英数字の文字だけ）を添えて返し、「AIに渡した記録」に残す。
+    /// 満たさないときは世帯の中身を返さず（記録にも残さない）、`combinedBs: { state }`（notUsed・officeOff・noExecutive・noCompany）だけを返す。
+    /// 接続口とアプリは同じ版でしかつながらないので、足しても `IPC_VERSION` は変えない
+    GetShareCombinedBs { share_id: String, tool: String },
     /// AIのプランの候補を「AIからの候補」に承認待ちで入れる（世帯は変えない。0015 の7）
     Propose { share_id: String, proposal: Value },
     /// 書類から読んだ値の候補（答えの形 `document-candidates@1`）を承認待ちに入れる（世帯は変えない。0151）

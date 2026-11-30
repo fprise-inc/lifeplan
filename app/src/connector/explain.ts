@@ -10,6 +10,7 @@
 // - 同じ1つの JS に、比較した答えのグラフ（chart.ts。画面のグラフと同じ座標・色の SVG。0203）も入れる
 // - 同じ1つの JS に、年ごとの表（table.ts。CSV・Markdown の文。画面と同じ数え方。0209）も入れる
 // - 計算のお知らせ（notices.ts。画面の結果のタブと同じ文の行。0210）は、summarize の中で作る
+// - 同じ1つの JS に、合算BS の読み方（combined.ts。資産と負債のタブの見るもの・提案書の章と同じ束の部品。0264）も入れる
 import type { EngineRequest, FullResult, TableCell } from "../engine/types.ts";
 import { evidenceDetail } from "../workspace/evidence.ts";
 import { displayYears, rowDefs, type RowDef } from "../workspace/present.ts";
@@ -18,6 +19,7 @@ export { prepare } from "./prepare.ts";
 export { pensionRequests, summarize } from "./summary.ts";
 export { chart, returnUsed } from "./chart.ts";
 export { table } from "./table.ts";
+export { combined } from "./combined.ts";
 
 export interface ExplainArgs {
   /** 表の行の鍵（画面の行。例 taxSi・pension:self）か、キャッシュフロー表の行ID（cf. で始まる。calculate の table の row） */

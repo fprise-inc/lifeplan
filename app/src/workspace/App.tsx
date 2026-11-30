@@ -42,7 +42,7 @@ import { useAiHearing } from "./hearing/useAiHearing.ts";
 import { AiHearingTemplateBand } from "./office/HearingTemplateProposals.tsx";
 import { approvalAt, noteMemo, withAiOrigin, type HouseholdKind, type ReadHousehold } from "./ai/households.ts";
 import { AiSharePanel } from "./ai/AiSharePanel.tsx";
-import { acceptCandidate as acceptAiCandidate, aiMessage, candidatePlanName, candidateRows, candidateValues, savedInputOf, shareState, SHARE_STATE_TEXT, unsavedForAi } from "./ai/model.ts";
+import { acceptCandidate as acceptAiCandidate, aiMessage, candidatePlanName, candidateRows, candidateValues, combinedBsShared, savedInputOf, shareState, SHARE_STATE_TEXT, unsavedForAi } from "./ai/model.ts";
 import { AI_POLL_MS, useAi } from "./ai/useAi.ts";
 import { demoHousehold, KNOWN_DEMOS, type DemoHousehold } from "./catalog.ts";
 import { firstSampleId, SAMPLE_SETS, shownSampleSets } from "./samples/sets.ts";
@@ -4193,6 +4193,7 @@ export function App() {
           }}
           onOpenConnector={() => setAiPanel("connector")}
           onClose={() => setAiPanel(null)}
+          combinedBs={combinedBsShared(activeExts, opened?.wh.extValues)}
         />
       ) : null}
       {docsOpen && opened !== null ? <DocumentReview wh={opened.wh} calc={docCalc} onChange={onDocChange} onClose={() => setDocsOpen(false)} {...(docsInitial !== undefined ? { initial: docsInitial } : {})} /> : null}

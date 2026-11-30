@@ -5,7 +5,7 @@
 import { useState } from "preact/hooks";
 import { PERSONAL_INFO_NOTE } from "./personalNote.ts";
 import type { AiHost, AiNotesPreview } from "../../engine/host.ts";
-import { aiMessage, codeOf, maskWords } from "./model.ts";
+import { aiMessage, codeOf, COMBINED_PREVIEW_NOTE, maskWords } from "./model.ts";
 
 /** 印の横の説明 */
 export const NOTES_OPTION_TEXT = "FPのメモと、面談の記録の両方の欄（お客さまと見てよい欄・FPだけの欄）を渡します。お名前は「（名前）」に伏せてから渡します。";
@@ -58,6 +58,11 @@ export function NotesPreviewList({ list, showNo }: { list: readonly AiNotesPrevi
               </span>
             ) : null}
           </summary>
+          {p.combinedBs === true ? (
+            <p class="in-note" data-ai-notes-combined>
+              {COMBINED_PREVIEW_NOTE}
+            </p>
+          ) : null}
           <ul class="ai-notes-texts">
             {p.texts.map((t, i) => (
               <li key={i}>

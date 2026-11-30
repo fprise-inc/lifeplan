@@ -7,7 +7,7 @@
 // list_custom_texts の file: fields）も同じ。表示の設定の一覧（src/connector/displayCatalog.ts。0213）も JSON（display-catalog.json）にする（get_display_settings が返す）。
 // - 接続口はこれを計算と同じ固めた実行環境（quickjs-ng）で動かす。画面の根拠のパネルと同じ関数なので、根拠の文が画面とずれない
 // - 外の部品（npm のパッケージ）を1つも入れない（入ったら止める）。動的な import をしない（1つの iife）
-// - 中身が変わっていなければ作り直さない（src/・report/src/・hearing/src/ の指紋で見る）
+// - 中身が変わっていなければ作り直さない（src/・report/src/・hearing/src/・sdk/examples/extensions/ の指紋で見る）
 // 直接流すとき: npm run build:explain（先に prepare-assets で src/generated を作る）
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -30,7 +30,7 @@ function files(dir: string): string[] {
 
 function inputDigest(): string {
   const h = createHash("sha256");
-  const list = [...files(join(APP_DIR, "src")), ...files(join(REPO_DIR, "report", "src")), ...files(join(REPO_DIR, "hearing", "src")), join(APP_DIR, "package-lock.json"), join(APP_DIR, "scripts", "build-explain.ts")].sort();
+  const list = [...files(join(APP_DIR, "src")), ...files(join(REPO_DIR, "report", "src")), ...files(join(REPO_DIR, "hearing", "src")), ...files(join(REPO_DIR, "sdk", "examples", "extensions")), join(APP_DIR, "package-lock.json"), join(APP_DIR, "scripts", "build-explain.ts")].sort();
   for (const f of list) {
     h.update(relative(REPO_DIR, f));
     h.update("\0");
@@ -192,6 +192,8 @@ async function bundle(entry: string, name: string, fileName: string, intro: stri
     logLevel: "warn",
     publicDir: false,
     mode: "production",
+    // 拡張の束（sdk/examples/extensions/。合算BS の読み方が使う）が読む @lifeplan/sdk を、画面と同じく正本の report/src/sdk.ts につなぐ（0264）
+    resolve: { alias: { "@lifeplan/sdk": join(REPO_DIR, "report", "src", "sdk.ts") } },
     define: { "import.meta.env.DEV": "false", "process.env.NODE_ENV": JSON.stringify("production") },
     build: {
       outDir: EXPLAIN_OUT,

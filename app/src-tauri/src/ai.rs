@@ -1918,6 +1918,9 @@ pub struct NotesPreview {
     texts: Vec<NotesPreviewText>,
     /// 名前らしい所が残っていそうな所（目安。短い前後の文）
     suspects: Vec<String>,
+    /// 合算BS の会社の数字も AI が読めるか（画面で合算BS が出る世帯: コードと事務所の設定の印があり、役員として働く人がいて、会社の数字を
+    /// 入れた世帯。接続口の get_combined_bs が読むのと同じ判定。0264）
+    combined_bs: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1940,6 +1943,8 @@ pub(crate) fn notes_preview(
 ) -> Result<Vec<NotesPreview>, String> {
     let ids = bulk_ids(ids)?;
     let customers = store.list().map_err(code)?;
+    // 合算BS の事務所の側の条件（帳面のロックを取る前に読む。0264）
+    let gate = ai.registry.combined_office_gate();
     let mut out = Vec::new();
     for id in &ids {
         let Some(entry) = customers.iter().find(|e| &e.id == id) else {
@@ -1975,11 +1980,15 @@ pub(crate) fn notes_preview(
             .collect();
         suspects.truncate(10);
         lock(&ai.looked).insert(id.clone(), AiState::notes_digest(&source, words));
+        let combined_bs =
+            ai_share::combined::state_of(gate, &source.input, source.combined_bs.as_ref())
+                == ai_share::combined::CombinedState::Available;
         out.push(NotesPreview {
             id: id.clone(),
             customer_no: entry.customer_no.clone(),
             texts,
             suspects,
+            combined_bs,
         });
     }
     // 名前らしい所が残っていそうな世帯を先に（並びはそのほかは選んだ順のまま）

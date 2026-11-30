@@ -9,6 +9,10 @@ import { headLetter, savePlan, suggestName, type Values } from "../plans/plans.t
 import { fromBody } from "../store/body.ts";
 import { sameJson } from "../undo/reopen.ts";
 import { listDateTime, proseDateTime } from "../../dates.ts";
+import { hasCompanyAmounts, readCombinedInput } from "../../../../sdk/examples/extensions/combined-bs/parts/combinedBs.ts";
+import { COMBINED_BS_EXTENSION } from "../extensions/official.ts";
+import type { LoadedExtension } from "../extensions/manifest.ts";
+import type { ExtValues } from "../extensions/run.ts";
 
 /** 共有中にメモ・面談の記録が変わったので、メモと面談の履歴だけ AI に渡すのを止めたときの文（0249 の追記） */
 export const NOTES_PAUSED_TEXT =
@@ -113,6 +117,20 @@ export function todayText(now: Date = new Date()): string {
 
 /** 入力項目IDの短い名前。知らない ID はそのまま */
 export { itemName } from "../plans/candidates.ts";
+
+/**
+ * 合算BS の会社の数字も AI が読めるか（0264）: 画面で合算BS が出る世帯（今使える束に合算BS がある＝コードと事務所の設定の印があり、役員として
+ * 働く人がいる）で、会社の数字を入れたとき。接続口の get_combined_bs が読めるのと同じ条件（本体は保存した世帯ファイルで確認する）
+ */
+export const combinedBsShared = (active: readonly LoadedExtension[], values: ExtValues | undefined): boolean =>
+  active.some((x) => x.manifest.id === COMBINED_BS_EXTENSION) && hasCompanyAmounts(readCombinedInput(values?.[COMBINED_BS_EXTENSION]));
+
+/** 「この世帯をAIに渡す」の注意に足す、合算BS の1文（合算BS の会社の数字も AI が読める世帯だけ。0264） */
+export const COMBINED_SHARE_NOTE =
+  "合算BS: この世帯は会社の数字が入っているので、接続した AI は合算BS（会社の数字と、家計と合わせた3つの段・相殺した組・純資産の内訳・何か月分）も読めます。家計の側は現状のプランの今の年だけです。読まれると、共有の記録に「会社の数字（合算BS）」と残ります。";
+
+/** AI に渡す中身の確認画面の世帯ごとの1文（合算BS の会社の数字も AI が読める世帯だけ。0264） */
+export const COMBINED_PREVIEW_NOTE = "合算BS の会社の数字も渡します（接続した AI が、この世帯の合算BS を読めます）。";
 
 /**
  * この世帯を AI に渡せるか・その理由（0226）。判定は本体（ai_share::ai_use）の1か所で、画面は本体が返した `aiUse` を見せるだけ。

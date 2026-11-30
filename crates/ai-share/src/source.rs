@@ -40,6 +40,9 @@ pub struct SharedHouseholdSource {
     /// 日付・数・区分の記号だけで、面談の履歴の文・メモ・印の見出しは持たない。フォローの要約の読み取り（summarize_shared_households）の
     /// 返事にだけ入れる（縮約版には入らない）。無ければ None
     pub followup: Option<FollowupFacts>,
+    /// 合算BS の会社の数字（世帯ファイルの拡張領域 `ext["ext.official.combinedBs"]` を `combined::company_of` で切り出した物。数・真偽・
+    /// 短い英数字の文字だけ。0264）。合算BS の読み取り（get_combined_bs）の返事にだけ、出す条件を満たすときに入れる（縮約版には入らない）。無ければ None
+    pub combined_bs: Option<Value>,
 }
 
 /// 顧客のフォローの要約の材料（0248）。文は持たない
