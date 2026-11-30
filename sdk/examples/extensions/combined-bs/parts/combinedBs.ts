@@ -58,7 +58,7 @@ export const COMPANY_KEYS: readonly CompanyKey[] = [...COMPANY_ASSETS, ...COMPAN
 
 /** 会社の成長の段階 */
 export const COMPANY_STAGES = [
-  { key: "founding", label: "創業期", text: "まず合算した現預金を厚くし、次に会社、その次に個人の順に備えるのがひとつの考え方です。会社の資金が足りないときも、個人のお金をすぐに入れる前に、ほかの手立てを一緒に確かめましょう。" },
+  { key: "founding", label: "創業期", text: "まず合算した現預金を厚くし、次に会社、その次に個人の順に備えるのがひとつの考え方です。会社の資金が足りないときも、個人のお金をすぐに入れる前に、ほかの手立てを一緒に確認しましょう。" },
   { key: "rapid", label: "急成長期", text: "事業の伸びに備えて、会社の現預金を優先するのがひとつの考え方です。合算の現預金が目安を超える状態が続くようなら、役員報酬の見直しなどで個人の側を厚くすることも考えられます。" },
   { key: "unstable", label: "不安定成長期", text: "会社と個人のうち、目安に届いていない側から備えるのがひとつの考え方です。合算の現預金が目安に届かないあいだは、役員報酬を増やすのを急がないほうが落ち着いて進められます。" },
   { key: "stable", label: "安定成長期", text: "個人の現預金を厚くしていく時期と考えられます。利益が出ているあいだは、役員報酬の見直しで個人の側に移していくこともできます。" },
@@ -299,12 +299,12 @@ export function combinedBs(input: CombinedBsInput, household: CombinedHousehold)
   for (const p of pairs) {
     if (near(p.owner, p.company)) continue;
     const one = p.owner === 0 || p.company === 0 ? "片方にしか載っていません。" : "";
-    const fix = p.key === "unpaid" ? "家計の負債に入れていなければ、合算では入れたものとして見ています。" : p.owner < p.company ? "家計の入力に書き漏れがあれば、直してください。" : "会社の数字か家計の入力を確かめてください。";
+    const fix = p.key === "unpaid" ? "家計の負債に入れていなければ、合算では入れたものとして見ています。" : p.owner < p.company ? "家計の入力に書き漏れがあれば、直してください。" : "会社の数字か家計の入力を確認してください。";
     notices.push(`${p.label}: ${one}経営者の側は${mn(p.owner)}、会社の側は${mn(p.company)}です。合算では会社の側の額に合わせて見ています。${fix}`);
   }
   const bookEquity = COMPANY_ASSETS.reduce((s, x) => s + a(x.key), 0) - COMPANY_LIABILITIES.reduce((s, x) => s + a(x.key), 0);
   if (input.amounts.retained !== undefined && !near(bookEquity, a("capital") + a("retained"))) {
-    notices.push(`会社の資産の合計と、負債と純資産（資本金・剰余金）の合計が${mn(Math.abs(bookEquity - a("capital") - a("retained")))}違います。図では剰余金を「資産−負債−資本金」で見ています。試算表の数字を確かめてください。`);
+    notices.push(`会社の資産の合計と、負債と純資産（資本金・剰余金）の合計が${mn(Math.abs(bookEquity - a("capital") - a("retained")))}違います。図では剰余金を「資産−負債−資本金」で見ています。試算表の数字を確認してください。`);
   }
   if (household.guarantee > 0) notices.push(`経営者の連帯保証（${mn(household.guarantee)}）は、会社の借入金として合算の負債に入っているので、二重には数えません。`);
 
