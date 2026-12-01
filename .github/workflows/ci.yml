@@ -174,6 +174,12 @@ jobs:
       - name: Rust のテスト（正の計算・根拠の記録・画面の移動の制限）
         working-directory: app/src-tauri
         run: cargo test --locked --config 'profile.dev.package."*".opt-level=0'
+      # 版の更新の互換（0266）: 世帯ファイルの過去のすべての形式の版の見本を、今の本体の変換の段で今の版にし（household-store の例）、
+      # 今の画面で読んで今の計算エンジンで現状とすべてのプランを計算する（本体の変換と画面の読み方の両方を通す。単体テストの npm test では飛ばす）
+      - name: 前の版の世帯ファイルを、今の本体で変換して今の画面と計算エンジンで開く（版の更新の互換。0266）
+        run: |
+          cargo run --locked --config 'profile.dev.package."*".opt-level=0' --manifest-path ../Cargo.toml -p household-store --example upgrade_fixtures -- "$RUNNER_TEMP/upgraded"
+          UPGRADED_FIXTURES_DIR="$RUNNER_TEMP/upgraded" npx vitest run test/upgrade-compat.test.ts
 
   # 通しの入力と欄の効き目（0132）: 3つの世帯を見えないブラウザで画面のキー入力で入れて結果まで出す・見本の棚の主な世帯の全部のパネルを開く・
   # 入力項目の欄を1つずつ動かして結果が変わるかを見る。app の変更のときだけ、app のジョブと並べて流す（app のジョブの時間を延ばさない）
