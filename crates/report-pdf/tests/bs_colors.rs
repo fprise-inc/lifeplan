@@ -88,12 +88,12 @@ fn boxes_have_gap_and_rounded_corners() {
             data_set_label: "2026.10-test".into(),
             base_month: "2026-10".into(),
         },
-        beta: true,
         notices: vec!["この提案書は試算です（試験の文）。".into()],
         internal: Internal {
             snapshot_id: None,
             data_set_id: None,
             custom_digests: vec![],
+            release_stage: None,
         },
         brand: None,
     };
