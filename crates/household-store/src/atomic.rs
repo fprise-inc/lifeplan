@@ -8,6 +8,9 @@
 //!
 //! 起動時の片付け（[`recover`]）: 今のファイルが無く、完全な一時ファイルか `.prev` があれば、新しいほうを今のファイルに戻す。
 //! 残った一時ファイルは、今のファイルが開けることを確かめてから片付ける。
+//!
+//! 書けなかったとき（ディスクが一杯など、強制終了でない失敗）は、その場で書きかけの一時ファイルを消し、今のファイルをそのまま残す
+//! （書きかけの写しを次の起動まで残さない。暗号化したままでも、空きを食い、完全削除の後に古い鍵置き場の写しが残る元になるため）。
 
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -28,10 +31,41 @@ pub enum FailPoint {
     AfterCurrentMoved,
     /// 一時ファイルを今の名前にした直後
     AfterReplaced,
+    /// 一時ファイルの途中でディスクが一杯になった（強制終了ではなく、書けなかったことが返る）
+    DiskFull,
 }
 
 fn interrupted() -> io::Error {
     io::Error::new(io::ErrorKind::Interrupted, "試験用の停止")
+}
+
+fn disk_full() -> io::Error {
+    io::Error::new(io::ErrorKind::StorageFull, "試験用: ディスクが一杯")
+}
+
+/// 一時ファイルを作って全体を書き、ディスクへ同期する。強制終了の代わりの停止（[`FailPoint::DuringTempWrite`]）のほかで
+/// 書けなかったときは、書きかけの一時ファイルを消してから失敗を返す
+fn write_temp(tmp: &Path, bytes: &[u8], fail: FailPoint) -> io::Result<()> {
+    let r = (|| {
+        let mut f = File::create(tmp)?;
+        match fail {
+            FailPoint::DuringTempWrite => {
+                f.write_all(&bytes[..bytes.len() / 2])?;
+                return Err(interrupted());
+            }
+            FailPoint::DiskFull => {
+                f.write_all(&bytes[..bytes.len() / 2])?;
+                return Err(disk_full());
+            }
+            _ => {}
+        }
+        f.write_all(bytes)?;
+        f.sync_all()
+    })();
+    if r.is_err() && fail != FailPoint::DuringTempWrite {
+        let _ = fs::remove_file(tmp);
+    }
+    r
 }
 
 pub fn prev_path(path: &Path) -> PathBuf {
@@ -81,25 +115,27 @@ pub fn replace(path: &Path, bytes: &[u8], fail: FailPoint) -> io::Result<()> {
     let mut r = [0u8; 6];
     crypto::fill_random(&mut r);
     let tmp = with_suffix(path, &format!(".tmp-{}", crypto::hex_encode(&r)));
-    {
-        let mut f = File::create(&tmp)?;
-        if fail == FailPoint::DuringTempWrite {
-            f.write_all(&bytes[..bytes.len() / 2])?;
-            return Err(interrupted());
-        }
-        f.write_all(bytes)?;
-        f.sync_all()?;
-    }
+    write_temp(&tmp, bytes, fail)?;
     if fail == FailPoint::AfterTempWritten {
         return Err(interrupted());
     }
     if path.exists() {
-        fs::rename(path, prev_path(path))?;
+        if let Err(e) = fs::rename(path, prev_path(path)) {
+            // 今のファイルはそのまま。書いた一時ファイルは使わないので消す
+            let _ = fs::remove_file(&tmp);
+            return Err(e);
+        }
     }
     if fail == FailPoint::AfterCurrentMoved {
         return Err(interrupted());
     }
-    fs::rename(&tmp, path)?;
+    if let Err(e) = fs::rename(&tmp, path) {
+        // 今のファイルを .prev から戻せたら、一時ファイルを消す（戻せなければ、起動時の片付けが一時ファイルか .prev から戻す）
+        if !path.exists() && fs::rename(prev_path(path), path).is_ok() {
+            let _ = fs::remove_file(&tmp);
+        }
+        return Err(e);
+    }
     sync_dir(dir);
     if fail == FailPoint::AfterReplaced {
         return Err(interrupted());
@@ -116,11 +152,7 @@ pub fn replace_no_prev(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut r = [0u8; 6];
     crypto::fill_random(&mut r);
     let tmp = with_suffix(path, &format!(".tmp-{}", crypto::hex_encode(&r)));
-    {
-        let mut f = File::create(&tmp)?;
-        f.write_all(bytes)?;
-        f.sync_all()?;
-    }
+    write_temp(&tmp, bytes, FailPoint::None)?;
     if let Err(e) = fs::rename(&tmp, path) {
         let _ = fs::remove_file(&tmp);
         return Err(e);
@@ -228,11 +260,29 @@ mod tests {
                 // 今のファイルが無い状態では、完全な一時ファイル（新しい世代）を戻す
                 FailPoint::AfterCurrentMoved => assert_eq!(g, 2, "{fp:?}"),
                 FailPoint::AfterReplaced => assert_eq!(g, 2, "{fp:?}"),
-                FailPoint::None => unreachable!(),
+                FailPoint::None | FailPoint::DiskFull => unreachable!(),
             }
             assert!(temp_files(&p).is_empty(), "{fp:?}: 一時ファイルは片付く");
             fs::remove_dir_all(&d).ok();
         }
+    }
+
+    #[test]
+    fn a_full_disk_leaves_the_current_file_and_no_partial_copy() {
+        let d = dir("full");
+        let p = d.join("a.lphf");
+        replace(&p, b"G1:old;", FailPoint::None).unwrap();
+        replace(&p, b"G2:mid;", FailPoint::None).unwrap();
+        let e = replace(&p, b"G3:new;", FailPoint::DiskFull).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::StorageFull);
+        // 今のファイルも直前の世代もそのまま。書きかけの一時ファイルは、起動し直す前から残らない
+        assert_eq!(fs::read(&p).unwrap(), b"G2:mid;");
+        assert_eq!(fs::read(prev_path(&p)).unwrap(), b"G1:old;");
+        assert!(temp_files(&p).is_empty());
+        // 空きができたら、ふつうに保存できる
+        replace(&p, b"G3:new;", FailPoint::None).unwrap();
+        assert_eq!(fs::read(&p).unwrap(), b"G3:new;");
+        fs::remove_dir_all(&d).ok();
     }
 
     #[test]

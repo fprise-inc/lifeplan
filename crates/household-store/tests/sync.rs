@@ -756,3 +756,74 @@ fn a_pc_unused_for_more_than_30_days_comes_back_with_the_recovery_key() {
     // この PC の中の事務所の鍵も、今の同期フォルダの鍵にそろう（0024）
     assert_eq!(b.recovery_key().unwrap().to_string(), new_key);
 }
+
+/// 2台で使う同期フォルダで完全削除した（0013 の5・0024）: 同期フォルダから世帯ファイル・世帯の札・鍵の札が消え、
+/// もう1台の PC の中の毎日の写しも、鍵の札の写しが 30日で入れ替わると、どの鍵でも開けなくなる
+#[test]
+fn complete_deletion_on_one_of_two_pcs() {
+    let w = World::new();
+    let (pa, pb) = (w.pc("a"), w.pc("b"));
+    let (a, b) = (pa.store(), pb.store());
+    a.status().unwrap();
+    let key = first_pc(&w, &a);
+    second_pc(&w, &b, &key);
+    let h = create(&a, 1);
+    let keep = create(&a, 2);
+    a.leave_all();
+    // 次の日、2台目で開いて保存する（2台目の中に、世帯ファイルと鍵の札の毎日の写しができる）
+    w.clock.advance(86_400);
+    let b2 = pb.store();
+    b2.status().unwrap();
+    b2.open(&h.id).unwrap();
+    b2.save(&h.id, &body(3), "本人").unwrap();
+    b2.leave_all();
+    let key_copies_on_b = |root: &Path| -> Vec<PathBuf> {
+        files_under(&root.join("keys").join("backups").join("shared"))
+            .into_iter()
+            .filter(|f| f.to_string_lossy().ends_with(&format!("{}.lphk", h.id)))
+            .collect()
+    };
+    assert!(!key_copies_on_b(&pb.root).is_empty());
+    // 1台目で完全削除する
+    let a2 = pa.store();
+    a2.status().unwrap();
+    let no = a2
+        .list()
+        .unwrap()
+        .into_iter()
+        .find(|e| e.id == h.id)
+        .unwrap()
+        .customer_no;
+    a2.delete(&h.id, &no).unwrap();
+    // 同期フォルダには、この世帯の名前の付いたファイル（世帯ファイル・直前の世代・世帯の札・鍵の札・開いている印）が無い
+    let left: Vec<PathBuf> = files_under(&w.sync)
+        .into_iter()
+        .filter(|p| p.to_string_lossy().contains(&h.id))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+    // 1台目の中の写しも無い
+    let left: Vec<PathBuf> = files_under(&pa.root)
+        .into_iter()
+        .filter(|p| p.to_string_lossy().contains(&h.id))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+    // 2台目: 一覧から消え、開けない。ほかの世帯は開ける
+    let b3 = pb.store();
+    b3.status().unwrap();
+    assert!(b3.list().unwrap().iter().all(|e| e.id != h.id));
+    assert!(b3.open(&h.id).is_err());
+    assert_eq!(n_of(&b3.open(&keep.id).unwrap().body), 2);
+    b3.leave_all();
+    // 2台目の中の鍵の札の写しは、30日の間は残る（2台目のアプリを開いたときに古い世代から消す）
+    w.clock.advance(29 * 86_400);
+    pb.store().status().unwrap();
+    assert!(!key_copies_on_b(&pb.root).is_empty(), "29日後はまだ残る");
+    w.clock.advance(86_400);
+    let b4 = pb.store();
+    b4.status().unwrap();
+    assert!(
+        key_copies_on_b(&pb.root).is_empty(),
+        "30日後には、2台目の中にも開ける鍵が無い"
+    );
+    assert_eq!(n_of(&b4.open(&keep.id).unwrap().body), 2);
+}
