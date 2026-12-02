@@ -60,6 +60,13 @@ export function recoveryKeyShape(input: string): "key" | "notKey" {
  */
 export const LATER_HINT = "あとで保管するときは、世帯の一覧（上の帯の世帯の名前を押すと開きます）の下の「復元キー」を押して「復元キーを表示する」から、何度でも表示できます。";
 
+/**
+ * PC をなくしたときの備え（0013 の6）。事務所の鍵は PC の保管庫にパスワードなしで置くので、ディスクの暗号化とログインのパスワードが前提になる。
+ * 最初の案内と、設定から開く復元キーの画面に出す（いまは文の案内だけ。状態を調べて出し分けるのは後の版）
+ */
+export const DISK_PROTECTION_TEXT =
+  "PC をなくしたときに備えて、ディスクの暗号化（Mac は FileVault、Windows は BitLocker またはデバイスの暗号化）と、PC のログインのパスワードを設定してください。事務所の鍵はこの PC の資格情報の保管庫に置いているので、設定が無いと、PC と一緒に鍵も渡ってしまいます。";
+
 /** 「コピー」の横の注意（クリップボードの履歴・同期に残る） */
 export const COPY_CAUTION = "コピーした復元キーは、クリップボードの履歴（Windows の Win＋V など）や、ほかの端末とのクリップボードの同期に残ることがあります。アプリからは消せないので、貼り付けたら履歴から消してください。";
 export const COPY_OK = "復元キーをコピーしました。パスワード管理のソフトに貼り付けたら、クリップボードの履歴からも消してください";
@@ -216,6 +223,9 @@ export function RecoveryPanel({
               </p>
             )}
             <p class="rk-advice">印刷するか、パスワード管理のソフトに保存してください。画面の写真やメールでの保管は避けてください。</p>
+            <p class="in-note" data-recovery-disk>
+              {DISK_PROTECTION_TEXT}
+            </p>
             {key !== null ? (
               <RecoveryKeyBox value={key} />
             ) : mode === "manage" ? (

@@ -46,6 +46,9 @@ fn description(stamp: &Stamp, internal: &Internal) -> String {
         "<lp:custom>{}</lp:custom>",
         !internal.custom_digests.is_empty()
     ));
+    if let Some(stage) = internal.release_stage {
+        s.push_str(&format!("<lp:stage>{}</lp:stage>", stage.as_str()));
+    }
     if !internal.custom_digests.is_empty() {
         s.push_str("<lp:customDigests><rdf:Seq>");
         for d in &internal.custom_digests {

@@ -3320,6 +3320,11 @@ impl Store {
                 return Err(StoreError::CORRUPT);
             }
             remove_if_exists(&atomic::prev_path(&self.vault_path()))?;
+            // 前に書き終えられなかった鍵置き場の一時ファイル（強制終了の残り）にも、消した世帯の鍵が入っている。
+            // 新しい鍵置き場が開けることを確かめたので消す
+            for t in atomic::temp_files(&self.vault_path()) {
+                remove_if_exists(&t)?;
+            }
         }
         // 分岐の写し（PCの中）
         for p in files_starting_with(&self.root.join(CONFLICTS_DIR), id) {

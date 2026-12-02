@@ -1366,7 +1366,7 @@ function devHost(): Plugin {
             if (bin === null) return void ((res.statusCode = 500), res.end("E_DEV_NO_REPORT_PDF"));
             const data = JSON.parse(input) as { basis: { baseMonth: string }; document: { issuedOn: string }; assumptions: { survivorReform: boolean } };
             const label = dataSetLabel(data.basis.baseMonth);
-            const frame = { stamp: { dataSetLabel: label, baseMonth: data.basis.baseMonth }, beta: true, notices: [...DEV_NOTICES, ...(data.assumptions.survivorReform ? [DEV_REFORM] : [])], internal: { snapshotId: null, dataSetId: label, customDigests: [] }, ...devReportBrand(accent ?? null) };
+            const frame = { stamp: { dataSetLabel: label, baseMonth: data.basis.baseMonth }, notices: [...DEV_NOTICES, ...(data.assumptions.survivorReform ? [DEV_REFORM] : [])], internal: { snapshotId: null, dataSetId: label, customDigests: [] }, ...devReportBrand(accent ?? null) };
             const dir = mkdtempSync(join(tmpdir(), "financia-dev-report-"));
             writeFileSync(join(dir, "input.json"), input);
             writeFileSync(join(dir, "frame.json"), JSON.stringify(frame));
