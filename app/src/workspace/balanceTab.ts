@@ -7,7 +7,7 @@ import type { EngineRequest, TableCell } from "../engine/types.ts";
 import { bsHouseholdOf, bsSeries, BS_GROUP_LABEL, BS_GROUP_SHORT, groupTotal, type BsAt, type BsGroup } from "../../../report/src/index.ts";
 import type { BalanceTabModel, BsColumn, BsCustomViewModel, BsGroupKey, BsGuide, BsGuideBasis, BsMarkKind, BsPlanModel, BsPointKey, BsPointModel, BsPrevModel, BsYearModel, VerdictPart } from "../presentation/model.ts";
 import { man } from "../presentation/format.ts";
-import { addMonths, ageReachedMonth, parseYm, readLevers } from "./levers.ts";
+import { addMonths, ageReachedMonth, parseYm, readLevers, retireYearOf } from "./levers.ts";
 import { ageAxis, carExpense, depletionYear, eventsOf, SURPLUS_ROW } from "./present.ts";
 import { ageInYear, leaveYear, presentInYear, roles, type Role } from "./roles.ts";
 import { guaranteeTotal, hasExecutive } from "./input/officer.ts";
@@ -164,7 +164,8 @@ export function bsPlan(p: BsPlanInput): BsPlanModel {
   const evs = eventsOf(req, p.table, years);
   const lv = self !== undefined ? readLevers(req, self.member.id) : {};
   const retireAge = lv.retireAge;
-  const retireYear = self !== undefined && retireAge !== undefined ? parseYm(ageReachedMonth(self.member, retireAge)).y : null;
+  // 退職の年は、働き方の期間の最後の月の翌月の年（年度末の退職など、年月で入れた世帯で1年早く出さない。0275 の2）
+  const retireYear = self !== undefined && retireAge !== undefined ? (retireYearOf(req, self.member.id) ?? parseYm(ageReachedMonth(self.member, retireAge)).y) : null;
   const pensionAge = lv.pensionAge;
   const pensionYear = self !== undefined && pensionAge !== undefined ? parseYm(addMonths(ageReachedMonth(self.member, pensionAge), 1)).y : null;
   const dep = depletionYear(p.table, years);

@@ -1,12 +1,17 @@
 // 入力欄の単位と書式（P: 単位は欄ごとに示し、万円・円、月額・年額を切り替えられる。保存は円の整数・率は10進の文字列。0002）
 // 浮動小数点で丸めると往復で1円ずれることがあるので、率と万円の換算は10進の文字列の桁移動で行う
 
-/** 全角の数字・記号を半角に、桁区切りと空白を取り除く */
+/**
+ * 全角の数字・記号を半角に、桁区切りと空白を取り除く。カンマ（「,」「，」「、」）は3桁区切りの位置（「1,200」「1,234,567.5」）のときだけ取り除き、
+ * それ以外（「1,5」「12,5」「1,2000」・小数の部分）は残す（読む側で読めない値になる。「1,5」を 15 と読まない。0275 の5）
+ */
 export function normalizeNumberText(s: string): string {
   return s
-    .replace(/[０-９．－，]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+    .replace(/[０-９．－]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+    .replace(/[，、]/g, ",")
     .replace(/[ー−‐]/g, "-")
-    .replace(/[,\s、]/g, "")
+    .replace(/\s/g, "")
+    .replace(/(^|[^\d.,])(\d{1,3}(?:,\d{3})+)(?![\d,])/g, (_m, head: string, digits: string) => head + digits.replace(/,/g, ""))
     .trim();
 }
 
@@ -212,6 +217,41 @@ export function toPeriod(v: number, basis: YenBasis, period: YenPeriod): number 
   if (basis === "once" || basis === period) return v;
   if (basis === "monthly") return v * 12;
   return v % 12 === 0 ? v / 12 : null;
+}
+
+/** 欄で打った見せる期間の額（保存の額 stored と、そのときの見せる期間と一緒に覚える。0275 の3） */
+export interface TypedPeriodYen {
+  stored: number;
+  period: YenPeriod;
+  yen: number;
+}
+
+/**
+ * 保存の期間の額を、見せる期間の欄の文字にする（formatYen の書き方）。
+ * - 年額で持つ欄を月額で見るとき、12で割り切れない額は小数を付ける（1円未満は小数2桁で四捨五入。欄を年額の数字のままにしない）
+ * - typed（その欄で打った見せる期間の額）があり、保存の額と見せる期間が同じなら、打った額で見せる（月額で持つ欄に年額で「100」万円と打って
+ *   保存の月額が1円未満を四捨五入した額になっても、「99.9996」と出さない）。0275 の3
+ */
+export function periodYenText(v: number, basis: YenBasis, period: YenPeriod, unit: YenUnit, typed?: TypedPeriodYen | null): string {
+  if (typed != null && typed.stored === v && typed.period === period && basis !== "once" && basis !== period) return formatYen(typed.yen, unit);
+  const p = toPeriod(v, basis, period);
+  if (p !== null) return formatYen(p, unit);
+  // 年額→月額で割り切れない: 1円の小数2桁まで（四捨五入。浮動小数点を使わない）
+  const neg = v < 0;
+  const a = BigInt(Math.abs(v));
+  const hundredths = (a * 100n * 2n + 12n) / 24n;
+  const yen = shiftDecimal(String(hundredths), -2);
+  const s = unit === "yen" ? yen : shiftDecimal(yen, -4);
+  const [i = "0", f] = s.split(".");
+  return (neg ? "-" : "") + group3(i) + (f !== undefined ? `.${f}` : "");
+}
+
+/** 打った文字の見せる期間の額を覚えるか: 見せる期間が保存の期間と違い、保存の額から戻すと打った額にならないときだけ（覚えないなら null。0275 の3） */
+export function typedPeriodYen(text: string, unit: YenUnit, basis: YenBasis, period: YenPeriod, stored: number): TypedPeriodYen | null {
+  if (basis === "once" || basis === period) return null;
+  const r = readYen(text, unit);
+  if (!r.ok || toPeriod(stored, basis, period) === r.yen) return null;
+  return { stored, period, yen: r.yen };
 }
 
 /** 見せる期間の額を、保存の期間の額に戻す（年額→月額は1円未満を四捨五入） */

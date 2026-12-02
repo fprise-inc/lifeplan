@@ -17,7 +17,7 @@ import type { Option } from "../input/form.ts";
 import type { Box, EmploymentPeriod, Household, Member, Timepoint } from "../../engine/types.ts";
 import { buildStages, STAGE_ORDER } from "../input/stages/index.ts";
 import { amountText, pctFromRate, sameRate } from "../input/units.ts";
-import { addMonths, advisoryFeeState, categorySum, feeStateText, hasAdvisoryFee, LEVER_KEYS, leverLivingOf, parseYm, pensionClaimMonth, pensionStarted, readLevers, type LeverKey, type LeverValues } from "../levers.ts";
+import { addMonths, advisoryFeeState, categorySum, feeStateText, hasAdvisoryFee, LEVER_KEYS, leverLivingOf, parseYm, pensionClaimMonth, pensionStarted, readLevers, retireOffAge, type LeverKey, type LeverValues } from "../levers.ts";
 import { roles } from "../roles.ts";
 import { keyOf, resolveKey, type Reading } from "../store/readings.ts";
 import { bucketShares, expectedReturn, type MixPart } from "./allocation.ts";
@@ -358,6 +358,7 @@ function leverNote(k: LeverKey, wh: WorkingHousehold, selfId: string, demo: Demo
 
 function leverItems(wh: WorkingHousehold, selfId: string, demo: DemoHousehold | null): MovableItem[] {
   const base = readLevers(wh.request, selfId);
+  const offAge = retireOffAge(wh.request, selfId);
   const steps = leverSteps(demo, base);
   const who = roles(wh.request).find((r) => r.key === "self")?.label ?? "ご本人";
   const h = wh.request.input.household;
@@ -399,7 +400,8 @@ function leverItems(wh: WorkingHousehold, selfId: string, demo: DemoHousehold | 
     control: controlOf(k),
     read: (w: WorkingHousehold) => readLevers(w.request, selfId)[k] ?? null,
     apply: (w: WorkingHousehold) => w,
-    text: (v: ItemValue) => (typeof v === "number" ? leverValueText(k, v) : "—"),
+    // 働く最後を年齢の境目でない月で入れた世帯（年度末の退職など）の今の値は、年齢に丸めずその年月で言う（0275 の2）
+    text: (v: ItemValue) => (typeof v !== "number" ? "—" : k === "retireAge" && offAge !== null && v === base.retireAge ? `${ymText(offAge)}まで` : leverValueText(k, v)),
     same: jsonSame,
     note: (v: ItemValue, o?: { forCustomer?: boolean; view?: WorkingHousehold }) => leverNote(k, wh, selfId, demo, typeof v === "number" ? v : undefined, o?.forCustomer === true, o?.view),
   }));
