@@ -22,7 +22,14 @@ describe("開けなかったときの文言", () => {
   it("ふだんの文言の既定は「保存の処理」に限らない言葉にし、知らない版・世帯が無いときの文言を持つ", () => {
     expect(storeMessage("E_SOMETHING_NEW")).not.toContain("保存の処理");
     expect(storeMessage("E_SOMETHING_NEW")).toContain("E_SOMETHING_NEW");
-    for (const c of ["E_STORE_FORMAT_UNKNOWN", "E_STORE_UNKNOWN_HOUSEHOLD", "E_STORE_BODY", "E_STORE_NO_PREVIOUS"]) expect(storeMessage(c), c).not.toContain(c);
+    for (const c of ["E_STORE_FORMAT_UNKNOWN", "E_STORE_UNKNOWN_HOUSEHOLD", "E_STORE_BODY", "E_STORE_NO_PREVIOUS", "E_STORE_DISK_FULL"]) expect(storeMessage(c), c).not.toContain(c);
+  });
+
+  it("ディスクが一杯で保存できなかったときは、そう分かる文にし、前に保存した内容が残っていることを伝える", () => {
+    const m = storeMessage("E_STORE_DISK_FULL");
+    expect(m).toContain("ディスクの空きが足りない");
+    expect(m).toContain("前に保存した内容はそのまま");
+    expect(m).not.toBe(storeMessage("E_STORE_IO"));
   });
 });
 

@@ -1,6 +1,6 @@
 // 上の帯の FP のメニュー（線のアイコン1つ）。顧客と一緒に見る画面に常に出す必要のない FP の操作を、ここにまとめる（0077 の追記）:
 // 記録（メモ・面談の履歴。メモは前は上の帯のボタン。面談の履歴は 0182。0016 の追記）／控え（この時点を残す・控えの一覧）／面談の準備（世帯の中身の一覧・次の1年に起きること・前回から変わったこと）／情報を集める（事前ヒアリング〔0192〕と AI で書類を読み取る）／事務所の設定（今の保存先と事務所の共有の状態・既定値）／
-// ファイナンシアへ（要望・不具合を送る。0087。入口はここだけ。お知らせの一覧には置かない。0245）。世帯を開いていないとき（読み込み中・開けなかったとき・選ぶ前）も出し、そのときは世帯が無くても開ける物〔事務所の設定・ファイナンシアへ〕だけを並べる（fpMenuWithoutHousehold。0245）。
+// ファイナンシアへ（要望・不具合を送る。0087。入口はここだけ。お知らせの一覧には置かない。0245。下にお使いの版〔α版・β版〕を小さく添える。0009 の5 の追記 2026-12-01）。世帯を開いていないとき（読み込み中・開けなかったとき・選ぶ前）も出し、そのときは世帯が無くても開ける物〔事務所の設定・ファイナンシアへ〕だけを並べる（fpMenuWithoutHousehold。0245）。
 // 見出しは小さめの灰色（太字にしない）、項目は見出しより一段右に下げ、まとまりの間に区切りの線を引く（見た目は styles/header.css の .fpm-*。0077 の追記）。
 // 開いた一覧は帯の下に重ねて出す（画面は動かさない）。Esc・外を押すと閉じる。1つを押すと閉じて、その中身を開く
 // （入力のホームの中身なら、親が入力のタブに切り替えて開く。どのタブでも帯は同じ）
@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { useEscClose } from "../../presentation/CloseX.tsx";
 import { PopIcon } from "../../presentation/icons.tsx";
 import { HEARING_EXCEL_SHOWN } from "../hearing/excelSwitch.ts";
+import { editionText } from "../notices/edition.ts";
 
 /** メニューで押せる物 */
 export type FpMenuAction = "memo" | "meetings" | "snapTake" | "snapList" | "contents" | "year" | "review" | "hearing" | "ai" | "storage" | "office" | "officeDefaults" | "feedback";
@@ -25,6 +26,8 @@ export interface FpMenuGroup {
   id: "notes" | "snapshots" | "tools" | "imports" | "office" | "feedback";
   label: string;
   items: FpMenuItem[];
+  /** まとまりの下に小さく添える文（押せない。「ファイナンシアへ」のお使いの版） */
+  foot?: string;
 }
 
 export interface FpMenuInput {
@@ -93,7 +96,13 @@ const officeGroup = (o: NonNullable<FpMenuInput["office"]>): FpMenuGroup => ({
     { action: "officeDefaults", label: "事務所の既定値", note: "新しい世帯に写す値・ホームの並び", pop: true },
   ],
 });
-const FEEDBACK_GROUP: FpMenuGroup = { id: "feedback", label: "ファイナンシアへ", items: [{ action: "feedback", label: "要望・不具合を送る", note: "受付番号を作ってフォームを開きます", pop: true }] };
+const FEEDBACK_GROUP: FpMenuGroup = {
+  id: "feedback",
+  label: "ファイナンシアへ",
+  items: [{ action: "feedback", label: "要望・不具合を送る", note: "受付番号を作ってフォームを開きます", pop: true }],
+  // お使いの版（α版・β版）。FP のメニューは FP だけが見る所（0009 の5 の追記 2026-12-01）
+  foot: `お使いの版: ${editionText()}`,
+};
 
 /**
  * 世帯を開いていないとき（読み込み中・開けなかったとき・選ぶ前）のメニュー（0245）: 世帯が無くても開ける物だけ。
@@ -163,6 +172,11 @@ export function FpMenu({ groups, onPick, initialOpen = false }: { groups: readon
                   {i.note !== undefined ? <span class="fpm-note">{i.note}</span> : null}
                 </button>
               ))}
+              {g.foot !== undefined ? (
+                <span class="fpm-foot" data-fp-menu-edition>
+                  {g.foot}
+                </span>
+              ) : null}
             </div>
           ))}
         </div>

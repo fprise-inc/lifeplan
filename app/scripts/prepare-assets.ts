@@ -123,15 +123,20 @@ const readingsTarget = join(APP_DIR, "src", "generated", "readings.ts");
 if (!existsSync(readingsTarget) || readFileSync(readingsTarget, "utf8") !== readingsText) writeFileSync(readingsTarget, readingsText);
 
 // 4. 配布元の設定から画面が使う値（0017 の2: フォームのひな形は config/distribution.toml の1か所だけに書き、ここで写す。本体は build.rs が写す）
-const dist = parseToml(readFileSync(join(REPO_DIR, "config", "distribution.toml"), "utf8")) as { feedback?: { form?: unknown } };
+const dist = parseToml(readFileSync(join(REPO_DIR, "config", "distribution.toml"), "utf8")) as { feedback?: { form?: unknown }; release?: { stage?: unknown } };
 const feedbackForm = dist.feedback?.form;
 if (typeof feedbackForm !== "string" || !feedbackForm.startsWith("https://")) throw new Error("config/distribution.toml: [feedback] の form は https:// で始まる URL のひな形にしてください");
 const marks: string[] = feedbackForm.match(/\{[^}]*\}/g) ?? [];
 if (marks.some((m) => !["{受付番号}", "{版}", "{OS}"].includes(m)) || !marks.includes("{受付番号}")) throw new Error("config/distribution.toml: [feedback] の form に差し込めるのは {受付番号}・{版}・{OS} だけです（{受付番号} は必ず入れる）");
+// 版の段階（0009 の5 の追記 2026-12-01）: FP だけが見る所に出す。お客さまに見せる所（PDF・ヒアリングのお客さまのページ）には出さない
+const releaseStage = dist.release?.stage;
+if (releaseStage !== "alpha" && releaseStage !== "beta" && releaseStage !== "release") throw new Error('config/distribution.toml: [release] の stage は "alpha"・"beta"・"release" のどれかにしてください');
 const distText = [
   "// 自動生成（scripts/prepare-assets.ts）。手で書き換えない。配布元の設定（config/distribution.toml。0017 の2・0087）",
   "/** 「要望・不具合を送る」のフォームの URL のひな形（差し込む印は {受付番号}・{版}・{OS} だけ） */",
   `export const FEEDBACK_FORM = ${JSON.stringify(feedbackForm)};`,
+  "/** 版の段階（[release] の stage。FP だけが見る所に出す。0009 の5 の追記 2026-12-01） */",
+  `export const RELEASE_STAGE: "alpha" | "beta" | "release" = ${JSON.stringify(releaseStage)};`,
   "",
 ].join("\n");
 const distTarget = join(APP_DIR, "src", "generated", "distribution.ts");
