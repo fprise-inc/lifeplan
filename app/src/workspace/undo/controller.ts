@@ -146,7 +146,7 @@ function leadText(el: Element | null | undefined): string {
   }
   return "";
 }
-/** 説明の括弧（例: 年収（万円で入れる。1万円単位））を外す */
+/** 説明の括弧（例: 年収（万円で入れる。0.1万円＝1,000円単位））を外す */
 const dropNote = (s: string) => s.replace(/[（(][^）)]*[）)]$/, "").trim();
 
 /** 部品の名前（ラベル・aria-label・ボタンの文字） */

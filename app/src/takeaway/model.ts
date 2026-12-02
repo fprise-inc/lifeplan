@@ -19,7 +19,7 @@ export interface TakeawayLever {
   key: TakeawayLeverKey;
   /** 例: 「ご本人が働く最後の年齢」 */
   label: string;
-  /** 年齢（1歳ずつ）か金額（1万円ずつ） */
+  /** 年齢（1歳ずつ）か金額（月額は5,000円ずつ。0272。前に作ったファイルは1万円ずつ） */
   kind: "age" | "amount";
   min: number;
   max: number;

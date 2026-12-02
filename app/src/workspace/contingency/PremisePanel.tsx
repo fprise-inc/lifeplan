@@ -124,7 +124,6 @@ function PremiseRange({ f, wh, onDraft, onCommit, meta, text }: { f: FieldDef; w
       />
       <div class="range-scale">
         <span>{tick(min)}</span>
-        {f.kind === "yen" ? <span class="amt-step">1万円ずつ</span> : null}
         <span>{tick(max)}</span>
       </div>
     </>
