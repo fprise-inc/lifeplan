@@ -26,6 +26,10 @@ export const RECORD_ONLY: readonly ShapeRule[] = [
   { shape: "education:edu/*/lesson/*/kind", why: "塾・習い事の行の種類（表示と既定の名前だけ）" },
   { shape: "insurance:ins/*/label", why: "契約の表示名（表示用）" },
   { shape: "savings:sav/*/label", why: "口座の名前（表示用。0223）" },
+  {
+    shape: "savings:sav/*/lot/*/cost",
+    why: "旧NISA・ジュニアNISA の買付の年の内訳の取得価額（非課税なので税に使わず、課税口座へ移すときの取得価額はその時の時価。前は取得価額が0かどうかで取り崩しのときの内訳の時価の減らし方が変わる不具合で効いていた。0277）",
+  },
   { shape: "events:ev/*/label", why: "行の名前（表示用）" },
   { shape: "events:ev/*/dreamNote", why: "夢のひとことメモ（なぜかなえたいか。表示用。0103）" },
   { shape: "housing:housing/debt/*/label", why: "ローンの名前（表示用）" },
