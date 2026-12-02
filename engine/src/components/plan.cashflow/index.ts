@@ -86,6 +86,10 @@
 //   NISA は成長投資枠に入れ、その年の成長投資枠・生涯の枠（成長投資枠の生涯の枠も）の残りを超えた分は、前提 investment.nisaOverflow によらず
 //   預金に残す（知らせ N_LIMIT_APPLIED）。計算基準月より前・表の最後の年より後の行は使わない。同じ年の積立と移す行は月の順に枠を使う
 //   （同じ月は積立が先）。移す行の無い年の積立の順番は今までどおりなので、移す行の無い世帯の結果は同じ
+// - 改訂31（0277）: 旧NISA・ジュニアNISA の買付の年の内訳（lots）の時価・取得価額の合計を、口座の時価・取得価額にそろえる（内訳の割合で分け、
+//   内訳の時価・取得価額がどれも0なら内訳の行に等しく分ける）。取り崩すときは、内訳の取得価額がどれも0でも内訳の時価を減らす。
+//   前は内訳の時価だけを入れて取得価額が0のまま全部取り崩すと内訳の時価が残り、非課税期間の終わりに無いお金を課税口座へ移して
+//   口座がマイナスになり、内訳の行を足しただけ（0・0）だと課税口座へ移らなかった
 import {
   inheritanceOf,
   splitEqually,
@@ -116,6 +120,7 @@ import {
   type AccountKind,
   type AnnualRow,
   type CashflowDetails,
+  type Ctx,
   type DebtInput,
   type DebtScheduleOutput,
   type EducationCostOutput,
@@ -190,6 +195,18 @@ interface Lot {
   value: Yen;
 }
 
+/**
+ * 入れた買付の年の内訳を、口座の時価・取得価額にそろえる（改訂31）: 時価は内訳の時価の割合（どれも0なら等しく）で口座の時価を分け、
+ * 取得価額は内訳の取得価額の割合（どれも0なら分けた時価の割合、それも0なら等しく）で口座の取得価額を分ける。合計が同じなら入れた値のまま
+ */
+function fitLots(ctx: Ctx, lots: NonNullable<AccountInput["lots"]>, value: Yen, cost: Yen): Lot[] {
+  const weights = (xs: readonly number[]): number[] => (xs.some((x) => x > 0) ? [...xs] : xs.map(() => 1));
+  const values = ctx.money.allocate(value, weights(lots.map((l) => l.marketValue as number)), "conv.flow.allocate", "first");
+  const costWeights = lots.some((l) => l.costBasis > 0) ? lots.map((l) => l.costBasis as number) : weights(values.map((v) => v as number));
+  const costs = ctx.money.allocate(cost, costWeights, "conv.flow.allocate", "first");
+  return lots.map((l, i) => ({ vintage: l.vintageYear, regime: l.regime, cost: costs[i] as Yen, value: values[i] as Yen }));
+}
+
 interface Acc {
   readonly id: string | null;
   readonly input: AccountInput | null;
@@ -225,7 +242,7 @@ export default defineComponent<Record<string, never>, { flows: readonly Flow[]; 
   id: "plan.cashflow",
   title: "キャッシュフロー表",
   contract: "1.9",
-  revision: 30,
+  revision: 31,
   requires: {
     "contingency.event": ">=1 <2",
     "plan.flows": ">=1 <2",
@@ -345,8 +362,8 @@ export default defineComponent<Record<string, never>, { flows: readonly Flow[]; 
       // 旧NISA・ジュニアNISA に買付の年の内訳が無ければ、全部を残高の時点の年（2023年で頭を打つ）に買った一般NISA（ジュニアNISA はジュニア）の
       // 内訳1つとみなす（画面の注のとおり。内訳が無いと非課税期間が終わらなかった。0179）
       const lots =
-        a.lots !== undefined
-          ? a.lots.map((l) => ({ vintage: l.vintageYear, regime: l.regime, cost: l.costBasis, value: l.marketValue }))
+        a.lots !== undefined && a.lots.length > 0
+          ? fitLots(ctx, a.lots, value, cost)
           : a.kind === "legacyNisa" || a.kind === "juniorNisa"
             ? [{ vintage: Math.min(LEGACY_LAST_YEAR, Number(a.asOf.slice(0, 4))), regime: a.kind === "juniorNisa" ? ("junior" as const) : ("general" as const), cost, value }]
             : null;
@@ -904,13 +921,15 @@ export default defineComponent<Record<string, never>, { flows: readonly Flow[]; 
             f.restoreGrowth = addYen(f.restoreGrowth, soldGrowth);
             x.growthCost = yen(x.growthCost - soldGrowth);
           }
-          if (x.lots !== null && x.lots.some((l) => l.value > 0) && x.lots.some((l) => l.cost > 0)) {
-            const parts = ctx.money.allocate(yen(x.value - g), x.lots.map((l) => l.value as number), "conv.flow.allocate", "first");
-            const costs = ctx.money.allocate(yen(x.cost - sold), x.lots.map((l) => l.cost as number), "conv.flow.allocate", "first");
-            x.lots.forEach((l, i) => {
-              l.value = parts[i] as Yen;
-              l.cost = costs[i] as Yen;
-            });
+          // 内訳の時価は取得価額の有無によらず減らす（改訂31）
+          if (x.lots !== null && x.lots.some((l) => l.value > 0)) {
+            const lots = x.lots;
+            const parts = ctx.money.allocate(yen(x.value - g), lots.map((l) => l.value as number), "conv.flow.allocate", "first");
+            lots.forEach((l, i) => (l.value = parts[i] as Yen));
+            if (lots.some((l) => l.cost > 0)) {
+              const costs = ctx.money.allocate(yen(x.cost - sold > 0 ? x.cost - sold : 0), lots.map((l) => l.cost as number), "conv.flow.allocate", "first");
+              lots.forEach((l, i) => (l.cost = costs[i] as Yen));
+            }
           }
           x.value = yen(x.value - g);
           x.cost = yen(x.cost - sold);

@@ -14,6 +14,14 @@
 //   退職手当金等）で、退職所得・雑所得の税をかけないので receipts・annuities に入れない（知らせ N_INHERITANCE_TAX）。分割の受け取りの間に
 //   亡くなったら、まだ受け取っていない分割の分を同じ月に遺族へ一時金で渡す。前は死亡を見ず、生前の受け取りの予定どおりに亡くなった人の
 //   所得として受け取った
+// - 改訂6（0277）:
+//   - 受け取りの始まりが計算基準月より前なら、残高はまだ受け取っていない分とみなす。一括は計算基準月に受け取る。分割・併用は、計算基準月より
+//     前の回（併用の一括を含む）を受け取り済みとし、残高を残りの回（計算基準月以後の分割の月。無ければ計算基準月に1回）で等分して受け取る。
+//     知らせ N_ASSUMED（mutualAid.payoutStartBeforeBase）。前は始まりが前の年なら残高が消え、その年の計算基準月より前なら受け取らずに残った
+//   - 一括の退職所得の勤続期間の始まりは、加入の始まり（enrolledSince）が無ければ最初の積立の月、それも無ければ残高の時点（asOf）
+//     （知らせ N_ASSUMED mutualAid.lumpSumServiceEstimated）。前は受け取りの月からで、勤続1年の短期退職手当等になっていた
+//   - 掛金は計算基準年の2年前の1月から数える（paid。前年・前々年の所得控除と、計算基準年の計算基準月より前の月の控除のため）。
+//     お金の動き（cf.transfer.mutualAid）と残高は今までどおり計算基準月から
 import {
   accountReturnRate,
   addMonths,
@@ -23,6 +31,7 @@ import {
   childrenOf,
   defineComponent,
   formatYm,
+  monthIndex,
   monthOf,
   parseYm,
   RATE_ZERO,
@@ -48,7 +57,7 @@ export default defineComponent<{ member: string }, MutualAidOutput>({
   id: "account.mutualAid",
   title: "小規模企業共済の残高と受け取り",
   contract: "1.0",
-  revision: 5,
+  revision: 6,
   requires: { "contingency.event": ">=1 <2" },
   params: Object.values(P),
   reads: [
@@ -58,6 +67,7 @@ export default defineComponent<{ member: string }, MutualAidOutput>({
     "account.assetMix",
     "account.contributions",
     "account.enrolledSince",
+    "account.asOf",
     "account.payout",
     "assumptions.investmentReturn",
     "assumptions.assetReturns",
@@ -97,16 +107,22 @@ export default defineComponent<{ member: string }, MutualAidOutput>({
       flows.push({ row: "cf.income.lumpSum.inheritance", ym: formatYm(ym), amount, accrualYear: yearOf(ym), member: heir, object, formula: "account.mutualAid.deathLumpSum" });
       ctx.notice("N_INHERITANCE_TAX", ["account.mutualAid.deathLumpSum", object]);
     };
+    const calcStart = monthIndex(yearOf(base) - 2, 1);
     for (const a of list) {
       const payout = a.payout;
-      const start: MonthIndex | null = payout?.start === undefined ? null : ctx.time.resolve(payout.start);
-      // 掛金（受け取りの前の月まで）
+      // 入れた受け取りの始まり（掛金はその前の月まで）と、計算に使う始まり（計算基準月より前なら計算基準月。改訂6）
+      const wanted: MonthIndex | null = payout?.start === undefined ? null : ctx.time.resolve(payout.start);
+      const start: MonthIndex | null = wanted !== null && wanted < base ? base : wanted;
+      // 計算基準月より前に分割（併用の一括を含む）の受け取りが始まっている（受け取り中）
+      const ongoing = wanted !== null && wanted < base && payout?.method !== "lumpSum";
+      if (wanted !== null && wanted < base) ctx.notice("N_ASSUMED", ["mutualAid.payoutStartBeforeBase", a.id]);
+      // 掛金（受け取りの前の月まで。計算基準年の2年前の1月から。お金の動きと残高は計算基準月から）
       const byYear = new Map<number, Map<number, Yen>>();
       for (const c of a.contributions) {
         const from = ctx.time.resolve(c.from);
         const to0 = c.to === null ? end : ctx.time.resolve(c.to);
-        const to = start !== null && to0 >= start ? addMonths(start, -1) : to0;
-        for (let m = from < base ? base : from; m <= to && m <= end; m = addMonths(m, 1)) {
+        const to = wanted !== null && to0 >= wanted ? addMonths(wanted, -1) : to0;
+        for (let m = from < calcStart ? calcStart : from; m <= to && m <= end; m = addMonths(m, 1)) {
           const at = ctx.at(m);
           const max = at.paramYen(P.max);
           const min = at.paramYen(P.min) ?? yen(0);
@@ -115,10 +131,11 @@ export default defineComponent<{ member: string }, MutualAidOutput>({
           if (v < min) v = yen(0);
           if (v !== c.monthly) capped = true;
           if (v <= 0) continue;
+          paid.push({ ym: formatYm(m), amount: v, object: a.id });
+          if (m < base) continue;
           const months = byYear.get(yearOf(m)) ?? new Map<number, Yen>();
           months.set(monthOf(m), addYen(months.get(monthOf(m)) ?? yen(0), v));
           byYear.set(yearOf(m), months);
-          paid.push({ ym: formatYm(m), amount: v, object: a.id });
           flows.push({ row: "cf.transfer.mutualAid", ym: formatYm(m), amount: v, accrualYear: yearOf(m), member, object: a.id, formula: "account.mutualAid.contribution" });
         }
       }
@@ -175,17 +192,30 @@ export default defineComponent<{ member: string }, MutualAidOutput>({
         const balance = addYen(addYen(v, before), ret);
         // 併用の一括の割合の省略は半分（画面の空欄と同じ。0050・改訂3）
         const lumpShare = payout?.method === "mixed" ? ctx.rate.of(payout.lumpShare ?? "0.5") : null;
-        const lump = payout?.method === "lumpSum" ? balance : lumpShare === null ? yen(0) : ctx.money.mulRate(balance, lumpShare, "conv.retirement.annuity");
+        // 受け取り中（改訂6）: 併用の一括は受け取り済み
+        const lump = ongoing ? yen(0) : payout?.method === "lumpSum" ? balance : lumpShare === null ? yen(0) : ctx.money.mulRate(balance, lumpShare, "conv.retirement.annuity");
         if (lump > 0) {
           flows.push({ row: "cf.income.lumpSum.smallBusiness", ym: formatYm(start), amount: lump, accrualYear: y, member, object: a.id, formula: "account.mutualAid.lumpSum" });
-          const since = a.enrolledSince === undefined ? start : parseYm(a.enrolledSince);
+          // 勤続期間の始まり: 加入の始まり → 最初の積立の月 → 残高の時点（改訂6）
+          let since: MonthIndex | null = a.enrolledSince === undefined ? null : parseYm(a.enrolledSince);
+          if (since === null) {
+            for (const c of a.contributions) if (c.monthly > 0 && (since === null || ctx.time.resolve(c.from) < since)) since = ctx.time.resolve(c.from);
+            if (since === null || since > parseYm(a.asOf)) since = parseYm(a.asOf);
+            ctx.notice("N_ASSUMED", ["mutualAid.lumpSumServiceEstimated", a.id]);
+          }
           receipts.push({ ym: formatYm(start), amount: lump, object: a.id, source: "mutualAid", serviceFrom: formatYm(since), serviceTo: formatYm(addMonths(start, -1)) });
         }
         const rest = yen(balance - lump);
         if (rest > 0 && n > 0) {
-          const parts = ctx.money.allocate(rest, Array.from({ length: n * perYear }, () => 1), "conv.retirement.annuity", "first");
+          // 分割の月（年 perYear 回を n 年）。受け取り中なら、入れた始まりからの月のうち計算基準月以後の残りの回（無ければ計算基準月に1回）
+          let months = Array.from({ length: n * perYear }, (_, i) => addMonths(ongoing ? (wanted as MonthIndex) : start, Math.floor((i * 12) / perYear)));
+          if (ongoing) {
+            months = months.filter((m) => m >= base);
+            if (months.length === 0) months = [base];
+          }
+          const parts = ctx.money.allocate(rest, months.map(() => 1), "conv.retirement.annuity", "first");
           parts.forEach((amount, i) => {
-            const m = addMonths(start, Math.floor((i * 12) / perYear));
+            const m = months[i] as MonthIndex;
             if (m > end) return;
             annuities.push({ ym: formatYm(m), amount, object: a.id });
             installmentsByYear.set(yearOf(m), addYen(installmentsByYear.get(yearOf(m)) ?? yen(0), amount));

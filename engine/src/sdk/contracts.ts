@@ -447,8 +447,11 @@ export interface DebtScheduleOutput {
   readonly firstPayment: string;
   /** 返し終えた月（表の最後の月までに返し終えなければ null） */
   readonly payoff: string | null;
-  /** 年ごとの利息（計算基準月から。ボーナス返済の分を含む。利息の付いた年だけ・年の昇順。約束の版 1.2 の任意の欄。0028） */
-  readonly interest?: readonly { readonly year: number; readonly amount: Yen }[];
+  /**
+   * 年ごとの利息（amount は計算基準月から。ボーナス返済の分を含む。利息の付いた年だけ・年の昇順。約束の版 1.2 の任意の欄。0028）。
+   * beforeBase は計算基準年の2年前の1月から計算基準月の前の月までの利息（約束の版 1.7 の任意の欄。不動産所得の必要経費。0277）
+   */
+  readonly interest?: readonly { readonly year: number; readonly amount: Yen; readonly beforeBase?: Yen }[];
   /** 借り換えごとの、借り換えの直前の残高（before）と新しいローンの借入額（principal。費用を含めたらその分を足す）・期間（約束の版 1.3 の任意の欄） */
   readonly refinances?: readonly { readonly ym: string; readonly before: Yen; readonly principal: Yen; readonly termMonths: number }[];
   /**

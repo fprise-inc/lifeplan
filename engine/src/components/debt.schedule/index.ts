@@ -47,12 +47,22 @@
 // - 改訂12（0232）: 建てる・買う予定（account.property.planned）のある物件で、売る予定が予定の月か、それより前なら、売ったときに返さない（asset.realEstate も
 //   その売却を入れない）。予定の無い物件の結果は同じ
 //     （亡くなった年の住宅ローン控除は、死亡の日の残高で計算する。租税特別措置法41条1項・2項。tax.housingLoanCredit）
+// - 改訂13（約束の版 1.7。0277）:
+//   - 年ごとの利息（interest）に、計算基準年の2年前の1月から計算基準月の前の月までの利息を beforeBase（任意の欄）で添える（amount は今までどおり
+//     計算基準月から）。住まい以外の不動産の不動産所得の必要経費（前年・前々年の所得の住民税と、計算基準年の計算基準月より前の月の分）に使う。
+//     今の残高から入れたローンは、残高の時点より前の利息を、年末残高と同じく借入の条件から1か月ずつ逆にたどった残高から出す
+//   - 今の残高（balance・balanceAsOf）から入れたローンで、返済の期間（termMonths）がもう過ぎているのに残高があれば、計算基準月に残高
+//     （ボーナス返済の分を含む）と1か月の利息を一括で返す（知らせ N_ASSUMED debt.termElapsed）。前は返済の行も残高の行も無く、残高が消えていた
+//   - 最後の回の返済の月がボーナスの月でなく、ボーナス返済の分が残っていれば、最後の回に一緒に返す（前は返されずに消えていた）
+//   - 団信の事由の月が借りた月（返済の表の始まりの月）なら、最初の返済の前に残高を減らす（前は返済の月だけを見て、借りた月に債務者が
+//     亡くなると団信が効かず、遺族が全額を返していた）
 import {
   inheritFlows,
   addMonths,
   boxValue,
   defineComponent,
   formatYm,
+  monthIndex,
   monthOf,
   parseYm,
   yearOf,
@@ -132,8 +142,8 @@ function homeSaleMonth(ctx: Ctx, d: DebtInput, start: MonthIndex): MonthIndex | 
 export default defineComponent<{ object: string } | { loan: DebtInput }, DebtScheduleOutput>({
   id: "debt.schedule",
   title: "負債の返済",
-  contract: "1.6",
-  revision: 12,
+  contract: "1.7",
+  revision: 13,
   requires: { "debt.creditLifeEvents": ">=1 <2", "contingency.event": ">=1 <2" },
   params: [],
   reads: [
@@ -246,7 +256,14 @@ export default defineComponent<{ object: string } | { loan: DebtInput }, DebtSch
       total = d.principal;
       n = d.repayment.termMonths;
     }
-    let bonus = ctx.money.mulRate(total, bonusShare, "conv.loan.payment");
+    // 返済の期間が過ぎているのに残高がある（改訂13）: 計算基準月に残高と1か月の利息を一括で返す
+    const elapsed = n <= 0 && total > 0;
+    if (elapsed) {
+      ctx.notice("N_ASSUMED", ["debt.termElapsed", d.id]);
+      n = 1;
+      if (cur < addMonths(base, -1)) cur = addMonths(base, -1);
+    }
+    let bonus = elapsed ? yen(0) : ctx.money.mulRate(total, bonusShare, "conv.loan.payment");
     let main = yen(total - bonus);
     let unpaid = yen(0);
     const bonusLeft = (from: MonthIndex, count: number) => {
@@ -272,7 +289,13 @@ export default defineComponent<{ object: string } | { loan: DebtInput }, DebtSch
     // 今の残高から入れたローンの、残高の時点より前の年末残高（改訂11）: 残高と借入の条件から1か月ずつ逆にたどる。その月の返済の前の残高は、
     // 元利均等なら 返済の後の残高×((1＋月利)^k−1)÷((1＋月利)^k−(1＋月利))（k はその月の返済の前の残りの回数）、元金均等なら 返済の後の残高＋毎月の元金。
     // ボーナス返済の分は、ボーナスの月に半年の利率とボーナスの残りの回数で同じようにたどる。その間の繰上返済・借り換えは無いとみなす
-    if (cur > start) {
+    // 計算基準年の2年前の1月から計算基準月の前の月までの利息（改訂13。beforeBase）
+    const calcStart = monthIndex(yearOf(base) - 2, 1);
+    const interestBefore = new Map<number, Yen>();
+    const addBefore = (m: MonthIndex, amount: Yen) => {
+      if (amount > 0 && m >= calcStart && m < base) interestBefore.set(yearOf(m), yen((interestBefore.get(yearOf(m)) ?? 0) + amount));
+    };
+    if (cur > start && !elapsed) {
       let mainBack = main;
       let bonusBack = bonus;
       const back: { year: number; balance: Yen; unpaidInterest: Yen }[] = [];
@@ -287,21 +310,37 @@ export default defineComponent<{ object: string } | { loan: DebtInput }, DebtSch
         const s = stepAt(m);
         const k = n + (cur - m) + 1;
         mainBack = undo(mainBack, s.num, s.den * 12n, k, method === "equalPayment");
-        if (bonusMonths.includes(monthOf(m))) bonusBack = undo(bonusBack, s.num, s.den * 2n, bonusLeft(m, k), true);
+        // その月の利息（その月の返済の前の残高から。改訂13）
+        addBefore(m, ctx.money.mulRatio(mainBack, s.num, s.den * 12n, "conv.loan.interest"));
+        if (bonusMonths.includes(monthOf(m))) {
+          bonusBack = undo(bonusBack, s.num, s.den * 2n, bonusLeft(m, k), true);
+          addBefore(m, ctx.money.mulRatio(bonusBack, s.num, s.den * 2n, "conv.loan.interest"));
+        }
         const prev = addMonths(m, -1);
         if (monthOf(prev) === 12) back.push({ year: yearOf(prev), balance: yen(mainBack + bonusBack), unpaidInterest: yen(0) });
       }
       yearEnd.push(...back.reverse());
     }
-    // 返済の表の始まりの月が12月なら、その年の年末残高（12月に借りたローンは借入の額。12月の残高から入れたローンはその残高。改訂11）
-    if (monthOf(cur) === 12 && cur <= end && total > 0) yearEnd.push({ year: yearOf(cur), balance: total, unpaidInterest: yen(0) });
     // 債務者が亡くなる月の、その月の返済の後・団信で減らす前の残高（改訂11）
     const atDeath: { member: string; ym: string; balance: Yen }[] = [];
+    // 借りた月（返済の表の始まりの月）までの団信の事由（改訂13）: 最初の返済の前に残高を減らす（前は返済の月だけを見て、借りた月に亡くなると
+    // 団信が効かず、遺族が全額を返していた）
+    for (const c of credit) {
+      if (c.m < start || c.m > cur) continue;
+      for (const e of deaths) if (e.m === c.m && !atDeath.some((x) => x.member === e.member)) atDeath.push({ member: e.member, ym: formatYm(e.m), balance: yen(main + bonus) });
+      main = ctx.money.mulRate(main, c.keep, "conv.loan.payment");
+      bonus = ctx.money.mulRate(bonus, c.keep, "conv.loan.payment");
+      unpaid = ctx.money.mulRate(unpaid, c.keep, "conv.loan.payment");
+      if (main > 0 || bonus > 0) reprice(addMonths(cur, 1));
+    }
+    // 返済の表の始まりの月が12月なら、その年の年末残高（12月に借りたローンは借入の額。12月の残高から入れたローンはその残高。改訂11。団信で減らした後）
+    if (monthOf(cur) === 12 && cur <= end && total > 0) yearEnd.push({ year: yearOf(cur), balance: yen(main + bonus), unpaidInterest: yen(0) });
     let payoff: MonthIndex | null = null;
     // 年ごとの利息（計算基準月から。約束の版 1.2。住まい以外の不動産の不動産所得の必要経費に使う。0028）
     const interestByYear = new Map<number, Yen>();
     const addInterest = (m: MonthIndex, amount: Yen) => {
       if (amount > 0 && m >= base) interestByYear.set(yearOf(m), yen((interestByYear.get(yearOf(m)) ?? 0) + amount));
+      else addBefore(m, amount);
     };
     // 年ごとの、返済のうち利息に充てた額と、その年の最後の返済に当てた金利（計算基準月から。約束の版 1.5）
     const paidByYear = new Map<number, { interest: Yen; rate: string }>();
@@ -409,6 +448,11 @@ export default defineComponent<{ object: string } | { loan: DebtInput }, DebtSch
         pay = yen(pay + principal + bi);
         bonus = yen(bonus - principal);
       }
+      // 最後の回: 残っているボーナス返済の分も返す（最後の回がボーナスの月でないとき。改訂13）
+      if (n === 1 && bonus > 0) {
+        pay = yen(pay + bonus);
+        bonus = yen(0);
+      }
       emit(m, row, pay, method === "equalPayment" ? "debt.schedule.equalPayment" : "debt.schedule.equalPrincipal");
       n--;
       // 繰上返済（その月の返済の後）
@@ -479,7 +523,11 @@ export default defineComponent<{ object: string } | { loan: DebtInput }, DebtSch
         break;
       }
     }
-    const interest = [...interestByYear.entries()].sort((a, b) => a[0] - b[0]).map(([year, amount]) => ({ year, amount }));
+    const interestYears = [...new Set([...interestByYear.keys(), ...interestBefore.keys()])].sort((a, b) => a - b);
+    const interest = interestYears.map((year) => {
+      const before = interestBefore.get(year) ?? yen(0);
+      return { year, amount: interestByYear.get(year) ?? yen(0), ...(before > 0 ? { beforeBase: before } : {}) };
+    });
     const byYear = [...paidByYear.entries()].sort((a, b) => a[0] - b[0]).map(([year, e]) => ({ year, interestPaid: e.interest, rate: e.rate }));
     return { flows: inheritFlows(ctx, flows), yearEnd, firstPayment: formatYm(addMonths(start, 1)), payoff: payoff === null ? null : formatYm(payoff), ...(interest.length > 0 ? { interest } : {}), ...(refinanced.length > 0 ? { refinances: refinanced } : {}), ...(prepaid.length > 0 ? { prepayments: prepaid } : {}), ...(byYear.length > 0 ? { byYear } : {}), ...(atDeath.length > 0 ? { atDeath } : {}) };
   },

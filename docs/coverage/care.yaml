@@ -81,7 +81,7 @@ entries:
       - "「介護・親」の入力項目の「亡くなる見込み」"
     components:
       expense.periodic: 7
-      income.flows: 3
+      income.flows: 4
     related: [care.parentWallet]
 
   - id: care.parentWallet

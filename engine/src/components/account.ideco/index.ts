@@ -11,6 +11,9 @@
 //   配分のうちその資産クラスの割合だけ。利回りは FP が入れた器の利回り・運用の費用・利回りの書き換えも見る。0026）
 // - 利回りの段階と例外の年（改訂5。0040）: 器の利回りは年ごとの段（器の利回りか資産の配分）と例外の年で決め、資産クラスを書いた下落はその年の段の配分で割合を出す
 // - 改訂6（0137）: 預金の利回り（assumptions.depositReturn）を読む。預金・外貨預金の資産クラス（cash.deposit・cash.foreign）が前提の資産クラスごとの利回りに無いときの利回り（省略は運用利回りで、前の要求は今までどおり。0137）
+// - 改訂8（0277）: 年金の k 回目は、受け取りの始まりの年から k 年後の年に受け取る（前は受け取った回数を数え、受け取らない年があると後へずれ、
+//   公的年金等の収入に入れる年（tax.publicPensionIncome。受け取りの始まりの年から annuityYears 年）と食い違って最後の回が非課税になった）。
+//   受け取りの始まりは account.idecoPayout が計算基準月以後にそろえる（改訂4）
 import {
   accountReturnRate,
   accountMixAt,
@@ -47,7 +50,7 @@ export default defineComponent<{ member: string }, IdecoAccountOutput>({
   id: "account.ideco",
   title: "iDeCo・企業型DCの残高と受け取り",
   contract: "1.0",
-  revision: 7,
+  revision: 8,
   requires: { "account.idecoPayout": ">=1 <2", "ideco.contribution": ">=1 <2", "contingency.event": ">=1 <2" },
   params: [],
   reads: [
@@ -136,7 +139,6 @@ export default defineComponent<{ member: string }, IdecoAccountOutput>({
         }
         return yen(x - out);
       };
-      let k = 0; // 年金の受け取りの回数
       const years: IdecoAccountYear[] = [];
       const receive = (m: MonthIndex, amount: Yen, part: "lumpSum" | "annuity") => {
         if (amount <= 0) return;
@@ -168,7 +170,9 @@ export default defineComponent<{ member: string }, IdecoAccountOutput>({
           continue;
         }
         const payMonth = monthIndex(y, monthOf(start));
-        const paysThisYear = v + contrib > 0 && y >= yearOf(start) && (method === "lumpSum" ? y === yearOf(start) : k < n || (lumpShare !== null && y === yearOf(start)));
+        // 年金の何回目か（受け取りの始まりの年からの年数。残高が0の年も数える。tax.publicPensionIncome と同じ年に受け取る。改訂8）
+        const k = y - yearOf(start);
+        const paysThisYear = v + contrib > 0 && k >= 0 && (method === "lumpSum" ? k === 0 : k < n || (lumpShare !== null && k === 0));
         if (!paysThisYear || payMonth < base) {
           const ret0 = annualReturn(ctx, v, contrib, r, months);
           const drop = dropOf(addYen(addYen(v, contrib), ret0), y);
@@ -194,7 +198,6 @@ export default defineComponent<{ member: string }, IdecoAccountOutput>({
           receive(payMonth, amount, "annuity");
           payout = addYen(payout, amount);
           balance = yen(balance - amount);
-          k++;
         }
         // 受け取りの後の残りの月の掛金（受け取りを始めた後は出ない）と運用益
         const after = yen(contrib - before);

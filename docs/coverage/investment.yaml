@@ -12,7 +12,8 @@ entries:
     how: >-
       積立はつみたて投資枠から入れ、つみたて投資枠の年間の枠を超えた分は成長投資枠の残りに入れます。それも超えた分は、前提の選び方で名義人の課税口座で
       続けるか、預金に残します（計算の知らせに出ます）。口座を開けるのは、その年1月1日に18歳以上の年からです。旧NISA・ジュニアNISA は買付の年ごとの
-      内訳で非課税期間を判定し、終わった年の年末に時価で課税口座へ移します（取得価額はその時価）。こどもNISA（2027年から）は子の年間投資枠と
+      内訳で非課税期間を判定し、終わった年の年末に時価で課税口座へ移します（取得価額はその時価）。内訳の時価・取得価額の合計は口座の時価・取得価額に
+      そろえます（内訳の割合で分け、内訳の値がどれも0なら内訳の行に等しく分けます）。こどもNISA（2027年から）は子の年間投資枠と
       非課税保有限度額で止め、成人の年からは成人の NISA として数えます。NISA の枠の残りは表の「NISAの非課税保有限度額の残り」の行に出ます。
     keywords: [NISA, 新NISA, つみたて投資枠, 成長投資枠, 生涯投資枠, 非課税保有限度額, 旧NISA, ジュニアNISA, こどもNISA, 枠の復活]
     items: [account.kind, account.contributions, account.frame, account.lots, account.marketValue, account.costBasis, assumptions.investment]
@@ -43,7 +44,7 @@ entries:
       - cf.balance.account.childNisa
       - cf.balance.nisaFrame
     components:
-      plan.cashflow: 30
+      plan.cashflow: 31
       account.contribution: 2
     related:
       - investment.taxableAccountTax
@@ -79,7 +80,7 @@ entries:
       - cf.transfer.savings.cryptoAsset
       - cf.balance.shortfall
     components:
-      plan.cashflow: 30
+      plan.cashflow: 31
     related:
       - investment.nisa
       - investment.withdrawalOrder
@@ -147,7 +148,7 @@ entries:
     rows: [cf.transfer.ideco.matching, cf.transfer.ideco.employer, cf.balance.account.corporateDc]
     components:
       ideco.contribution: 2
-      account.ideco: 7
+      account.ideco: 8
     related:
       - investment.ideco
       - investment.idecoPayout
@@ -161,6 +162,8 @@ entries:
     how: >-
       受け取りを始められる月は、60歳の時点の通算加入者等期間で決まる年齢（10年以上なら60歳。短いほど遅く、最も遅くて65歳。60歳以後に加入したときは
       加入から5年後）からで、75歳までに始めます。始まりを空欄にすると退職の年（60〜65歳に収める）を、受け取り方も空欄なら一時金を入れます。
+      始まり（空欄のときの退職の年を含む）が計算基準月より前で残高があるときは、まだ受け取っていない分とみなし、一時金は計算基準月に、年金・併用は計算基準月より
+      前の回（併用の一時金を含む）を受け取り済みとして残りの回を受け取ります（知らせを出します）。
       一時金は始めの月にその時の残高を、年金は始めの月から毎年1回、その時の残高÷残りの回数を受け取り（受け取りの間も運用益が付く）、併用は一時金の割合
       （省略は半分）を先に受け取ります。一時金の退職所得控除は、勤続年数の代わりに掛金を払った月（60歳以後に掛けた月を含み、止めていた月は入れない）の年数で数え、退職一時金・
       小規模企業共済の共済金と同じ年なら合わせて、前の年に受けた一時金と期間が重なるときは重複する期間の分を引きます。受け取ったお金は預金に入れるか、
@@ -190,8 +193,8 @@ entries:
       - cf.taxSi.incomeTax.retirement
       - cf.taxSi.residentTax.retirement
     components:
-      account.idecoPayout: 3
-      account.ideco: 7
+      account.idecoPayout: 4
+      account.ideco: 8
       retirement.receipts: 2
     related:
       - tax.retirementIncome
@@ -206,8 +209,9 @@ entries:
       近似して入っています。掛金（制度の下限・上限で止める）は全額が小規模企業共済等掛金控除になり、共済金は一括（退職所得）・分割（公的年金等の雑所得）・
       併用で受け取れます。共済金の額は、掛金の累計からの近い値です。
     how: >-
-      掛金は決済口座から払い、全額を所得控除にします。受け取りの月に、一括はその時の残高を退職所得の一時金（加入の始まりから受け取りの前の月までを
-      勤続期間とみなす）として、分割は10年か15年・年6回で、受け取りの始まりの残高を回数で等分して払います（併用は一括の割合。省略は半分）。
+      掛金は決済口座から払い、全額を所得控除にします（前年・前々年の所得の住民税のため、計算基準年の2年前から数えます）。受け取りの月に、一括はその時の
+      残高を退職所得の一時金（加入の始まり、無ければ最初の積立の月か残高の時点から、受け取りの前の月までを勤続期間とみなす。加入の始まりが無いときは知らせを出す）として、分割は10年か15年・年6回で、受け取りの始まりの残高を回数で等分して払います（併用は一括の割合。省略は半分）。
+      受け取りの始まりが計算基準月より前で残高があるときは、一括は計算基準月に、分割は計算基準月より前の回を受け取り済みとして残りの回で受け取ります（知らせを出します）。
       亡くなったときは、その時の残高を死亡を事由とする共済金として遺族が一時金で受け取ります（相続税の対象ですが、相続税はお金の流れに入れていません）。
     approximation: >-
       共済金の額の表（基本共済金・付加共済金）は持たず、残高は今の時価＋掛金に、資産の配分を入れたときはその利回り（入れなければ0）の運用益を足した額です。
@@ -231,7 +235,7 @@ entries:
       - cf.income.lumpSum.smallBusiness
       - cf.income.corporatePension.smallBusiness
     components:
-      account.mutualAid: 5
+      account.mutualAid: 6
       retirement.receipts: 2
     related:
       - tax.retirementIncome
@@ -268,8 +272,8 @@ entries:
       - 「貯蓄・運用」の入力項目の「利回りの変化」
     rows: [cf.balance.return]
     components:
-      plan.cashflow: 30
-      account.ideco: 7
+      plan.cashflow: 31
+      account.ideco: 8
     related:
       - basics.financialAssets
       - investment.resultRange
@@ -310,7 +314,7 @@ entries:
       - 「貯蓄・運用」の入力項目の「引き出せない期間の終わり」
     rows: [cf.transfer.withdrawal, cf.expense.living.drawdown, cf.balance.shortfall]
     components:
-      plan.cashflow: 30
+      plan.cashflow: 31
     related:
       - basics.shortfall
       - investment.taxableAccountTax
@@ -342,7 +346,7 @@ entries:
       - incomeTax.defenseSurtax.rate
     rows: [cf.taxSi.incomeTax.capitalGains, cf.taxSi.residentTax.capitalGains, cf.balance.account.taxable, cf.transfer.investment]
     components:
-      plan.cashflow: 30
+      plan.cashflow: 31
     related:
       - investment.withdrawalOrder
       - investment.nisa
@@ -374,7 +378,7 @@ entries:
       - cf.taxSi.incomeTax.cryptoAsset
       - cf.taxSi.residentTax.cryptoAsset
     components:
-      plan.cashflow: 30
+      plan.cashflow: 31
     related:
       - investment.withdrawalOrder
 
@@ -393,6 +397,6 @@ entries:
     items: [account.kind, account.assetMix, account.expectedReturn, assumptions.depositReturn, assumptions.assetReturns]
     rows: [cf.balance.account.fxDeposit, cf.transfer.savings.deposit]
     components:
-      plan.cashflow: 30
+      plan.cashflow: 31
     related:
       - investment.returnSettings
