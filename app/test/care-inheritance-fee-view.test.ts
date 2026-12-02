@@ -379,12 +379,20 @@ describe("探して開くの言い換え", () => {
 });
 
 describe("事務所の既定値の推定の値の一覧", () => {
-  it("前の分け方の値は既定の一覧に出さず、値ID は「?」の中", () => {
+  it("前の分け方の値は既定の一覧に出さず、値ID は画面に出さない。「?」は出典と効く所の説明。行のボタンは「変更」", () => {
     const legacy = estimateEntries().filter((e) => e.legacy === true);
     expect(legacy.map((e) => e.id)).toEqual(expect.arrayContaining(["living.statistics.byCategory.transport", "living.statistics.byCategory.otherConsumption"].filter((id) => estimateEntries().some((e) => e.id === id))));
     const html = renderToString(h(EstimatesSection, { value: EMPTY_ESTIMATES, onChange: async () => undefined, today: () => "2026-11-07" }));
     expect(html).not.toContain("前の分け方");
-    expect(html).not.toMatch(/<small class="os-est-id">/);
-    expect(html).toContain("data-office-estimate-id");
+    expect(html).not.toContain("os-est-id");
+    expect(html).not.toContain("値ID");
+    expect(html).not.toContain("data-office-estimate-id");
+    expect(html).not.toContain("living.statistics.basicMonthly<");
+    // 基本生活費の行の「?」は出典（家計調査）を出す
+    expect(html).toMatch(/data-office-estimate-help="living\.statistics\.basicMonthly"/);
+    expect(html).toContain("出典: 家計調査");
+    expect(html).toMatch(/data-office-estimate-edit="living\.statistics\.basicMonthly"[^>]*>\s*変更\s*</);
+    // 探す欄の例の文にも「値ID」を出さない
+    expect(html).toContain('placeholder="値の名前・出典で探す（例: 基本生活費、家賃、介護、家計調査）"');
   });
 });

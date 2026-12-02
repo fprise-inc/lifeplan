@@ -178,7 +178,7 @@ export function CustomTextsSection({ host, status, onStatus, kind: given }: { ho
           </button>
         ) : null}{" "}
         <button type="button" class="link-btn" disabled={busy} onClick={() => void run(() => host.chooseDir())} data-custom-choose>
-          場所を変える
+          場所を変更
         </button>
         {!st.isDefaultDir ? (
           <>

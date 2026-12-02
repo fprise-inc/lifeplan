@@ -2003,7 +2003,6 @@ p.os-code-expired .link-btn { margin-left: 6px; }
 .os-est-row > .link-btn { justify-self: end; text-align: right; }
 .os-est-name { min-width: 0; display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; }
 .os-est-name .help { margin-left: 4px; }
-.os-est-id { color: var(--ink-2); font-size: 0.72rem; overflow-wrap: anywhere; }
 .os-est-vals { min-width: 0; display: grid; color: var(--ink-2); font-size: var(--type-5); font-variant-numeric: tabular-nums; }
 .os-est-office { color: var(--ink); font-weight: 700; }
 .os-est-editor { margin: 8px 0 4px; padding: 12px 16px; border: 1px solid var(--card-line); border-radius: 9px; background: var(--wash, #fcfcfb); display: grid; gap: 10px; }

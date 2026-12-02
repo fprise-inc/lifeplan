@@ -73,7 +73,7 @@ describe.runIf(RUN)("機能を有効にするコードを入れた後の保存",
     expect(await msg()).toBe("コードを入れました（コードは保存しました）。「合算BS（経営者個人と会社のバランスシート）を使う」に印を付けました。下の「保存」を押すと使えるようになります。");
     expect(await marked()).toBe(true);
     expect(await saveEnabled()).toBe(true);
-    expect(await foot()).toContain("保存していない変更: 事務所の見た目と機能（1か所）");
+    expect(await foot()).toContain("未保存の変更: 事務所の見た目と機能（1か所）");
     expect(await s.page.panelText()).toContain("印はまだ保存していません。下の「保存」を押すと、役員として働く人のいる世帯に出ます。");
     // 事務所の既定値にはまだ書いていない
     expect(await savedMark()).toBe(false);
@@ -81,7 +81,7 @@ describe.runIf(RUN)("機能を有効にするコードを入れた後の保存",
     // 保存しないで閉じる → 確認 → 変更を捨てて閉じる
     await s.page.click("事務所の既定値を閉じる（Esc）", { within: "panel" });
     expect(await open()).toBe(true);
-    expect(await foot()).toContain("保存していない変更があります（事務所の見た目と機能（1か所））。閉じると、この変更は消えます。");
+    expect(await foot()).toContain("未保存の変更があります（事務所の見た目と機能（1か所））。閉じると、この変更は消えます。");
     await s.page.click("変更を捨てて閉じる", { within: "panel" });
     expect(await open()).toBe(false);
     expect(await savedMark()).toBe(false);
