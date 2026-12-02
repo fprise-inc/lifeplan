@@ -565,6 +565,11 @@ export interface StoreHost {
   resolveSyncCopies(id: string, adopt: boolean): Promise<void>;
   /** 保存した世帯から離れた（見本を開いた・削除した）: 事務所で共有しているときの自分の開いている印を消す */
   leave(): Promise<void>;
+  /**
+   * 開いている世帯を閉じた（0270）: 自分の開いている印を消し、最後に開いた世帯を忘れ（次に起動したときに自動で開かない）、閉じた世帯を AI に
+   * 渡していれば共有を取り消す。id は閉じた保存した世帯の内部ID（保存していない世帯・アプリの中の見本は null）。共有を取り消したら true
+   */
+  close(id: string | null): Promise<boolean>;
   /** 開発用のビルドで、鍵を OS の保管庫ではなくファイルに置いているか（画面に小さな札を出す） */
   devFileKeys(): Promise<boolean>;
   // ---- 顧客番号の区分と通し番号・見本の棚（0033） ----
@@ -1232,6 +1237,7 @@ export function tauriHost(): HostApi {
       resolveFork: (id, keepOurs) => invoke<StoredOpened>("store_fork_resolve", { id, keepOurs }),
       resolveSyncCopies: (id, adopt) => invoke<void>("store_sync_copies_resolve", { id, adopt }),
       leave: () => invoke<void>("store_leave"),
+      close: (id) => invoke<boolean>("store_close", { id }),
       devFileKeys: () => invoke<boolean>("store_keystore"),
       listSamples: () => invoke<StoredHousehold[]>("store_list_samples"),
       setCategory: (id, category) => invoke<{ customerNo: string; duplicate: boolean }>("store_set_category", { id, category }),
@@ -1520,6 +1526,7 @@ export function devBrowserHost(engine: WebEngine): HostApi {
       resolveFork: async (id, keepOurs) => devJson<StoredOpened>(await devStore("resolveFork", { id, keepOurs: keepOurs ? "1" : "" })),
       resolveSyncCopies: async (id, adopt) => void (await devJson<unknown>(await devStore("resolveSyncCopies", { id, adopt: adopt ? "1" : "" }))),
       leave: async () => undefined,
+      close: async () => devJson<boolean>(await devStore("close")),
       devFileKeys: async () => false,
       listSamples: async () => devJson<StoredHousehold[]>(await devStore("listSamples")),
       setCategory: async (id, category) => devJson<{ customerNo: string; duplicate: boolean }>(await devStore("setCategory", { id, category })),

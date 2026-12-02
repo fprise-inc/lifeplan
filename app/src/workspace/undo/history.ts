@@ -167,6 +167,12 @@ export class HistoryBook<S> {
     this.books.delete(id);
     if (this.currentId === id) this.currentId = null;
   }
+
+  /** 開いている世帯を閉じた（0270）: どの世帯の履歴も捨て、何も開いていない状態にする（前に開いた世帯の中身を画面に残さない） */
+  clear(): void {
+    this.books.clear();
+    this.currentId = null;
+  }
 }
 
 /** 中身が同じか（JSON にできる値。同じ参照ならすぐ同じとする。変えていない枝は参照が同じなので速い） */

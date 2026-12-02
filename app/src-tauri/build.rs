@@ -139,6 +139,8 @@ const COMMANDS: &[&str] = &[
     "store_fork_resolve",
     "store_sync_copies_resolve",
     "store_leave",
+    // 0270: 開いている世帯を閉じる（開いている印・最後に開いた世帯・AI に渡している共有を残さない）
+    "store_close",
     // 0024: 1人の FP が複数の PC で使う同期フォルダ（同期フォルダは本体のダイアログで選ばせる。パスも鍵も受け取らない・返さない）
     "storage_sync_start",
     "storage_sync_open",

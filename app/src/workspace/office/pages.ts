@@ -14,7 +14,7 @@ import type { OfficeBranding } from "./branding.ts";
 import { estimateEntries } from "./estimateCatalog.ts";
 import { EMPTY_ESTIMATES, withOfficeValue, withoutOfficeValue, type OfficeEstimates } from "./estimates.ts";
 import { estimateValue, feeFromTexts, feeKey, feePreset, feeTexts, feeYenFromText, hasReturnPreset, mixKey, officeMixFromTexts, pctToRate, premiseFromText, premiseTextKey, protectionAge, retKey, retPreset, settingTexts, type FeeTexts } from "./formText.ts";
-import { layoutOf, withEstimates, withOfficeAssetMix, withOfficePremise, type OfficeSettings } from "./settings.ts";
+import { layoutOf, opensLast, withEstimates, withOfficeAssetMix, withOfficePremise, type OfficeSettings } from "./settings.ts";
 
 import { OFFICE_PAGES, type OfficePageId } from "./pageNames.ts";
 export { isOfficePage, OFFICE_PAGES, officePageName, type OfficePageId } from "./pageNames.ts";
@@ -140,6 +140,7 @@ export function pageChanges(base: OfficeDraft, d: OfficeDraft): Record<OfficePag
     if ((d.brand.logo?.data ?? "") !== (base.brand.logo?.data ?? "")) look++;
   }
   if (d.s.features.combinedBs !== base.s.features.combinedBs) look++;
+  if (opensLast(d.s) !== opensLast(base.s)) look++;
   return { premises, fee, estimates, input, results, look, custom: 0 };
 }
 
@@ -167,6 +168,14 @@ export function rebaseDraft(prev: OfficeDraft, base: OfficeDraft, x: OfficeDraft
     est: { values, noFill },
     brand: x.brand === prev.brand ? base.brand : x.brand,
   };
+}
+
+/**
+ * 事務所の既定値（事務所データの defaults）を書き直すか: 見た目（別に保存する）・カスタム層（押すとすぐ効く）のほかに変えた所があるか。
+ * 事務所の見た目と機能の画面では、合算BS を使うかの印と、起動したときに最後に開いた世帯を開くか（0270）が事務所の既定値に入る
+ */
+export function defaultsChangedOf(base: OfficeDraft, d: OfficeDraft, changes: Readonly<Record<OfficePageId, number>> = pageChanges(base, d)): boolean {
+  return changes.premises + changes.fee + changes.estimates + changes.input + changes.results > 0 || d.s.features.combinedBs !== base.s.features.combinedBs || opensLast(d.s) !== opensLast(base.s);
 }
 
 /** 画面ごとの直す所の数（読めない・範囲の外の欄。あると保存できない） */

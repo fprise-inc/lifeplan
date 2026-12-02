@@ -14,7 +14,7 @@ export const OFFICE_PAGES: readonly { id: OfficePageId; name: string; about: str
   { id: "estimates", name: "推定の値（統計・目安）", about: "空欄・「わからない」を補う推定の元の値" },
   { id: "input", name: "入力の画面", about: "入力項目の並び・新しい世帯で出す項目・基本生活費の内訳・介護・相続の見込み" },
   { id: "results", name: "結果と万一の画面", about: "対策に出す項目・表示の設定・万一のときのタブ" },
-  { id: "look", name: "事務所の見た目と機能", about: "名前・ロゴ・基調の色・機能のコード" },
+  { id: "look", name: "事務所の見た目と機能", about: "名前・ロゴ・基調の色・起動したときに開く世帯・機能のコード" },
   { id: "custom", name: "カスタム層", about: "説明の文・名前・入力の欄の見せ方" },
 ];
 

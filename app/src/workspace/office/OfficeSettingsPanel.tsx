@@ -23,17 +23,17 @@ import { carryDisplayValue } from "./displayProposals.ts";
 import { EstimatesSection } from "./EstimatesSection.tsx";
 import { officialUpdates } from "./estimates.ts";
 import type { PreviewRow } from "./estimatePreview.ts";
-import { featureOn, NO_FEATURES, type FeatureStatus } from "./featureCodes.ts";
+import { NO_FEATURES, type FeatureStatus } from "./featureCodes.ts";
 import { FeePage } from "./FeePage.tsx";
 import { feeFromTexts, feeTexts } from "./formText.ts";
 import { HearingTemplateProposals, type HearingTemplateProposalsProps } from "./HearingTemplateProposals.tsx";
 import { InputPage } from "./InputPage.tsx";
 import { LookPage, type CodeActions } from "./LookPage.tsx";
 import { fieldId } from "./OfficeFields.tsx";
-import { draftOf, OFFICE_PAGES, OFFICE_PAGES_TOP, openingPage, pageChanges, pageProblems, pagesText, pageSummary, rebaseDraft, rememberOfficePage, sameBranding, settingsToSave, type OfficeDraft, type OfficePageId } from "./pages.ts";
+import { defaultsChangedOf, draftOf, OFFICE_PAGES, OFFICE_PAGES_TOP, openingPage, pageChanges, pageProblems, pagesText, pageSummary, rebaseDraft, rememberOfficePage, sameBranding, settingsToSave, type OfficeDraft, type OfficePageId } from "./pages.ts";
 import { PremisesPage } from "./PremisesPage.tsx";
 import { ResultsPage } from "./ResultsPage.tsx";
-import { DEFAULT_OFFICE_SETTINGS, withHearingTemplates, type OfficeSettings } from "./settings.ts";
+import { DEFAULT_OFFICE_SETTINGS, opensLast, withHearingTemplates, withOpenLast, type OfficeSettings } from "./settings.ts";
 
 // 前の版から使っている欄の読み方（テスト・ほかの画面が読む）。中身は formText.ts
 export { feeFromTexts, feeYenFromText, officeMixFromTexts, pctToRate, premiseFromText, rateToPct, yenFromText } from "./formText.ts";
@@ -91,7 +91,7 @@ const PAGE_TEXT: Readonly<Record<OfficePageId, { lead: string; help?: string }>>
   },
   input: { lead: "入力のホームの並びと、新しい世帯での入力項目の出し方・入れ方です。" },
   results: { lead: "結果の画面の対策・表示の設定と、万一のときのタブの既定です。" },
-  look: { lead: "左上の事務所の名前とロゴ・基調の色と、法人経営者向けの機能です。" },
+  look: { lead: "左上の事務所の名前とロゴ・基調の色、起動したときに開く世帯と、法人経営者向けの機能です。" },
   custom: { lead: "説明の文・名前・入力の欄の見せ方を、カスタム層のフォルダのファイルで事務所の言い方にします。承認するとすぐ画面に使います（保存は要りません）。" },
 };
 
@@ -124,7 +124,8 @@ export function OfficeSettingsPanel(p: OfficeSettingsPanelProps) {
   dirtyRef.current = dirty;
 
   // 画面（左の目次）。出す画面は、渡された物で決める（推定の値・カスタム層は本体があるときだけ）
-  const shownPages = OFFICE_PAGES.filter((x) => (x.id !== "estimates" || p.estimates !== undefined) && (x.id !== "custom" || custom !== undefined) && (x.id !== "look" || branding !== undefined || p.onAddCode !== undefined || featureOn(features, "combinedBs")));
+  // 事務所の見た目と機能の画面は、起動したときの設定（0270）があるので、いつも出す
+  const shownPages = OFFICE_PAGES.filter((x) => (x.id !== "estimates" || p.estimates !== undefined) && (x.id !== "custom" || custom !== undefined));
   const shownIds = shownPages.map((x) => x.id);
   const [page, setPageState] = useState<OfficePageId>(() => openingPage(p.initialPage, shownIds));
   const main = useRef<HTMLDivElement>(null);
@@ -193,7 +194,7 @@ export function OfficeSettingsPanel(p: OfficeSettingsPanelProps) {
   const save = async (): Promise<boolean> => {
     if (bad || busy) return false;
     const brandChanged = d.brand !== null && branding !== undefined && !sameBranding(d.brand, branding.value);
-    const defaultsChanged = changes.premises + changes.fee + changes.estimates + changes.input + changes.results > 0 || d.s.features.combinedBs !== base.s.features.combinedBs;
+    const defaultsChanged = defaultsChangedOf(base, d, changes);
     const names = pagesText(changes).replace(/（\d+か所）/g, "");
     setBusy(true);
     setMsg(null);
@@ -346,6 +347,8 @@ export function OfficeSettingsPanel(p: OfficeSettingsPanelProps) {
             savedCombinedBs={base.s.features.combinedBs}
             keptSamples={p.keptSamples ?? []}
             onCombinedBs={(on) => setS((x) => ({ ...x, features: { ...x.features, combinedBs: on } }))}
+            openLast={opensLast(d.s)}
+            onOpenLast={(on) => setS((x) => withOpenLast(x, on))}
             {...(p.onAddCode !== undefined ? { onAddCode: p.onAddCode } : {})}
             {...(p.onRemoveCode !== undefined ? { onRemoveCode: p.onRemoveCode } : {})}
             {...(p.onDismissNotice !== undefined ? { onDismissNotice: p.onDismissNotice } : {})}

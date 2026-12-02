@@ -197,6 +197,39 @@ fn save_and_open_round_trip() {
     assert!(household_store::atomic::prev_path(&p).exists());
 }
 
+/// 開いている世帯を閉じる（0270）: 最後に開いた世帯を忘れ、開き直しても自動で開く世帯が無い。世帯はそのまま残り、また開ける
+#[test]
+fn close_current_forgets_last_opened() {
+    let env = Env::new();
+    let store = env.store();
+    store.status().unwrap();
+    let a = create(&store, 1);
+    let b = create(&store, 2);
+    assert_eq!(
+        store.status().unwrap().last_opened.as_deref(),
+        Some(b.id.as_str())
+    );
+    store.close_current().unwrap();
+    assert_eq!(
+        store.status().unwrap().last_opened,
+        None,
+        "閉じたら覚えていない"
+    );
+    // 開き直しても（アプリを閉じて開いた代わり）覚えていない
+    let store2 = env.store();
+    assert_eq!(store2.status().unwrap().last_opened, None);
+    assert_eq!(store2.list().unwrap().len(), 2, "世帯は消えない");
+    // 何も開いていないときに閉じても誤りにしない
+    store2.close_current().unwrap();
+    // また開けば、その世帯を覚える
+    let a2 = store2.open(&a.id).unwrap();
+    assert_eq!(a2.generation, a.generation);
+    assert_eq!(
+        store2.status().unwrap().last_opened.as_deref(),
+        Some(a.id.as_str())
+    );
+}
+
 #[test]
 fn the_file_never_contains_plain_values() {
     let env = Env::new();

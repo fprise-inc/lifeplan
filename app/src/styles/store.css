@@ -160,3 +160,8 @@ html.big .rk-key { font-size: 1.45rem; }
 .os-brand-notes { margin: 6px 0; padding: 6px 10px 6px 26px; border-radius: 8px; background: var(--est-bg); color: var(--est-ink); font-size: 0.86rem; }
 .os-brand-notes.bad { background: var(--short-bg); color: var(--short-ink); font-weight: 700; }
 .os-panel .fld-c input.os-brand-name { width: 18em; max-width: 100%; }
+
+/* 世帯を開いていないときの画面（0270）: 世帯の中身は出さず、世帯の一覧を開く入口だけ */
+.closed-hh { max-width: 560px; margin: 48px auto; padding: 24px 28px; text-align: center; }
+.closed-hh h2 { margin: 0 0 8px; font-size: 1.15rem; }
+.closed-hh p { margin: 8px 0 0; color: var(--ink-2); }

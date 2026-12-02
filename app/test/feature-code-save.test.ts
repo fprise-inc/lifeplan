@@ -96,7 +96,7 @@ describe("印は下書き: 保存していない変更として数え、「保�
 });
 
 describe("区画の中の「まだ保存していません」", () => {
-  const look = (combinedBs: boolean, savedCombinedBs: boolean) => renderToString(h(LookPage, { brand: null, shared: false, features: ON, combinedBs, savedCombinedBs, onCombinedBs: () => undefined, onAddCode: async () => ON }));
+  const look = (combinedBs: boolean, savedCombinedBs: boolean) => renderToString(h(LookPage, { brand: null, shared: false, features: ON, combinedBs, savedCombinedBs, onCombinedBs: () => undefined, openLast: true, onOpenLast: () => undefined, onAddCode: async () => ON }));
 
   it("下書きの印と保存した印が違うときだけ出す", () => {
     expect(look(true, false)).toContain("印はまだ保存していません。下の「保存」を押すと、役員として働く人のいる世帯に出ます。");

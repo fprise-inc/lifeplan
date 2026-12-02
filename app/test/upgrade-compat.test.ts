@@ -21,7 +21,7 @@ import { blankHousehold } from "../src/workspace/input/household.ts";
 import { readBranding, type OfficeBranding } from "../src/workspace/office/branding.ts";
 import { applyDisplayValue } from "../src/workspace/office/displayProposals.ts";
 import { EMPTY_ESTIMATES, withNoFill, withOfficeValue } from "../src/workspace/office/estimates.ts";
-import { applyOfficeDefaults, DEFAULT_OFFICE_SETTINGS, isDefaultSettings, readOfficeSettings, withEstimates, withHearingTemplates, withHearingTopics, withLivingLayout, withOfficeDisplay, type OfficeSettings } from "../src/workspace/office/settings.ts";
+import { applyOfficeDefaults, DEFAULT_OFFICE_SETTINGS, isDefaultSettings, opensLast, readOfficeSettings, withEstimates, withHearingTemplates, withHearingTopics, withLivingLayout, withOfficeDisplay, type OfficeSettings } from "../src/workspace/office/settings.ts";
 import { withStart } from "../src/workspace/plans/leverChoice.ts";
 import { buildCatalog } from "../src/workspace/plans/items.ts";
 import { applyPlan } from "../src/workspace/plans/plans.ts";
@@ -38,7 +38,13 @@ const json = (v: unknown): unknown => JSON.parse(JSON.stringify(v)) as unknown;
 // ---- 事務所データ ----
 
 /** 事務所の既定値の、任意の欄（どれも見本に入れる。足したら下の fullOfficeSettings と見本の作り直しで足す） */
-const OPTIONAL_KEYS = ["realEstateValuation", "assetReturns", "assetMix", "endAge", "living", "estimates", "hearingTemplates", "hearingTopics", "displayHistory", "display"] as const;
+const OPTIONAL_KEYS = ["realEstateValuation", "assetReturns", "assetMix", "endAge", "living", "estimates", "hearingTemplates", "hearingTopics", "displayHistory", "display", "openLast"] as const;
+
+/**
+ * 事務所の既定値の形の版を上げたときに足した任意の欄と、その版（見本の版がこれより前なら、見本に欄は無く、読んでも無いまま＝既定）。
+ * openLast（0270）: 起動したときに最後に開いた世帯を開く。無ければ開かない
+ */
+const ADDED_IN: Readonly<Partial<Record<(typeof OPTIONAL_KEYS)[number], number>>> = { openLast: 6 };
 
 /** 見本の事務所の既定値: どの欄も提供元の既定と違う値（読み落とし・既定の値への戻りが分かるように） */
 function fullOfficeSettings(): OfficeSettings {
@@ -65,6 +71,8 @@ function fullOfficeSettings(): OfficeSettings {
     fee: { oneTime: 55000, per: "month", amount: 22000, steps: [{ year: 2, amount: 16500 }], onContingency: "continue" },
     features: { combinedBs: true },
     changedOn: "2026-12-01",
+    // 起動したときに最後に開いた世帯を開く（0270。既定は開かないので、見本は開く）
+    openLast: true,
   };
   s = withLivingLayout(s, {
     rows: [
@@ -137,11 +145,21 @@ describe("前の版が書いた事務所データを、今の画面で読む（0
     const exp = JSON.parse(readFileSync(join(DATA_FOLDER, v, "expected.json"), "utf8")) as { officeDefaults: unknown; branding: unknown; officeHearing: unknown };
 
     it(`${v}: 事務所の既定値を、どの欄も読み落とさず既定の値に戻さずに読む。読んで書き戻すと同じ`, () => {
+      const written = exp.officeDefaults as { version: number };
       const s = readOfficeSettings(exp.officeDefaults);
-      expect(json(s)).toEqual(exp.officeDefaults);
+      // 読むと今の形の版になる。形の版のほかは見本と同じ（見本の版より後に足した欄は、見本に無いので無いまま）
+      expect(json(s)).toEqual({ ...written, version: DEFAULT_OFFICE_SETTINGS.version });
+      // 読んだ物を書き戻して読み直しても同じ
+      expect(readOfficeSettings(json(s))).toEqual(s);
       expect(isDefaultSettings(s)).toBe(false);
       // 見本はどの欄も提供元の既定と違う値（既定の値に戻ったら、上の比較で分かる）
-      for (const k of OPTIONAL_KEYS) expect(s[k], k).toBeDefined();
+      for (const k of OPTIONAL_KEYS) {
+        const since = ADDED_IN[k];
+        if (since !== undefined && written.version < since) expect(s[k], `${k}（形の版 ${since} で足した欄）`).toBeUndefined();
+        else expect(s[k], k).toBeDefined();
+      }
+      // 形の版 6 より前の事務所の既定値には「起動したときに、最後に開いた世帯を開く」の印が無い＝開かない（0270）
+      if (written.version < 6) expect(opensLast(s)).toBe(false);
       expect(s.features.combinedBs).toBe(true);
       // 新しい世帯に写して計算できる（入れ直した後に作る世帯）
       const wh = applyOfficeDefaults(blankHousehold("2027-01"), s);

@@ -5,25 +5,46 @@ import { useMemo, useState } from "preact/hooks";
 import { Field } from "../input/FieldViews.tsx";
 import { revealAdded } from "../../presentation/revealAdded.ts";
 import type { WorkingHousehold } from "../input/household.ts";
-import { normalizeNumberText, shiftDecimal } from "../input/units.ts";
+import { normalizeNumberText, pctFromRate, rateFromPct, shiftDecimal } from "../input/units.ts";
+import { cmpRate } from "./decimal.ts";
+import { rangeText, rateInRange, type PctRange } from "../input/rateRanges.ts";
 import { BUCKETS, bucketShares, mixFromBuckets, type MixPart } from "./allocation.ts";
 import { pctText } from "./decimal.ts";
 import { ageSliderBounds, AMOUNT_STEP, type Catalog, type ItemValue, type MovableItem, type RateShift, type WorkValue } from "./items.ts";
 import { keptText } from "../input/estimateFocus.ts";
 
-// ---- 金額の数値の欄（スライダーの横。万円で直接入れる。1万円単位に丸める）----
+// ---- 金額の数値の欄（スライダーの横。万円で直接入れる。0.1万円＝1,000円単位に丸める。0272）----
 
-/** 万円の文字（全角・カンマも可）→ 円（1万円単位に丸める）。読めない・マイナスは null */
+/** 数値の欄で入れられる細かさ（1,000円＝0.1万円。0272。前は1万円で、毎月の生活費には粗すぎた） */
+export const AMOUNT_INPUT_UNIT = 1_000;
+
+/**
+ * 万円の文字（全角・カンマも可）→ 円（1,000円単位に四捨五入。「25.5」は 255,000円、「25.35」は 254,000円）。読めない・マイナスは null。
+ * 浮動小数点を使わず、10進の文字のまま小数点を動かして丸める（0002）
+ */
 export function parseManInput(text: string): number | null {
   const t = normalizeNumberText(text);
   if (!/^\d+(\.\d+)?$/.test(t)) return null;
-  return Math.round(Number(t)) * AMOUNT_STEP;
+  // 千円の単位にする（万円の小数1桁目までが整数の部分、残りは四捨五入）
+  const [int = "0", frac = ""] = shiftDecimal(t, 1).split(".");
+  const thousands = Number(int) + (frac !== "" && Number(frac[0]) >= 5 ? 1 : 0);
+  return thousands * AMOUNT_INPUT_UNIT;
 }
 
-/** 円 → 欄に出す万円の文字（1万円の倍数でないときは小数1桁まで） */
+/** 円 → 欄に出す万円の文字（1万円の倍数でないときは小数1桁まで。1,000円未満は四捨五入） */
 export function manInputText(yen: number): string {
   const m = yen / AMOUNT_STEP;
   return Number.isInteger(m) ? String(m) : String(Math.round(m * 10) / 10);
+}
+
+/**
+ * 欄を離れたときに入れる額（円）。欄に出していた文字のまま（触っただけ）なら null で、何も変えない（0272: 1,000円未満の端数のある額
+ * 〔内訳の合計など〕を、欄に入って出ただけで丸めないように）。読めない文字は undefined
+ */
+export function committedYen(text: string, shown: string): number | null | undefined {
+  if (text === shown) return null;
+  const v = parseManInput(text);
+  return v === null ? undefined : v;
 }
 
 /** スライダーの横の数値の欄。打って Enter か欄を離れたら確定（正の計算）。per は「月」「年」 */
@@ -36,22 +57,22 @@ export function AmountInput({ value, onCommit, label, per, id, disabled }: { val
   const reason = (t: string) => (normalizeNumberText(t) === "" ? "空にはできません。値を入れてください" : /^-/.test(normalizeNumberText(t)) ? "マイナスの額は入れられません" : "0 以上の数字（万円）で入れてください");
   const problem = bad ? reason(draft) : rejected;
   const commit = (t: string) => {
-    const v = parseManInput(t);
+    const v = committedYen(t, shown);
     setDraft(null);
-    if (v === null) setRejected(keptText(t, reason(t)));
-    if (v !== null && v !== value) onCommit(v);
+    if (v === undefined) setRejected(keptText(t, reason(t)));
+    if (v != null && v !== value) onCommit(v);
   };
   return (
     <span class="amt-in">
       {per !== "" ? <span class="amt-per">{per}</span> : null}
       <input
         type="text"
-        inputMode="numeric"
+        inputMode="decimal"
         class={`num${bad ? " bad" : ""}`}
         id={id}
         value={draft ?? shown}
         disabled={disabled === true}
-        aria-label={`${label}（万円で入れる。1万円単位）`}
+        aria-label={`${label}（万円で入れる。0.1万円＝1,000円単位）`}
         aria-invalid={bad ? true : undefined}
         data-amount-input
         onFocus={() => setDraft(shown)}
@@ -69,6 +90,79 @@ export function AmountInput({ value, onCommit, label, per, id, disabled }: { val
         }}
       />
       <span class="amt-u">万円</span>
+      {problem !== null ? (
+        <span class="amt-bad" role="alert" data-amount-problem>
+          {problem}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+// ---- 率の数値の欄（スライダーの横。% で直接入れる。0272）----
+
+/** 率の欄で入れられる小数の桁（% の小数3桁＝0.001%。スライダーの位置〔10万分の1〕と同じ細かさ） */
+const PCT_DIGITS = 3;
+/** 率の欄の範囲（項目に入れてよい範囲〔limit〕が無ければ 0%〜100%） */
+const PCT_ANY: PctRange = { min: 0, max: 100 };
+
+/**
+ * % の文字（全角・「%」付きも可）→ 率（10進の文字列。スライダーの刻みに丸めない: 「0.475」は "0.00475"）。読めない・小数4桁以上・範囲の外は理由の文
+ */
+export function parsePctInput(text: string, limit: PctRange | undefined): { rate: string } | { problem: string } {
+  const t = normalizeNumberText(text).replace(/[%％]$/, "");
+  const r = limit ?? PCT_ANY;
+  if (t === "") return { problem: "空にはできません。値を入れてください" };
+  const rate = rateFromPct(t);
+  if (rate === null) return { problem: "数字（%）で入れてください" };
+  if ((t.split(".")[1] ?? "").length > PCT_DIGITS) return { problem: `小数${PCT_DIGITS}桁（0.001%）までで入れてください` };
+  if (!rateInRange(rate, r)) return { problem: `${rangeText(r)}で入れてください` };
+  return { rate };
+}
+
+/** 率 → 欄に出す % の文字（「0.475」。余分な0は付けない） */
+export const pctInputText = (rate: string): string => pctFromRate(rate);
+
+/** スライダーの横の率の数値の欄（%）。打って Enter か欄を離れたら確定。欄に出していた文字のまま離れたら何も変えない */
+export function RateInput({ value, onCommit, label, limit, disabled }: { value: string; onCommit: (rate: string) => void; label: string; limit?: PctRange; disabled?: boolean }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const [rejected, setRejected] = useState<string | null>(null);
+  const shown = pctInputText(value);
+  const parsed = draft === null ? null : parsePctInput(draft, limit);
+  const problem = parsed !== null && "problem" in parsed ? parsed.problem : rejected;
+  const commit = (t: string) => {
+    setDraft(null);
+    if (t === shown) return;
+    const p = parsePctInput(t, limit);
+    if ("problem" in p) setRejected(keptText(t, p.problem));
+    else if (cmpRate(p.rate, value) !== 0) onCommit(p.rate);
+  };
+  return (
+    <span class="amt-in">
+      <input
+        type="text"
+        inputMode="decimal"
+        class={`num${parsed !== null && "problem" in parsed ? " bad" : ""}`}
+        value={draft ?? shown}
+        disabled={disabled === true}
+        aria-label={`${label}（% で入れる）`}
+        aria-invalid={parsed !== null && "problem" in parsed ? true : undefined}
+        data-rate-input
+        onFocus={() => setDraft(shown)}
+        onInput={(e) => {
+          setDraft((e.currentTarget as HTMLInputElement).value);
+          setRejected(null);
+        }}
+        onBlur={(e) => commit((e.currentTarget as HTMLInputElement).value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") (e.currentTarget as HTMLInputElement).blur();
+          else if (e.key === "Escape") {
+            setDraft(null);
+            (e.currentTarget as HTMLInputElement).blur();
+          }
+        }}
+      />
+      <span class="amt-u">%</span>
       {problem !== null ? (
         <span class="amt-bad" role="alert" data-amount-problem>
           {problem}
@@ -158,7 +252,7 @@ function RangeRow({ item, value, base, onSlide, onRelease, baseLabel = "現状" 
   const c = item.control;
   const v = typeof value === "number" ? value : c.min;
   const b = typeof base === "number" ? base : c.min;
-  // 直接入れた値が範囲の外でも、スライダーの範囲を広げて合わせる（刻みは1万円のまま）
+  // 直接入れた値が範囲の外でも、スライダーの範囲を広げて合わせる（刻みはそのまま。端は刻みの倍数）
   const min = Math.min(c.min, Math.floor(v / c.step) * c.step);
   const max = Math.max(c.max, Math.ceil(v / c.step) * c.step);
   return (
@@ -188,7 +282,7 @@ function RangeRow({ item, value, base, onSlide, onRelease, baseLabel = "現状" 
   );
 }
 
-/** 金額の欄のスライダー（1万円の刻み）。数値の欄は入力の欄と同じ部品を下に置く */
+/** 金額の欄のスライダー（月額は5,000円、年額・一時の額は1万円の刻み。0272）。数値の欄は入力の欄と同じ部品を下に置く */
 function FieldAmountSlider({ item, value, onSlide, onRelease, slider }: ItemRowProps & { slider: { min: number; max: number; step: number; per: "月" | "年" | "" } }) {
   const v = typeof value === "number" ? value : 0;
   const min = Math.min(slider.min, Math.floor(v / slider.step) * slider.step);
@@ -220,10 +314,12 @@ function FieldAmountSlider({ item, value, onSlide, onRelease, slider }: ItemRowP
 
 function RateRow({ item, value, base, onSlide, onRelease, baseLabel = "現状" }: ItemRowProps & { item: MovableItem & { control: { kind: "rate" } } }) {
   const c = item.control;
-  const min = rateToInt(c.min);
-  const max = rateToInt(c.max);
   const step = rateToInt(c.step);
-  const v = typeof value === "string" ? rateToInt(value) : min;
+  const v0 = typeof value === "string" ? rateToInt(value) : rateToInt(c.min);
+  // 数値の欄で入れた値が範囲の外でも、スライダーの範囲を広げて合わせる（端は刻みの倍数）
+  const min = Math.min(rateToInt(c.min), Math.floor(v0 / step) * step);
+  const max = Math.max(rateToInt(c.max), Math.ceil(v0 / step) * step);
+  const v = v0;
   const b = typeof base === "string" ? base : c.min;
   return (
     <>
@@ -242,11 +338,11 @@ function RateRow({ item, value, base, onSlide, onRelease, baseLabel = "現状" }
         onKeyUp={onRelease}
       />
       <div class="range-scale">
-        <span>{pctText(c.min)}</span>
+        <span>{pctText(intToRate(min))}</span>
         <span class="base-mark">
           {baseLabel} {pctText(b)}
         </span>
-        <span>{pctText(c.max)}</span>
+        <span>{pctText(intToRate(max))}</span>
       </div>
     </>
   );
@@ -268,7 +364,8 @@ function MixRow({ item, value, onSlide, onRelease }: ItemRowProps & { item: Mova
           type="range"
           min={0}
           max={Math.max(0, max)}
-          step={10}
+          // 5% ずつ（0272。前は10%）
+          step={5}
           value={cur}
           data-item={`${item.key}:${key}`}
           aria-valuetext={`${label}${cur}%`}
@@ -453,12 +550,12 @@ function AgeRow({ item, value, base, onSlide, onRelease, baseLabel = "現状" }:
   );
 }
 
-/** 働き方と年収（配偶者の働き方と年収。0084）: 働き方を選び、年収を1万円の刻みのスライダーで動かす（数値の欄は上の行） */
+/** 働き方と年収（配偶者の働き方と年収。0084）: 働き方を選び、年収を5万円の刻みのスライダーで動かす（0272。数値の欄は上の行。1,000円単位で入れられる） */
 function WorkRow({ item, value, onSlide, onRelease }: ItemRowProps & { item: MovableItem & { control: { kind: "work" } } }) {
   const c = item.control;
   const v = (value as WorkValue | null) ?? { type: "unemployed", annual: 0 };
   const paid = v.type !== "unemployed" && v.type !== "leave";
-  const max = Math.max(c.max, Math.ceil(v.annual / AMOUNT_STEP) * AMOUNT_STEP);
+  const max = Math.max(c.max, Math.ceil(v.annual / c.step) * c.step);
   return (
     <div class="work-lever">
       <label class="shift-from">
@@ -487,7 +584,7 @@ function WorkRow({ item, value, onSlide, onRelease }: ItemRowProps & { item: Mov
             type="range"
             min={0}
             max={max}
-            step={AMOUNT_STEP}
+            step={c.step}
             value={v.annual}
             data-item={item.key}
             aria-label={`${item.label}（年収）`}
@@ -499,7 +596,6 @@ function WorkRow({ item, value, onSlide, onRelease }: ItemRowProps & { item: Mov
           />
           <div class="range-scale">
             <span>0</span>
-            <span class="amt-step">1万円ずつ</span>
             <span>{(max / AMOUNT_STEP).toLocaleString("en-US")}万</span>
           </div>
         </>
@@ -579,6 +675,19 @@ export function ItemRow(props: ItemRowProps) {
             label={item.label}
             onCommit={(n) => {
               onSlide(item.key, { ...(value as WorkValue), annual: n });
+              onRelease();
+            }}
+          />
+        </div>
+      ) : c.kind === "rate" && typeof value === "string" ? (
+        <div class="lever-val added-val amt-row">
+          <span>{item.text(value)}</span>
+          <RateInput
+            value={value}
+            label={item.label}
+            {...(c.limit !== undefined ? { limit: c.limit } : {})}
+            onCommit={(r) => {
+              onSlide(item.key, r);
               onRelease();
             }}
           />

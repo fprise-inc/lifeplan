@@ -270,7 +270,8 @@ describe("提示用の値がエンジンの結果と一致する", () => {
     expect(html).toContain("想定の前提");
     expect(html).toContain('type="range"');
     expect(html).toContain("既定: 70%");
-    expect(html).toContain("1万円ずつ");
+    // 刻みの文（「1万円ずつ」）は出さない（0272）
+    expect(html).not.toContain("円ずつ");
     expect(html).toContain("＋ 動かす項目を追加");
     expect(panel("disability:self", ["disability:oldAgeChoice"])).toContain("65歳からの年金の組み合わせ");
     expect(panel("disability:self", ["disability:oldAgeChoice"])).toContain("65歳からの障害年金と老齢年金の受け取り方です");

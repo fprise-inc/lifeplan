@@ -1,4 +1,5 @@
-// 事務所の既定値の画面「事務所の見た目と機能」（0261）: 事務所の見た目（0121）・法人経営者向けの機能（0107）・機能を有効にするコード（0110・0015 の追記）。
+// 事務所の既定値の画面「事務所の見た目と機能」（0261）: 事務所の見た目（0121）・起動したときに最後に開いた世帯を開くか（0270）・法人経営者向けの機能（0107）・
+// 機能を有効にするコード（0110・0015 の追記）。
 // 見た目と「合算BS を使う」の印は、ほかの画面と同じく下の帯の「保存」でまとめて保存する。コードを入れる・外す・AI からの候補を入れるは、
 // 押すとその場でコードを保存する（コードの確かめは本体。事務所の既定値の欄ではない）。コードを入れて新しく使えるようになった機能は、
 // 印を下書きに付けるだけで、自動では保存しない（下の「保存」を押すと効く。0261 の追記 2026-11-30）
@@ -34,6 +35,9 @@ export interface LookPageProps extends CodeActions {
   /** 出していないセットの見本を直した版の数（セットの名前ごと。消していないことを知らせに足す。0247 の7） */
   keptSamples?: readonly { name: string; count: number }[];
   onCombinedBs: (on: boolean) => void;
+  /** 起動したときに、最後に開いた世帯を開くか（保存前の値。0270） */
+  openLast: boolean;
+  onOpenLast: (on: boolean) => void;
 }
 
 /** 区画の頭の1文（ほかの区画と同じ形） */
@@ -127,6 +131,18 @@ export function LookPage(p: LookPageProps) {
   return (
     <>
       {p.brand !== null ? <BrandingSection draft={p.brand.draft} saved={p.brand.saved} onDraft={p.brand.onDraft} onPickLogo={p.brand.onPickLogo} shared={p.shared} /> : null}
+      <OfficeSection
+        id="os-start"
+        title="起動したとき"
+        help="既定では印は付いておらず、アプリを起動したときは世帯を開かずに世帯の一覧を出します（前のお客さまの世帯が、次のお客さまの前で開かないように）。印を付けると、前回最後に開いていた世帯を開きます。世帯を閉じてからアプリを終えたときは、印を付けていても開きません。下の「保存」を押すと、次に起動したときから効きます。この PC だけの設定です。"
+        data={{ "data-office-start": "" }}
+      >
+        <OfficeGroup>
+          <div class="os-checks os-checks-wide">
+            <CheckField name="openLast" label="起動したときに、最後に開いた世帯を開く" checked={p.openLast} onChange={p.onOpenLast} data={{ "data-office-open-last": "" }} />
+          </div>
+        </OfficeGroup>
+      </OfficeSection>
       {featureOn(features, "combinedBs") ? (
         <OfficeSection
           id="os-corp"
