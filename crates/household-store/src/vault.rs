@@ -152,6 +152,15 @@ impl Vault {
         })
     }
 
+    /// 同じ親鍵で開いたほかの鍵置き場から、こちらに無い世帯の鍵のうち `pick` が真のものを写す（包みはそのまま。0273）
+    pub fn take_from(&mut self, other: &Vault, pick: impl Fn(&str) -> bool) {
+        for (id, w) in &other.households {
+            if !self.households.contains_key(id) && pick(id) {
+                self.households.insert(id.clone(), w.clone());
+            }
+        }
+    }
+
     pub fn remove(&mut self, household_id: &str) -> bool {
         self.households.remove(household_id).is_some()
     }
