@@ -442,14 +442,14 @@ describe("確認シートの店ごとにまとめた行", () => {
 });
 
 describe("本体の命令（0016 の1）", () => {
-  it("明細の命令に渡すのは、覚える辞書の行と形だけ（パス・ファイル名を渡さない・受け取らない）", () => {
+  it("明細の命令に渡すのは、覚える辞書の行と形と、覚えた世帯の内部ID だけ（パス・ファイル名を渡さない・受け取らない）", () => {
     const host = readFileSync(join(APP_DIR, "src", "engine", "host.ts"), "utf8");
     const calls = [...host.matchAll(/invoke<[^>]*>\("(statement_[a-z_]+)"(?:, \{ ([^}]*) \})?\)/g)];
     expect(calls.map((c) => c[1]).sort()).toEqual(["statement_learn", "statement_office", "statement_open", "statement_sheet_open"]);
     // 確認シートの保存に渡すのは、シートのバイト列と、顧客番号・書き出した日の見出しだけ
     const save = /invoke<SaveOutcome>\("statement_sheet_save", bytes, \{ headers: \{ ([^}]*) \} \}\)/.exec(host);
     expect(save?.[1]?.split(",").map((x) => x.trim().split(":")[0])).toEqual(['"x-customer-no"', '"x-exported-on"']);
-    for (const c of calls) expect((c[2] ?? "").split(",").map((x) => x.trim()).filter((x) => x !== "").every((a) => a === "entries" || a === "formats")).toBe(true);
+    for (const c of calls) expect((c[2] ?? "").split(",").map((x) => x.trim()).filter((x) => x !== "").every((a) => a === "entries" || a === "formats" || a === "household: household ?? null")).toBe(true);
     const rust = readFileSync(join(APP_DIR, "src-tauri", "src", "statement.rs"), "utf8");
     expect(rust).not.toMatch(/std::fs::write|File::create/);
   });

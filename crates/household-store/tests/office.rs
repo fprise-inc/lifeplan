@@ -1374,6 +1374,7 @@ fn files_left_in_an_old_key_epoch_are_moved_before_the_old_key_is_dropped() {
             at: "2026-10-19T09:00:00Z".into(),
             by: None,
             removed: false,
+            from: vec![],
         }],
         &[],
     )
@@ -1439,6 +1440,7 @@ fn a_member_reseals_its_own_statement_dictionary_after_a_rotation() {
             at: "2026-10-19T09:00:00Z".into(),
             by: None,
             removed: false,
+            from: vec![],
         }],
         &[],
     )
@@ -1472,6 +1474,7 @@ fn ending_sharing_keeps_what_every_pc_learned_from_statements() {
             at: "2026-10-19T09:00:00Z".into(),
             by: None,
             removed: false,
+            from: vec![],
         }],
         &[],
     )
@@ -1657,6 +1660,7 @@ fn what_a_removed_member_learned_from_statements_stays_in_the_office() {
                 at: "2026-10-19T09:00:00Z".into(),
                 by: None,
                 removed: false,
+                from: vec![],
             }],
             &[],
         )
@@ -1700,6 +1704,7 @@ fn what_a_removed_member_learned_from_statements_stays_in_the_office() {
             at: "2026-10-20T09:00:00Z".into(),
             by: Some(b_id.clone()),
             removed: false,
+            from: vec![],
         });
     std::fs::write(
         p.statement_dict(&b_id),
