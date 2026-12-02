@@ -117,6 +117,7 @@
     "allow-store-fork-resolve",
     "allow-store-sync-copies-resolve",
     "allow-store-leave",
+    "allow-store-close",
     "allow-storage-sync-start",
     "allow-storage-sync-open",
     "allow-storage-sync-end",

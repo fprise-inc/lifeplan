@@ -262,3 +262,4 @@
 .rc-mark-list { margin: 4px 0 0; padding-left: 1.2em; }
 .rc-add { margin: 8px 0 0; }
 @media (max-width: 640px) { .rc-meta { grid-template-columns: auto 1fr; } }
+.hh-now-close { margin-left: 6px; }

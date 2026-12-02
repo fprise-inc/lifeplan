@@ -483,6 +483,19 @@ pub async fn store_leave(app: AppHandle) -> Result<(), String> {
     .await
 }
 
+/// 開いている世帯を閉じた（0270）: 自分の開いている印を消し、AI に渡している閉じた世帯の共有を取り消して（取り消しの記録とまだ書いていない
+/// 読み取りは世帯ファイルに書いてから帳面を捨てる）、最後に開いた世帯を忘れる（次に起動したときに自動で開かない）。
+/// id は閉じた保存した世帯の内部ID（保存していない世帯・アプリの中の見本は None）。共有を取り消したら true
+#[tauri::command]
+pub async fn store_close(app: AppHandle, id: Option<String>) -> Result<bool, String> {
+    blocking(app, move |s, ai| {
+        let stopped = ai.on_closed(s, id.as_deref());
+        s.close_current().map_err(code)?;
+        Ok(stopped)
+    })
+    .await
+}
+
 /// 開いている印を定期的に新しくする（アプリの起動時に1回）
 pub fn start_heartbeat<R: Runtime>(app: &AppHandle<R>) {
     let handle = app.clone();

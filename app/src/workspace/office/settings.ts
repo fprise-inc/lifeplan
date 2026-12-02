@@ -6,7 +6,8 @@
 // - 形の版は 4（0214 で足すだけの欄 realEstateValuation・assetReturns と、assumptions の2つの系列を足して 2。0215 で足すだけの欄 displayHistory
 //   〔AI の表示の設定の案を反映する前の値。office/displayHistory.ts〕を足して 3。0213 の段C で足すだけの欄 display〔結果のタブ・資産と負債のタブの
 //   表示の設定の事務所の既定値。workspace/settings.ts の OfficeDisplayStored〕を足して 4。0252 で足すだけの欄 assetMix〔資産配分の資産の種類ごとの
-//   割合の事務所の既定値〕を足して 5。版 1〜4 の事務所データもそのまま読む）
+//   割合の事務所の既定値〕を足して 5。0270 で足すだけの欄 openLast〔起動したときに最後に開いた世帯を開くか〕を足して 6。版 1〜5 の事務所データも
+//   そのまま読む）
 // - 資産配分の資産の種類ごとの割合（assetMix。0252）: 世帯には写さず、割合をまだ持たない世帯が資産配分にするときに読む（input/savings/model.ts の defaultMix）。
 //   種類ごとの信託報酬の目安は事務所の推定の値（preset.invest.<種類>.fee）に置く（画面は同じ区画で読み書きする）
 // - 結果のタブ・資産と負債のタブの表示の設定の事務所の既定値（display。0213 の段C）: 見せ方だけなので世帯には写さず、世帯ファイルで
@@ -22,6 +23,7 @@
 // - 事務所の推定の値（estimates。0111）: 空欄・「わからない」を補う推定の元のマスタデータの値と、推定で埋めない入力欄。推定の元なので世帯には写さず、
 //   推定の目安と計算の要求にその場で入れる（office/estimates.ts）。ただし前提条件の土地の割合など3つ（preset.realEstate.*）は、ほかの前提条件と
 //   同じく世帯に写す（0218。世帯の値が先に効くので、写した世帯は事務所の値を変えても変わらない）
+// - 起動したときに最後に開いた世帯を開くか（openLast。0270）: 開かないときだけ false を持つ（無ければ開く＝前からの動き）。世帯には写さない
 // - 読むときは形を確かめ、読めない値は既定（既定の値）にする
 import type { StageId } from "../input/form.ts";
 import { DEFAULT_LAYOUT, type CardLayout } from "../input/items.ts";
@@ -116,8 +118,8 @@ export const DEFAULT_FEATURES: OfficeFeatures = { combinedBs: false };
 export type InheritLikelihood = "likely" | "uncertain";
 
 export interface OfficeSettings {
-  /** 形の版（この画面の側の形。1 から。0214 で 2、0215 で 3、0213 の段C で 4、0252 で 5。前の版の事務所データもそのまま読み、読んだら 5） */
-  version: 5;
+  /** 形の版（この画面の側の形。1 から。0214 で 2、0215 で 3、0213 の段C で 4、0252 で 5、0270 で 6。前の版の事務所データもそのまま読み、読んだら 6） */
+  version: 6;
   /** 入力項目の並び（null は標準） */
   layout: CardLayout | null;
   /** 新しい世帯で出す入力項目と、開いたときの入れ方（空は全部出す・全部標準。新しい世帯に写す） */
@@ -176,9 +178,14 @@ export interface OfficeSettings {
    * 世帯には写さない。世帯ファイルで「事務所の既定値に従う」の印のある設定だけが、この値を読む
    */
   display?: OfficeDisplayStored;
+  /**
+   * 起動したときに、最後に開いた世帯を開くか（0270）。開かないときだけ false を持つ（無ければ開く）。開かないときは、起動すると世帯を開かずに
+   * 世帯の一覧を出す。世帯には写さない
+   */
+  openLast?: false;
 }
 
-export const DEFAULT_OFFICE_SETTINGS: OfficeSettings = { version: 5, layout: null, items: {}, levers: {}, premises: {}, scenes: {}, protection: {}, care: DEFAULT_CARE_DEFAULTS, inheritLikelihood: "likely", assumptions: {}, realEstateRatio: null, fee: STANDARD_FEE_TABLE, features: DEFAULT_FEATURES, changedOn: null };
+export const DEFAULT_OFFICE_SETTINGS: OfficeSettings = { version: 6, layout: null, items: {}, levers: {}, premises: {}, scenes: {}, protection: {}, care: DEFAULT_CARE_DEFAULTS, inheritLikelihood: "likely", assumptions: {}, realEstateRatio: null, fee: STANDARD_FEE_TABLE, features: DEFAULT_FEATURES, changedOn: null };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -240,7 +247,9 @@ function readCoreSettings(v: unknown): OfficeSettings {
   // 法人経営者向けの機能（欄の無い古い事務所データ・読めない値は使わない）
   const features: OfficeFeatures = { combinedBs: isObj(v.features) && v.features.combinedBs === true };
   const assetMix = readOfficeAssetMix(v.assetMix);
-  return { version: 5, layout, items, levers, premises: premiseChoice, scenes, protection, care, inheritLikelihood, assumptions, realEstateRatio, fee, features, changedOn, ...(endAge !== undefined ? { endAge } : {}), ...premises, ...(assetMix !== null ? { assetMix } : {}) };
+  // 起動したときに最後に開いた世帯を開くか（0270。false のときだけ持つ。欄の無い古い事務所データ・読めない値は開く）
+  const openLast = v.openLast === false ? { openLast: false as const } : {};
+  return { version: 6, layout, items, levers, premises: premiseChoice, scenes, protection, care, inheritLikelihood, assumptions, realEstateRatio, fee, features, changedOn, ...(endAge !== undefined ? { endAge } : {}), ...premises, ...(assetMix !== null ? { assetMix } : {}), ...openLast };
 }
 
 /**
@@ -397,7 +406,7 @@ export async function loadOfficeStart(office: Pick<OfficeHost, "defaults" | "fea
 
 /** 標準（既定の値）と同じか（基本生活費の内訳の並べ方の分は下の isDefaultSettings で見る） */
 function isDefaultCore(s: OfficeSettings): boolean {
-  return s.layout === null && isEmptyChoice(s.items) && isEmptyLeverChoice(s.levers) && isEmptyPremiseChoice(s.premises) && isEmptySceneChoice(s.scenes) && Object.keys(normalProtection(s.protection)).length === 0 && s.care.selfAndSpouse === "warn" && s.inheritLikelihood === "likely" && Object.keys(s.assumptions).length === 0 && s.realEstateValuation === undefined && s.assetReturns === undefined && s.assetMix === undefined && s.realEstateRatio === null && s.endAge === undefined && sameFee(s.fee, STANDARD_FEE_TABLE) && !s.features.combinedBs;
+  return s.layout === null && isEmptyChoice(s.items) && isEmptyLeverChoice(s.levers) && isEmptyPremiseChoice(s.premises) && isEmptySceneChoice(s.scenes) && Object.keys(normalProtection(s.protection)).length === 0 && s.care.selfAndSpouse === "warn" && s.inheritLikelihood === "likely" && Object.keys(s.assumptions).length === 0 && s.realEstateValuation === undefined && s.assetReturns === undefined && s.assetMix === undefined && s.realEstateRatio === null && s.endAge === undefined && sameFee(s.fee, STANDARD_FEE_TABLE) && !s.features.combinedBs && s.openLast !== false;
 }
 
 /**
@@ -535,4 +544,14 @@ export function withOfficeDisplay(s: OfficeSettings, d: Parameters<typeof office
   void _old;
   const next = officeDisplayStored(d);
   return next === undefined ? rest : { ...rest, display: next };
+}
+
+/** 起動したときに、最後に開いた世帯を開くか（0270。既定は開く） */
+export const opensLast = (s: OfficeSettings): boolean => s.openLast !== false;
+
+/** 起動したときに最後に開いた世帯を開くかを置き換えた設定（開くなら欄を外す。0270） */
+export function withOpenLast(s: OfficeSettings, on: boolean): OfficeSettings {
+  const { openLast: _old, ...rest } = s;
+  void _old;
+  return on ? rest : { ...rest, openLast: false };
 }

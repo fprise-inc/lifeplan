@@ -118,6 +118,12 @@ export function useHistoryBook<S>(opts: HistoryBookOptions<S>, c: UndoController
     c.changed();
   }, []);
 
+  /** 開いている世帯を閉じた（0270）: どの世帯の履歴も捨てる */
+  const clear = useCallback(() => {
+    book.current?.clear();
+    c.changed();
+  }, []);
+
   useUndoScope(
     historyScope(
       0,
@@ -134,7 +140,7 @@ export function useHistoryBook<S>(opts: HistoryBookOptions<S>, c: UndoController
     c,
   );
 
-  return useMemo(() => ({ track, reset, select, rename, drop }), [track, reset, select, rename, drop]);
+  return useMemo(() => ({ track, reset, select, rename, drop, clear }), [track, reset, select, rename, drop, clear]);
 }
 
 /** 拡張の束の入力欄の値が変わったときの名前（宣言の label。例: 会社の数字（合算BS）。0114 の4） */

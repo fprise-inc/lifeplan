@@ -1,5 +1,5 @@
 // 世帯の選択のメニューの頭: 開いている世帯の状態（構成と年齢・計算の基準・保存の状態・AIとの共有）。
-// 上の帯からは外した状態の表示を、ここでまとめて見る
+// 上の帯からは外した状態の表示を、ここでまとめて見る。開いている世帯を閉じる入口（「この世帯を閉じる」。0270）も、開いている世帯の名前の横に置く
 export interface HouseholdNowProps {
   /** 顧客番号、または見本の名前 */
   title: string;
@@ -12,6 +12,8 @@ export interface HouseholdNowProps {
   save: { text: string; cls: string; state: string };
   /** AIとの共有（事務所でAIを使わない設定のときは null） */
   ai: { text: string; sharing: boolean; onOpen: (() => void) | null } | null;
+  /** 開いている世帯を閉じる（0270。閉じると世帯の一覧の画面に戻る。無ければ出さない） */
+  onClose?: (() => void) | null;
 }
 
 export function HouseholdNow(p: HouseholdNowProps) {
@@ -29,6 +31,11 @@ export function HouseholdNow(p: HouseholdNowProps) {
             ) : null}
             {p.members !== null ? <span class="hh-now-members">{p.members}</span> : null}
             {p.asOf !== null ? <span class="tag">{p.asOf}の計算</span> : null}
+            {p.onClose != null ? (
+              <button type="button" class="link-btn hh-now-close" onClick={p.onClose} title="開いている世帯を閉じて、世帯を開いていない画面に戻ります（席を外すとき・お客さまが変わるとき）" data-close-household>
+                この世帯を閉じる
+              </button>
+            ) : null}
           </dd>
         </div>
         <div>

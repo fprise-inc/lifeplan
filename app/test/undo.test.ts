@@ -94,6 +94,17 @@ describe("世帯ごとの履歴", () => {
     book.drop("A");
     expect(book.current).toBeNull();
   });
+  it("世帯を閉じたら、どの世帯の履歴も捨てる（0270。開き直しても前の操作に戻れない）", () => {
+    const book = new HistoryBook<number>(num);
+    book.select("A").record(0, 1, { label: "A1" });
+    book.select("B").record(10, 11, { label: "B1" });
+    book.clear();
+    expect(book.current).toBeNull();
+    expect(book.id).toBeNull();
+    expect(book.has("A")).toBe(false);
+    expect(book.has("B")).toBe(false);
+    expect(book.select("A").canUndo).toBe(false);
+  });
 });
 
 describe("まとめる単位（ドラッグ・文字の欄・キー）", () => {
