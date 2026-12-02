@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BUILTIN, CARD_ISSUERS, forgetEntry, learnEntry, lookup, lookupBuiltin, lookupSourceCategory, merchantKey, mergeEntries, officeIndex, readEntry, type DictionaryEntry } from "../src/index.ts";
+import { BUILTIN, CARD_ISSUERS, forgetEntry, keepEntry, learnEntry, lookup, lookupBuiltin, lookupSourceCategory, merchantKey, mergeEntries, officeIndex, readEntry, type DictionaryEntry } from "../src/index.ts";
 
 describe("店の名前をそろえる", () => {
   // 店の名前は架空（実在のチェーンの名前は使わない）。決済の前置き（PAYPAY*・SQ*・楽天ペイ・ID・d払い）は、取る決まりを確かめるためそのまま
@@ -209,6 +209,29 @@ describe("覚えた辞書（事務所データ）", () => {
     expect(learnEntry(merchantKey("ひかりスーパー"), "food", "2026-10-03T00:00:00Z", { office })).toMatchObject({ key: "ヒカリスーパー", removed: true });
     expect(learnEntry(merchantKey("ひかりスーパー"), "allowance", "2026-10-03T00:00:00Z", { office })).toBeNull();
     expect(learnEntry("", "food", "2026-10-03T00:00:00Z", { office })).toBeNull();
+  });
+
+  it("覚えた世帯（from）は同じ鍵の行を合わせる・読むときは世帯の内部ID の形だけ（0268）", () => {
+    const HA = "0f0f0f0f-0000-4000-8000-00000000000a";
+    const HB = "0f0f0f0f-0000-4000-8000-00000000000b";
+    const merged = mergeEntries([
+      { ...e("架空ノ相手", "education", "2026-10-01T00:00:00Z"), from: [HB] },
+      { ...e("架空ノ相手", "recreation", "2026-10-02T00:00:00Z"), from: [HA] },
+      e("前ノ店", "food", "2026-10-01T00:00:00Z"),
+    ]);
+    expect(merged).toEqual([
+      { key: "前ノ店", category: "food", at: "2026-10-01T00:00:00Z" },
+      { key: "架空ノ相手", category: "recreation", at: "2026-10-02T00:00:00Z", from: [HA, HB] },
+    ]);
+    expect(mergeEntries([...merged].reverse())).toEqual(merged);
+    // この世帯でも覚えたことにする行: まだ入っていない世帯だけ（中身と日時は今の行のまま。直した人と覚えた世帯は本体が付ける）
+    const hit = merged[1] as DictionaryEntry;
+    expect(keepEntry(hit, "0f0f0f0f-0000-4000-8000-00000000000c")).toEqual({ key: "架空ノ相手", category: "recreation", at: "2026-10-02T00:00:00Z" });
+    expect(keepEntry(hit, HA)).toBeNull();
+    // 覚えた世帯を持たない前の行は消えないので、足さない
+    expect(keepEntry(merged[0] as DictionaryEntry, HA)).toBeNull();
+    expect(readEntry({ key: "A", category: "food", at: "2026-10-01T00:00:00Z", from: [HA] })).toEqual({ key: "A", category: "food", at: "2026-10-01T00:00:00Z", from: [HA] });
+    expect(readEntry({ key: "A", category: "food", at: "2026-10-01T00:00:00Z", from: ["架空の名前"] })).toEqual({ key: "A", category: "food", at: "2026-10-01T00:00:00Z" });
   });
 
   it("覚えた辞書の行を信用しない形で読む", () => {

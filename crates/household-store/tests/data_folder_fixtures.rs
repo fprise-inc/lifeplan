@@ -390,7 +390,9 @@ fn regenerate_data_folder_fixture() {
     s.set_ai_privacy_policy_confirmed(true).unwrap();
     s.set_ai_notes_policy_confirmed(true).unwrap();
     s.set_ai_notes_by_default(true).unwrap();
-    s.statement_learn(
+    // 0.5 から辞書の行が覚えた世帯（from）を持つ。顧客の世帯で覚えた形にする（呼んだ側の from は使われない）
+    s.statement_learn_for(
+        &client.id,
         &[DictionaryEntry {
             key: "架空ノ店".into(),
             category: "food".into(),
@@ -398,6 +400,7 @@ fn regenerate_data_folder_fixture() {
             at: "2026-12-01T00:00:00Z".into(),
             by: None,
             removed: false,
+            from: vec![],
         }],
         &[LearnedFormat {
             fingerprint: format!("sha256:{}", "0".repeat(64)),

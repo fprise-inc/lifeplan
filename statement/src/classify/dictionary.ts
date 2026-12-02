@@ -19,7 +19,18 @@ export interface DictionaryEntry {
   /** 直した人（事務所の名簿のメンバーID。1人で使うときは無し） */
   readonly by?: string;
   readonly removed?: true;
+  /**
+   * この行を覚えた・承認した世帯（世帯の内部ID。内部ID の順）。本体が付ける（画面が送った値は使わない）。
+   * 世帯を完全削除すると、その世帯を外し、覚えた世帯が残らない行は辞書から消える（振込の相手の名前が店の鍵として覚えられることがあるため）。
+   * 無い行は、この欄を持つ前に覚えた行（消さない）
+   */
+  readonly from?: readonly string[];
 }
+
+/** 1つの行を覚えた世帯として持つ数の上限（本体の MAX_FROM と同じ） */
+export const MAX_FROM = 32;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
 export interface Match {
   readonly category: StatementCategory;
@@ -171,14 +182,29 @@ export function lookup(key: string, opts: { office: ReadonlyMap<string, Dictiona
   return b;
 }
 
-/** 覚えた辞書の行どうしをまとめる（同じ鍵は日時の新しいほう。同じ日時なら消した行、次に名簿の ID の大きいほう＝どの PC でも同じ結果） */
+/**
+ * 覚えた辞書の行どうしをまとめる（同じ鍵は日時の新しいほう。同じ日時なら消した行、次に名簿の ID の大きいほう＝どの PC でも同じ結果）。
+ * 覚えた世帯（from）は同じ鍵のすべての行を合わせる（本体の merge と同じ）
+ */
 export function mergeEntries(entries: readonly DictionaryEntry[]): DictionaryEntry[] {
   const m = new Map<string, DictionaryEntry>();
+  const from = new Map<string, Set<string>>();
   for (const e of entries) {
     const cur = m.get(e.key);
     if (cur === undefined || newer(e, cur)) m.set(e.key, e);
+    if (e.from !== undefined && e.from.length > 0) {
+      const f = from.get(e.key) ?? new Set<string>();
+      for (const h of e.from) f.add(h);
+      from.set(e.key, f);
+    }
   }
-  return [...m.values()].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  return [...m.values()]
+    .map((e): DictionaryEntry => {
+      const f = from.get(e.key);
+      const rest: DictionaryEntry = { key: e.key, category: e.category, ...(e.annual === true ? { annual: true as const } : {}), at: e.at, ...(e.by !== undefined ? { by: e.by } : {}), ...(e.removed === true ? { removed: true as const } : {}) };
+      return f === undefined ? rest : { ...rest, from: [...f].sort().slice(0, MAX_FROM) };
+    })
+    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 }
 
 function newer(a: DictionaryEntry, b: DictionaryEntry): boolean {
@@ -203,6 +229,7 @@ export function readEntry(v: unknown): DictionaryEntry | null {
     at: o.at,
     ...(typeof o.by === "string" && o.by.length <= 64 ? { by: o.by } : {}),
     ...(o.removed === true ? { removed: true as const } : {}),
+    ...(Array.isArray(o.from) && o.from.length > 0 && o.from.length <= MAX_FROM && o.from.every((h) => typeof h === "string" && UUID.test(h)) ? { from: o.from as string[] } : {}),
   };
 }
 
@@ -222,4 +249,13 @@ export function learnEntry(key: string, category: StatementCategory, at: string,
 /** 覚えた行を消す（消した印の行） */
 export function forgetEntry(key: string, at: string, by?: string): DictionaryEntry {
   return { key, category: "otherLiving", at, ...(by !== undefined ? { by } : {}), removed: true };
+}
+
+/**
+ * 覚えた行を、この世帯でも覚えたことにする行（中身と日時は今の行のまま。本体が覚えた世帯にこの世帯を足す）。
+ * もう入っている・どの世帯で覚えたか持たない行（この欄の前に覚えた行。消えない）は null
+ */
+export function keepEntry(cur: DictionaryEntry, household: string): DictionaryEntry | null {
+  if (cur.from === undefined || cur.from.length === 0 || cur.from.includes(household)) return null;
+  return { key: cur.key, category: cur.category, ...(cur.annual === true ? { annual: true as const } : {}), at: cur.at, ...(cur.removed === true ? { removed: true as const } : {}) };
 }

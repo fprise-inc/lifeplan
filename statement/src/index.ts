@@ -14,7 +14,7 @@ export { applyCandidates, buildCandidates, DURABLE_EVERY_YEARS, DURABLE_LABEL, t
 export { BUILTIN, BUILTIN_VERSION, CARD_ISSUERS, GENERIC_CARD_PAYMENT, type BuiltinEntry, type BuiltinFlag } from "./classify/builtin.ts";
 export { CATEGORIES, CATEGORY_IDS, categoryInfo, isCategory, LEGACY_LIVING_SPLIT, LIVING_LABELS, LIVING_ORDER, periodicRowOf, UNKNOWN_LIVING, type CategoryInfo, type CurrentLivingCategory, type LegacyLivingCategory, type LivingCategory, type StatementCategory } from "./classify/categories.ts";
 export { ANNUAL_MIN, classify, DURABLE_MIN, YEAR_DAYS, FLAG_LABELS, HIGH_AMOUNT, includedImports, REFUND_WINDOW_DAYS, REVIEW_FLAGS, type AnnualInfo, type ClassifiedRow, type ClassifyContext, type Flag } from "./classify/classify.ts";
-export { forgetEntry, learnEntry, lookup, lookupBuiltin, lookupSourceCategory, MAX_DICTIONARY, mergeEntries, officeIndex, readEntry, type DictionaryEntry, type Match } from "./classify/dictionary.ts";
+export { forgetEntry, keepEntry, learnEntry, lookup, lookupBuiltin, lookupSourceCategory, MAX_DICTIONARY, MAX_FROM, mergeEntries, officeIndex, readEntry, type DictionaryEntry, type Match } from "./classify/dictionary.ts";
 export { BUCKET_LABELS, BUCKETS_BY_STYLE, bucketsOf, memberStyles, parseShare, splitByShare, WORK_STYLE_LABELS, workStyleAt, type Bucket, type HouseholdLike, type WorkStyle } from "./classify/work.ts";
 export { issue, type Issue, type IssueCode, type IssueLevel } from "./issues.ts";
 export {
@@ -75,7 +75,7 @@ export {
 export { assemble, assemblePages, estimateSkew, type CellMeta, type Layout, type LayoutItem } from "./layout.ts";
 export { balanceCheck, balanceColumn } from "./balance.ts";
 export { csvReader, DEFAULT_READERS, fileDigest, MAX_FILE_BYTES, pdfTextReader, readStatement, suggestYear, type ReadContext, type ReaderTable, type ReadOutcome, type StatementReader } from "./readers.ts";
-export { addRule, applyDecisions, DecisionError, learnFromDecisions, removeRule, reviewList, unknownMerchants, type ReviewItem, type RowDecision, type UnknownMerchant } from "./review.ts";
+export { addRule, applyDecisions, DecisionError, keepFromRows, learnFromDecisions, removeRule, reviewList, unknownMerchants, type ReviewItem, type RowDecision, type UnknownMerchant } from "./review.ts";
 export { coveredDays, FULL_YEAR_DAYS, MIN_DAYS_FOR_CANDIDATE, monthlyAverage, monthsText, paymentSchedule, summarize, type AccountCoverage, type LivingLine, type OneOffItem, type StatementSummary } from "./summary.ts";
 export { checkMapping, COLUMN_ROLES, guessMapping, headerFingerprint, ROLE_LABELS, tableToRows, type ColumnMapping, type ColumnRole, type LearnedFormat, type ReadRow, type SourceKind, type Table } from "./table.ts";
 export { categoryOfText, bucketOfText, HEADER_ROW as SHEET_HEADER_ROW, SHEET_BUCKET_LABELS, SHEET_FORMAT, SHEET_FORMAT_VERSION, SHEET_NAME, SHEET_REQUEST_ID, sheetRequestId } from "./sheet/layout.ts";

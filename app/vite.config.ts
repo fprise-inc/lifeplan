@@ -80,7 +80,7 @@ const devStore = {
 };
 
 /** 開発用のサーバーの、覚えた明細の辞書と形（メモリの中だけ。本体の事務所データの代わり。0034） */
-type DevDictEntry = { key: string; category: string; at: string; annual?: boolean; by?: string; removed?: boolean };
+type DevDictEntry = { key: string; category: string; at: string; annual?: boolean; by?: string; removed?: boolean; from?: string[] };
 type DevFormat = { fingerprint: string; kind: string; mapping: unknown; label?: string; at: string };
 /** 開発用のサーバーの、お知らせの手元の状態（既読の印と受付番号。メモリの中だけ。0087） */
 let devNoticeLocal: unknown = {};
@@ -1499,11 +1499,15 @@ function devHost(): Plugin {
             };
             if (op === "office") return json(devStatement.data);
             if (op === "learn" && req.method === "POST") {
-              const a = JSON.parse((await readBody(req)).toString("utf8") || "{}") as { entries?: DevDictEntry[]; formats?: DevFormat[] };
+              const a = JSON.parse((await readBody(req)).toString("utf8") || "{}") as { entries?: DevDictEntry[]; formats?: DevFormat[]; household?: string | null };
               const dict = new Map(devStatement.data.dictionary.map((e) => [e.key, e]));
-              for (const e of a.entries ?? []) {
+              // 本体と同じく、辞書の行は世帯があるときだけ覚え、覚えた世帯（from）は同じ鍵の行と合わせる（0268）
+              const hh = typeof a.household === "string" ? a.household : null;
+              for (const e of hh === null ? [] : (a.entries ?? [])) {
                 const cur = dict.get(e.key);
-                if (cur === undefined || e.at > cur.at || (e.at === cur.at && e.removed === true)) dict.set(e.key, e);
+                const from = [...new Set([...(cur?.from ?? []), hh as string])].sort();
+                if (cur === undefined || e.at > cur.at || (e.at === cur.at && e.removed === true)) dict.set(e.key, { ...e, from });
+                else dict.set(e.key, { ...cur, from });
               }
               const fm = new Map(devStatement.data.formats.map((f) => [`${f.kind}\u001f${f.fingerprint}`, f]));
               for (const f of a.formats ?? []) {
