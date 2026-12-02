@@ -197,8 +197,11 @@ export function followLoan(before: WorkingHousehold, after: WorkingHousehold, id
   const d1 = (after.request.input.household.debts ?? []).find((x) => x.id === id);
   if (d0 === undefined || d1 === undefined) return after;
   const mode = entryOf(after, id);
-  const pay0 = paymentOf(before.request.input.household, d0);
   const mortgage = d1.kind === "mortgage";
+  // 前の返済額。逆算の金利が四捨五入でそろえていたころの物（計算エンジンの切り捨てで1円ずれる）なら、FP が入れた額で解き直す（0267）
+  const computed = paymentOf(before.request.input.household, d0);
+  const entered = mode === "balance" && mortgage ? solvedPayment(rowOf(before, addrRate(d0))) : null;
+  const pay0 = entered !== null && Math.abs(entered - computed) <= 1 ? entered : computed;
   if (mode === "payment" && (changed === "rate" || changed === "term" || changed === "method") && isEstimate(rowOf(after, addrPrincipal(id)), SOLVED)) {
     return editDebt(after, id, (d, req) => {
       const p = principalFromPayment(pay0, Number(d.rateSchedule[0]?.rate ?? "0"), d.repayment.termMonths, d.repayment.method, bonusOf(d));
