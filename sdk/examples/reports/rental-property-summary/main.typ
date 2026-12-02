@@ -1,7 +1,7 @@
 // 独自帳票の見本: 収益不動産のまとめ（帳票の入力の realEstate を使う。説明は sdk/docs/reports.md）
 // - 読めるのは、アプリが渡す帳票の入力（/input.json）と外枠の値（/frame.json）、同梱の公式の帳票の部品（@lifeplan/report-core）だけ
 // - 金額は計算し直さない。書式（万円への四捨五入・3桁区切り・▲）は公式の部品の man を使う
-// - 刻印の帯（下端の frame.band の高さ）の内側に描かない。刻印と「β版・試算」の透かしはアプリが組んだ後に重ねる
+// - 刻印の帯（下端の frame.band の高さ）の内側に描かない。刻印はアプリが組んだ後に重ねる（透かしは入らない）
 #import "@lifeplan/report-core:0.1.0": man, man-unit, data-table, section, note, callout, ink, muted
 
 #let data = json("/input.json")

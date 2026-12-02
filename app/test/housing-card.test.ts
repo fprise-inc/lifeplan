@@ -33,8 +33,8 @@ const set = (wh: WorkingHousehold, suffix: string, v: Parameters<FieldDef["set"]
 const status = (wh: WorkingHousehold, suffix: string) => fieldStatus(fieldOf(wh, suffix), wh).status;
 
 /** 会社員の本人（年収600万円）の空の世帯 */
-function salaried(): WorkingHousehold {
-  let wh = blankHousehold(BASE);
+function salaried(base = BASE): WorkingHousehold {
+  let wh = blankHousehold(base);
   const start = buildStage("work", wh).sections[0]!.groups[0]!.actions.find((a) => a.key.endsWith("/start"))!;
   wh = start.run(wh);
   const annual = allFields(buildStage("work", wh)).find((f) => f.key.endsWith("/annual"))!;
@@ -236,7 +236,7 @@ describe("住宅ローンの入れ方の区分", () => {
     expect(rateRow(wh, d)?.estimate?.basis).toContain("逆算");
     expect(status(wh, `${id}/rate`)).toBe("estimated");
     const p = preview(wh.request);
-    expect(Math.abs(sum(p, "cf.expense.housing.loan", 2027) - 95000 * 12)).toBeLessThanOrEqual(12);
+    expect(sum(p, "cf.expense.housing.loan", 2027)).toBe(95000 * 12);
     // 残高を直すと、入れた返済額のまま金利を解き直す
     wh = set(wh, `${id}/balance`, 24000000);
     expect(fieldOf(wh, `${id}/payment`).get(wh).value).toBe(95000);
@@ -259,6 +259,71 @@ describe("住宅ローンの入れ方の区分", () => {
     expect(loan(wh).principal).toBeLessThan(p1);
     expect(fieldOf(wh, `${id}/payment`).get(wh).value).toBe(100000);
     expect(() => preview(wh.request)).not.toThrow();
+  });
+
+  // 計算エンジンの返済額は円未満切り捨て。逆算の金利・借入額を四捨五入でそろえていたときは、残りの回数によってエンジンの返済額が入れた額より
+  // 1円少なくなっていた（計算の基準の月が12月の残り375回で、月9万円が89,999円・年1,079,988円。0267）
+  describe("逆算した金利・借入額で、計算エンジンの返済額が入れた額ちょうどになる（計算の基準の月・誕生月・返済の始まりと終わりの年によらない）", () => {
+    const BASES = ["2026-01", "2026-03", "2026-06", "2026-11", "2026-12", "2027-01"];
+    const balanceLoan = (base: string, birthMonth: string) => {
+      let wh = action(action(salaried(base), "housing/addOwn"), "housing/addMortgage");
+      wh.request.input.household.members[0]!.birth.birthYearMonth = `1986-${birthMonth}`;
+      const id = loan(wh).id;
+      // 通しの入力の世帯①と同じ順（残高・毎月の返済額・完済の年月・借りた年月）
+      wh = set(wh, `${id}/balance`, 28000000);
+      wh = set(wh, `${id}/payment`, 90000);
+      wh = set(wh, `${id}/payoff`, "2058-03");
+      wh = set(wh, `${id}/start`, "2023-04");
+      return wh;
+    };
+    for (const base of BASES)
+      for (const birthMonth of [...new Set(["01", base.slice(5), "12"])])
+        it(`今の残高から: 計算の基準の月 ${base}・本人の誕生月 ${birthMonth}`, () => {
+          const wh = balanceLoan(base, birthMonth);
+          const id = loan(wh).id;
+          expect(fieldOf(wh, `${id}/payment`).get(wh).value).toBe(90000);
+          const p = preview(wh.request);
+          const y = Number(base.slice(0, 4));
+          // 計算の基準の月の残高から、翌月から返す（基準の年は残りの月の数だけ。12月なら0円）
+          expect(sum(p, "cf.expense.housing.loan", y)).toBe(90000 * (12 - Number(base.slice(5))));
+          expect(sum(p, "cf.expense.housing.loan", y + 1)).toBe(1080000);
+          // 完済の年は1〜3月の3回（最後の回で端数を精算する）。その翌年は0円
+          expect(Math.abs(sum(p, "cf.expense.housing.loan", 2058) - 270000)).toBeLessThan(1000);
+          expect(sum(p, "cf.expense.housing.loan", 2059)).toBe(0);
+        });
+
+    for (const base of BASES)
+      for (const startMonth of ["01", "07", "12"])
+        it(`毎月の返済額から: 計算の基準の月 ${base}・年の途中（${startMonth}月）に借りる`, () => {
+          let wh = action(action(salaried(base), "housing/addPurchase"), "housing/addMortgage");
+          const id = loan(wh).id;
+          wh = set(wh, `${id}/entry`, "payment");
+          wh = set(wh, `${id}/start`, `2028-${startMonth}`);
+          wh = set(wh, `${id}/payment`, 100000);
+          expect(fieldOf(wh, `${id}/payment`).get(wh).value).toBe(100000);
+          const p = preview(wh.request);
+          // 借りた翌月から返す
+          expect(sum(p, "cf.expense.housing.loan", 2028)).toBe(100000 * (12 - Number(startMonth)));
+          expect(sum(p, "cf.expense.housing.loan", 2029)).toBe(1200000);
+        });
+
+    it("逆算の金利・借入額は、残りの回数・残高・返済額・返済の方法・ボーナス返済の割合によらず、エンジンと同じ切り捨てで入れた額になる", () => {
+      for (const balance of [500000, 12000000, 28000000, 45000000])
+        for (const pay of [55555, 90000, 123457])
+          for (let n = 24; n <= 420; n += 13)
+            for (const [method, share] of [["equalPayment", 0], ["equalPayment", 0.25], ["equalPrincipal", 0]] as const) {
+              const t = fittedRateText(balance, pay, n, method, share);
+              if (t === null || Number(t) >= 0.2) continue;
+              expect(monthlyPayment(balance, Number(t), n, method, share), `${balance} ${pay} ${n} ${method} ${share}`).toBe(pay);
+            }
+      for (const rate of [0, 0.005, 0.008, 0.0123216, 0.025])
+        for (const pay of [30000, 90000, 123456])
+          for (let n = 12; n <= 420; n += 13)
+            for (const share of [0, 0.3]) {
+              const pr = principalFromPayment(pay, rate, n, "equalPayment", share)!;
+              expect(monthlyPayment(pr, rate, n, "equalPayment", share), `${rate} ${pay} ${n} ${share}`).toBe(pay);
+            }
+    });
   });
 
   it("借入額からに戻しても値は消えない。今の残高からにすると、残高が無ければ借入額と金利から今の残高を推定で置く", () => {

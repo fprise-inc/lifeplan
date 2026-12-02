@@ -9,6 +9,14 @@ identifier   = "com.fprise.lifeplan"
 product_name = { ja = "ファイナンシア", en = "Financia" }
 publisher    = "FPRISE, INC."
 
+[release]
+# 版の段階（0009 の5 の追記 2026-12-01）: "alpha"（α版）・"beta"（β版）・"release"（正式版）。ビルドの時に、本体には build.rs が、
+# 画面には app/ の prepare-assets が、ここから写す。α版の配布・β版の公開・正式版の公開のときに、この1行だけを書き換える。
+# 段階は FP だけが見る所（FP のメニューの「ファイナンシアへ」と「要望・不具合を送る」）に出す。お客さまに見せる所
+# （提案書などの PDF・URL で答えるヒアリングのお客さまのページ・画面の中の PDF の見本）には出さない。PDF には、印刷されない
+# 内部情報（XMP）にだけ入れる（正式版は入れない）
+stage = "alpha"
+
 [endpoints]
 # 自動通信の相手はこのホストだけ（0017 の4）。更新の仕組みはまだ入れていない
 # 欄を足すときは、外部送信の一覧（docs/decisions/0012 の5）にも載せる（載っていないと npm run check:distribution が止める）
