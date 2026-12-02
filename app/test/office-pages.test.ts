@@ -17,8 +17,8 @@ import { EMPTY_ESTIMATES, withNoFill, withOfficeValue } from "../src/workspace/o
 import { feeKey, mixKey, retKey } from "../src/workspace/office/formText.ts";
 import { OfficeSettingsPanel } from "../src/workspace/office/OfficeSettingsPanel.tsx";
 import { buildDisplayCatalog, OFFICE_PAGE_NAMES } from "../src/connector/displayCatalog.ts";
-import { draftOf, FIRST_OFFICE_PAGE, officePageName, forgetOfficePage, OFFICE_PAGES, openingPage, pageChanges, pageProblems, pagesText, pageSummary, premisePageField, rememberOfficePage, settingsToSave, type OfficeDraft, type OfficePageId } from "../src/workspace/office/pages.ts";
-import { DEFAULT_OFFICE_SETTINGS, type OfficeSettings } from "../src/workspace/office/settings.ts";
+import { draftOf, FIRST_OFFICE_PAGE, officePageName, forgetOfficePage, OFFICE_PAGES, openingPage, pageChanges, pageProblems, pagesText, pageSummary, premisePageField, rebaseDraft, rememberOfficePage, settingsToSave, type OfficeDraft, type OfficePageId } from "../src/workspace/office/pages.ts";
+import { DEFAULT_OFFICE_SETTINGS, withEstimates, type OfficeSettings } from "../src/workspace/office/settings.ts";
 import { renderPressing } from "./pressing.ts";
 
 const ALL: OfficePageId[] = OFFICE_PAGES.map((p) => p.id);
@@ -185,7 +185,7 @@ describe("2か所で変えていた値は、前提条件の既定値の画面だ
     expect(html).not.toContain(`data-office-setting="${retKey("cash.foreign")}"`);
   });
 
-  it("推定の値の画面では、その行は読むだけで「前提条件の既定値で変える」（ほかの行は「変える」）", () => {
+  it("推定の値の画面では、その行は読むだけで「前提条件の既定値で変更」（ほかの行は「変更」）", () => {
     const value = withOfficeValue(withOfficeValue(EMPTY_ESTIMATES, "preset.invest.bond.domestic.fee", "0.002", null, "2026-11-25"), "preset.invest.bond.domestic.volatility", "0.04", null, "2026-11-25");
     // まとまり「前提条件・資産運用」で絞る（値ID の順で、国内債券の行が一覧の頭に出る）
     const html = renderPressing(h(EstimatesSection, { value, onChange: noop, today: () => "2026-11-25", onGoPremise: noop }), "data-office-estimate-group=前提条件・資産運用");
@@ -193,12 +193,15 @@ describe("2か所で変えていた値は、前提条件の既定値の画面だ
     expect(html).not.toContain('data-office-estimate-edit="preset.invest.bond.domestic.fee"');
     expect(html).toContain('data-office-estimate-edit="preset.invest.bond.domestic.volatility"');
     expect(html).toContain("「前提条件の既定値」の画面で変えます（ここには読むだけで出します）");
+    expect(html).toMatch(/data-office-estimate-go-premise="preset\.invest\.bond\.domestic\.fee"[^>]*>\s*前提条件の既定値で変更\s*</);
+    expect(html).toMatch(/data-office-estimate-edit="preset\.invest\.bond\.domestic\.volatility"[^>]*>\s*直す\s*</);
   });
 
-  it("推定の値の画面で変えた行は、保存するまで「保存していない」の印", () => {
+  it("推定の値の画面で変えた行は、保存するまで「未保存」の印", () => {
     const value = withOfficeValue(EMPTY_ESTIMATES, "preset.invest.bond.domestic.volatility", "0.04", null, "2026-11-25");
     const html = renderPressing(h(EstimatesSection, { value, saved: EMPTY_ESTIMATES, onChange: noop, today: () => "2026-11-25" }), "data-office-estimate-group=前提条件・資産運用");
-    expect(html).toContain('data-office-estimate-unsaved="preset.invest.bond.domestic.volatility"');
+    expect(html).toMatch(/data-office-estimate-unsaved="preset\.invest\.bond\.domestic\.volatility"[^>]*>未保存</);
+    expect(html).not.toContain("保存していない");
   });
 });
 
@@ -223,7 +226,7 @@ describe("事務所の共有のとき・パネルの形", () => {
     const html = renderPressing(h(OfficeSettingsPanel, { value, onSave: async () => undefined, shared: false, onClose: noop }), "data-office-page-reset=premises");
     expect(html).not.toMatch(/value="2"[^>]*data-office-setting="inflation"/);
     expect(html).toContain("data-office-page-unsaved");
-    expect(html).toContain("保存していない変更: 前提条件の既定値（2か所）");
+    expect(html).toContain("未保存の変更: 前提条件の既定値（2か所）");
     expect(html).toMatch(/data-office-cancel="true">キャンセル<\/button>/);
   });
 
@@ -239,5 +242,45 @@ describe("事務所の共有のとき・パネルの形", () => {
     const html = renderToString(h(OfficeSettingsPanel, { value: DEFAULT_OFFICE_SETTINGS, onSave: async () => undefined, shared: false, onClose: noop }));
     expect(html).toContain("data-office-page-pick");
     expect(html).toMatch(/<option[^>]*value="premises"[^>]*>前提条件の既定値<\/option>/);
+  });
+});
+
+describe("開いている間に保存した値を読み直したとき（rebaseDraft）", () => {
+  const BASIC = "living.statistics.basicMonthly";
+  const officeLiving = withOfficeValue(EMPTY_ESTIMATES, BASIC, [{ upTo: 1 }, { upTo: 2, amount: 250000 }, { upTo: 3, amount: 270000 }, { upTo: 4, amount: 290000 }, { upTo: 5, amount: 300000 }, { upTo: null, amount: 320000 }] as never, null, "2026-11-25");
+
+  it("何も変えていなければ、読み直した値で作り直す", () => {
+    const prev = base();
+    const next = base(withEstimates(DEFAULT_OFFICE_SETTINGS, officeLiving));
+    expect(rebaseDraft(prev, next, prev)).toBe(next);
+  });
+
+  it("ほかの画面で変えていても、読み直しで増えた推定の値は下書きに入る（推定の値の画面に「未保存」の印が出ない・保存で消さない）", () => {
+    expect(officeLiving.values[BASIC]).toBeDefined();
+    const prev = base();
+    // 前提条件の既定値の画面で1か所変えている
+    const x = withText(prev, Object.keys(prev.texts)[0] as string, "2.5");
+    expect(pageChanges(prev, x).estimates).toBe(0);
+    expect(Object.values(pageChanges(prev, x)).some((n) => n > 0)).toBe(true);
+    const next = base(withEstimates(DEFAULT_OFFICE_SETTINGS, officeLiving));
+    const d = rebaseDraft(prev, next, x);
+    // FP が変えた欄は残る
+    expect(d.texts).toBe(x.texts);
+    // 推定の値は読み直した値（変えた所は無い）
+    expect(d.est.values[BASIC]).toEqual(next.est.values[BASIC]);
+    expect(pageChanges(next, d).estimates).toBe(0);
+    const html = renderToString(h(EstimatesSection, { value: d.est, saved: next.est, onChange: noop, today: () => "2026-12-02" }));
+    expect(html).not.toContain("data-office-estimate-unsaved");
+  });
+
+  it("推定の値を変えていれば、変えた値だけ残し、ほかの値・推定で埋めない欄は読み直した値にする", () => {
+    const prev = base();
+    const mine = withOfficeValue(EMPTY_ESTIMATES, "preset.invest.bond.domestic.volatility", "0.04", null, "2026-12-02");
+    const x: OfficeDraft = { ...prev, est: mine };
+    const next = base(withEstimates(DEFAULT_OFFICE_SETTINGS, withNoFill(officeLiving, "engine.care", true)));
+    const d = rebaseDraft(prev, next, x);
+    expect(Object.keys(d.est.values).sort()).toEqual([BASIC, "preset.invest.bond.domestic.volatility"].sort());
+    expect(d.est.noFill).toEqual(next.est.noFill);
+    expect(pageChanges(next, d).estimates).toBe(1);
   });
 });

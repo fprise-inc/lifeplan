@@ -1,13 +1,13 @@
 // 事務所の既定値の画面「推定の値（統計・目安）」（0111・0261）: 空欄・「わからない」を補う推定の元になるマスタデータの値と、
 // コードの中の目安（ボタンで足すときの初めの値・計算のときにエンジンが引く目安。hearing/src/presets.ts。0111 の2回目）を、事務所の値に変える。
-// - 2つのタブ: 値の一覧（値の名前・値ID で探す、事務所で変えた値だけを見る、まとまりで絞る）と、推定で埋めない入力欄
+// - 2つのタブ: 値の一覧（値の名前・出典で探す〔値ID でも探せる〕、事務所で変えた値だけを見る、まとまりで絞る）と、推定で埋めない入力欄
 // - 定数は1つの欄、表（世帯人員別・年齢別など）は段ごとの欄（空欄の段は公式の値。表の一部だけ変えられる）
 // - 根拠の文（書いた文はそのまま出す。書かなければ自動の文「事務所の目安（変えた年月）」。空にはならない）
 // - 変える前に、代表の世帯（見本の世帯）で主な結果の差を見る
 // - 公式の値が新しくなった値の知らせ（前の公式・新しい公式・今の事務所の値・出典と、押したらどうなるかを並べる。このまま／公式に戻す。
 //   値が同じで出典だけが新しくなったときは軽い知らせ〔確かめた／公式に戻す〕）
 // - 前提条件の既定値の画面で変える値（土地の割合・建物の残りの価値の下限・売却の費用・資産の種類の信託報酬と期待リターンの目安）は、読むだけにして
-//   「前提条件の既定値で変える」で移る（置き場所はここのまま。変える所を1つにする。0261）
+//   「前提条件の既定値で変更」で移る（置き場所はここのまま。変える所を1つにする。0261）
 // 押した結果は画面の下書きに入れ、ほかの画面と同じく下の帯の「保存」でまとめて事務所データに保存する（0261。前は押すとすぐ保存していた）
 import { useMemo, useState } from "preact/hooks";
 import { FILL_TARGETS } from "../../../../hearing/src/estimates.ts";
@@ -24,7 +24,7 @@ import { premisePageField } from "./pages.ts";
 export interface EstimatesSectionProps {
   /** 変えている途中の値 */
   value: OfficeEstimates;
-  /** 保存した値（行の「保存していない」の印に使う。無ければ印を出さない） */
+  /** 保存した値（行の「未保存」の印に使う。無ければ印を出さない） */
   saved?: OfficeEstimates;
   /** 変えた（画面の下書きに入れる。保存は下の帯の「保存」） */
   onChange: (next: OfficeEstimates) => void;
@@ -32,7 +32,7 @@ export interface EstimatesSectionProps {
   preview?: (before: OfficeEstimates, after: OfficeEstimates) => Promise<PreviewRow[]>;
   /** 今日（YYYY-MM-DD） */
   today: () => string;
-  /** 前提条件の既定値の画面で変える値の「前提条件の既定値で変える」（その画面の欄の名前を渡す。無ければリンクを出さない） */
+  /** 前提条件の既定値の画面で変える値の「前提条件の既定値で変更」（その画面の欄の名前を渡す。無ければリンクを出さない） */
   onGoPremise?: (field: string) => void;
 }
 
@@ -49,6 +49,16 @@ const USE_TEXT: Readonly<Record<string, string>> = {
  */
 const PREMISE_USE_TEXT = "前提条件の不動産の評価の事務所の既定値（これから作る世帯に写します。作った世帯は変わらず、確認の一覧に「事務所の既定値が変わりました」と出ます）";
 const useTextOf = (e: { id: string; use?: string }): string => (PREMISE_DEFS.some((d) => d.live === e.id) ? PREMISE_USE_TEXT : USE_TEXT[e.use ?? ""] ?? "");
+
+/** 行の名前の横の「?」の中（FP 向けの説明: 出典と効く所）。どちらも無ければ null（「?」を出さない） */
+function helpOf(e: EstimateEntry): readonly string[] | null {
+  const parts: string[] = [];
+  const src = sourceText(e.official.title).trim();
+  if (src !== "") parts.push(`出典: ${src}`);
+  const use = e.use !== undefined ? useTextOf(e) : "";
+  if (use !== "") parts.push(`効く所: ${use}`);
+  return parts.length > 0 ? parts : null;
+}
 
 /** 欄の後ろの単位 */
 const UNIT_SUFFIX: Readonly<Record<string, string>> = { yen: "円", months: "か月", pct: "%", years: "年", yearCount: "年", age: "歳", days: "日", hours: "時間", count: "", coef: "" };
@@ -213,7 +223,7 @@ function UpdateNotice({ u, open, busy, onKeep, onReedit, onRevert, onGo }: { u: 
         )}
         {onGo !== undefined ? (
           <button type="button" class="link-btn" onClick={onGo} data-office-estimate-go-premise={u.id}>
-            前提条件の既定値で変える
+            前提条件の既定値で変更
           </button>
         ) : (
           <button type="button" class="link-btn" disabled={busy} onClick={onRevert} data-office-estimate-revert-update={u.id}>
@@ -327,7 +337,7 @@ export function EstimatesSection({ value, saved, onChange, preview, today, onGoP
       </div>
       <div role="tabpanel" id="os-est-panel-values" aria-labelledby="os-est-tab-values" hidden={tab !== "values"}>
         <div class="os-est-find">
-          <input type="search" value={query} placeholder="値の名前・値ID で探す（例: 基本生活費、家賃、介護、care.statistics）" aria-label="推定の値を探す" onInput={(e) => setQuery((e.currentTarget as HTMLInputElement).value)} data-office-estimate-search />
+          <input type="search" value={query} placeholder="値の名前・出典で探す（例: 基本生活費、家賃、介護、家計調査）" aria-label="推定の値を探す" onInput={(e) => setQuery((e.currentTarget as HTMLInputElement).value)} data-office-estimate-search />
           <label class="os-show">
             <input type="checkbox" checked={onlyOffice} onChange={(e) => setOnlyOffice((e.currentTarget as HTMLInputElement).checked)} data-office-estimate-only />
             事務所で変えた値だけ（{changedCount}件）
@@ -357,18 +367,26 @@ export function EstimatesSection({ value, saved, onChange, preview, today, onGoP
             const v = value.values[e.id];
             const isOpen = editing === e.id;
             const go = goOf(e.id);
+            const help = helpOf(e);
             return (
               <li key={e.id} class={v !== undefined ? "office" : ""} data-office-estimate={e.id}>
                 <div class="os-est-row">
                   <div class="os-est-name">
                     <span>
                       {e.name}
-                      {/* 値ID（内部の名前）は「?」の中（探す欄では値ID でも探せる） */}
-                      <Help label={e.name} data={{ "data-office-estimate-id": e.id }}>
-                        値ID: <code class="os-est-id">{e.id}</code>
-                      </Help>
+                      {/* 「?」は FP 向けの説明（出典と効く所）。無い行には出さない。値ID（内部の名前）は画面に出さない（探す欄では値ID でも探せる） */}
+                      {help !== null ? (
+                        <Help label={e.name} data={{ "data-office-estimate-help": e.id }}>
+                          {help.map((t, i) => (
+                            <span key={i}>
+                              {i > 0 ? <br /> : null}
+                              {t}
+                            </span>
+                          ))}
+                        </Help>
+                      ) : null}
                     </span>
-                    {unsaved(e.id) ? <span class="fld-premise officeChanged" data-office-estimate-unsaved={e.id}>保存していない</span> : null}
+                    {unsaved(e.id) ? <span class="fld-premise officeChanged" data-office-estimate-unsaved={e.id}>未保存</span> : null}
                   </div>
                   <div class="os-est-vals">
                     <span>公式: {summaryText(e, e.official.value)}</span>
@@ -380,11 +398,11 @@ export function EstimatesSection({ value, saved, onChange, preview, today, onGoP
                   </div>
                   {go !== undefined ? (
                     <button type="button" class="link-btn" onClick={go} data-office-estimate-go-premise={e.id} title="この値は「前提条件の既定値」の画面で変えます（ここには読むだけで出します）">
-                      前提条件の既定値で変える
+                      前提条件の既定値で変更
                     </button>
                   ) : !isOpen ? (
                     <button type="button" class="link-btn" onClick={() => open(e)} data-office-estimate-edit={e.id}>
-                      {v !== undefined ? "直す" : "変える"}
+                      {v !== undefined ? "直す" : "変更"}
                     </button>
                   ) : null}
                 </div>
@@ -496,7 +514,7 @@ export function EstimatesSection({ value, saved, onChange, preview, today, onGoP
         </ul>
         {shown.length < list.length ? (
           <p class="pl-sub" data-office-estimate-more>
-            ほか{list.length - shown.length}件（名前・値ID で探すか、まとまりで絞ってください）
+            ほか{list.length - shown.length}件（名前・出典で探すか、まとまりで絞ってください）
           </p>
         ) : null}
         {shown.length === 0 ? <p class="pl-sub">探した言葉・まとまりに合う値がありません。</p> : null}

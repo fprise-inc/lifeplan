@@ -63,7 +63,7 @@ describe.runIf(RUN)("事務所の既定値の7つの画面", () => {
     await s.page.click("不確実", { within: "panel", exact: true });
     await go("推定の値（統計・目安）");
     await s.page.type("推定の値を探す", "1人の世帯の基本生活費");
-    await s.page.click("変える", { within: "panel", row: "1人の世帯の基本生活費" });
+    await s.page.click("変更", { within: "panel", row: "1人の世帯の基本生活費" });
     await s.page.type("事務所の値", "150000");
     await s.page.click("この値にする", { within: "panel" });
     await go("事務所の見た目と機能");
@@ -71,7 +71,7 @@ describe.runIf(RUN)("事務所の既定値の7つの画面", () => {
     // 見た目は保存の前から画面に映る（見本）
     expect(await s.page.eval<string>(`return w.txt(document.querySelector("header"))`)).toContain("テスト事務所");
     expect((await unsaved()).sort()).toEqual(["estimates", "fee", "input", "look", "premises"]);
-    expect(await foot()).toContain("保存していない変更: 前提条件の既定値（1か所）・FP顧問料の料金表（1か所）・推定の値（統計・目安）（1か所）・入力の画面（1か所）・事務所の見た目と機能（1か所）");
+    expect(await foot()).toContain("未保存の変更: 前提条件の既定値（1か所）・FP顧問料の料金表（1か所）・推定の値（統計・目安）（1か所）・入力の画面（1か所）・事務所の見た目と機能（1か所）");
     await s.page.click("保存", { within: "panel", exact: true });
     expect(await unsaved()).toEqual([]);
     expect(await foot()).toContain("保存しました");
@@ -106,7 +106,7 @@ describe.runIf(RUN)("事務所の既定値の7つの画面", () => {
     await s.page.type("賃金上昇率", "1.5");
     await s.page.click("事務所の既定値を閉じる（Esc）", { within: "panel" });
     expect(await open()).toBe(true);
-    expect(await foot()).toContain("保存していない変更があります（前提条件の既定値（1か所））。閉じると、この変更は消えます。");
+    expect(await foot()).toContain("未保存の変更があります（前提条件の既定値（1か所））。閉じると、この変更は消えます。");
     await s.page.click("設定を続ける", { within: "panel" });
     expect(await open()).toBe(true);
     expect(await val('[data-office-setting="wageGrowth"]')).toBe("1.5");
@@ -129,11 +129,11 @@ describe.runIf(RUN)("事務所の既定値の7つの画面", () => {
     expect(await val('[data-office-setting="wageGrowth"]')).toBe("1.5");
   });
 
-  it("土地の割合は推定の値の画面では読むだけ。「前提条件の既定値で変える」でその欄へ移る", async () => {
+  it("土地の割合は推定の値の画面では読むだけ。「前提条件の既定値で変更」でその欄へ移る", async () => {
     await go("推定の値（統計・目安）");
     await s.page.type("推定の値を探す", "土地の割合");
     expect(await s.page.eval<boolean>(`return document.querySelector('[data-office-estimate-edit="preset.realEstate.landShare"]') !== null`)).toBe(false);
-    await s.page.click("前提条件の既定値で変える", { within: "panel", row: "持ち家・不動産の評価: 土地の割合" });
+    await s.page.click("前提条件の既定値で変更", { within: "panel", row: "持ち家・不動産の評価: 土地の割合" });
     expect(await now()).toBe("premises");
     expect(await s.page.eval<string>(`return document.activeElement?.getAttribute("data-office-setting") ?? ""`)).toBe("realEstateValuation.landShare");
   });

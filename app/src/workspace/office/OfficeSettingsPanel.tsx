@@ -30,7 +30,7 @@ import { HearingTemplateProposals, type HearingTemplateProposalsProps } from "./
 import { InputPage } from "./InputPage.tsx";
 import { LookPage, type CodeActions } from "./LookPage.tsx";
 import { fieldId } from "./OfficeFields.tsx";
-import { draftOf, OFFICE_PAGES, OFFICE_PAGES_TOP, openingPage, pageChanges, pageProblems, pagesText, pageSummary, rememberOfficePage, sameBranding, settingsToSave, type OfficeDraft, type OfficePageId } from "./pages.ts";
+import { draftOf, OFFICE_PAGES, OFFICE_PAGES_TOP, openingPage, pageChanges, pageProblems, pagesText, pageSummary, rebaseDraft, rememberOfficePage, sameBranding, settingsToSave, type OfficeDraft, type OfficePageId } from "./pages.ts";
 import { PremisesPage } from "./PremisesPage.tsx";
 import { ResultsPage } from "./ResultsPage.tsx";
 import { DEFAULT_OFFICE_SETTINGS, withHearingTemplates, type OfficeSettings } from "./settings.ts";
@@ -108,13 +108,13 @@ export function OfficeSettingsPanel(p: OfficeSettingsPanelProps) {
   const base = useMemo(() => draftOf(value, brandSaved), [value, brandSaved]);
   const [d, setD] = useState<OfficeDraft>(base);
   // 開いている間に事務所の既定値を読み直した・AI の案を反映したとき: まだ何も変えていなければ新しい値で作り直す
-  // （変えた後は、FP の入れた値を上書きしない。AI の案を反映した設定とひな形は、下の onApply・onSave で下書きにも写す）
+  // （変えた後は、FP の変えた所だけを残し、ほかは読み直した値にする〔rebaseDraft〕。AI の案を反映した設定とひな形は、下の onApply・onSave で下書きにも写す）
   const prevBase = useRef(base);
   useEffect(() => {
     const prev = prevBase.current;
     if (prev === base) return;
     prevBase.current = base;
-    setD((x) => (total(pageChanges(prev, x)) === 0 ? base : x.brand === prev.brand ? { ...x, brand: base.brand } : x));
+    setD((x) => rebaseDraft(prev, base, x));
   }, [base]);
   const changes = pageChanges(base, d);
   const problems = pageProblems(d);
@@ -398,8 +398,8 @@ export function OfficeSettingsPanel(p: OfficeSettingsPanelProps) {
                             <span class="vh">（直す所があります）</span>
                           </span>
                         ) : changes[x.id] > 0 ? (
-                          <span class="os-dot" title="保存していない変更があります">
-                            <span class="vh">（保存していない変更があります）</span>
+                          <span class="os-dot" title="未保存の変更があります">
+                            <span class="vh">（未保存の変更があります）</span>
                           </span>
                         ) : null}
                       </span>
@@ -419,7 +419,7 @@ export function OfficeSettingsPanel(p: OfficeSettingsPanelProps) {
               {shownPages.map((x) => (
                 <option key={x.id} value={x.id}>
                   {x.name}
-                  {problems[x.id] > 0 ? "（直す所あり）" : changes[x.id] > 0 ? "（保存していない変更あり）" : ""}
+                  {problems[x.id] > 0 ? "（直す所あり）" : changes[x.id] > 0 ? "（未保存の変更あり）" : ""}
                 </option>
               ))}
             </select>
@@ -451,7 +451,7 @@ export function OfficeSettingsPanel(p: OfficeSettingsPanelProps) {
           {leaving ? (
             <>
               <p class="ip-note warn" data-office-leave>
-                保存していない変更があります（{unsavedText}）。閉じると、この変更は消えます。
+                未保存の変更があります（{unsavedText}）。閉じると、この変更は消えます。
               </p>
               <button type="button" class="btn" onClick={() => setLeaving(false)} data-office-leave-back>
                 設定を続ける
@@ -494,7 +494,7 @@ export function OfficeSettingsPanel(p: OfficeSettingsPanelProps) {
               ) : (
                 <p class="ip-note" data-office-unsaved={dirty ? "" : undefined}>
                   {msg !== null && !msg.ok ? <span class="os-foot-bad" role="alert" data-office-settings-msg>{msg.text}</span> : null}
-                  {dirty ? `保存していない変更: ${unsavedText}` : "どの画面で変えた所も、「保存」でまとめて保存します。"}
+                  {dirty ? `未保存の変更: ${unsavedText}` : "どの画面で変えた所も、「保存」でまとめて保存します。"}
                 </p>
               )}
               <button type="button" class="btn" onClick={dirty ? discard : onClose} data-office-cancel>

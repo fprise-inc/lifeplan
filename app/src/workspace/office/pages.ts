@@ -143,6 +143,32 @@ export function pageChanges(base: OfficeDraft, d: OfficeDraft): Record<OfficePag
   return { premises, fee, estimates, input, results, look, custom: 0 };
 }
 
+/**
+ * 開いている間に保存した値（事務所の既定値）を読み直したときの下書き: 何も変えていなければ新しい値で作り直す。
+ * 変えていれば、FP が変えた所（区画ごと。推定の値は値ごと・推定で埋めない欄ごと）だけを残し、ほかは読み直した値にする。
+ * 前は変えた所が1つでもあると下書き全体を前の値のまま残していたため、読み直しで増えた推定の値が下書きに無く、
+ * その行に「未保存」の印が出ていた（そのまま保存すると、その値を消していた）
+ */
+export function rebaseDraft(prev: OfficeDraft, base: OfficeDraft, x: OfficeDraft): OfficeDraft {
+  const c = pageChanges(prev, x);
+  if (Object.values(c).every((n) => n === 0)) return base;
+  const values: Record<string, OfficeEstimates["values"][string]> = {};
+  for (const id of new Set([...Object.keys(x.est.values), ...Object.keys(prev.est.values), ...Object.keys(base.est.values)])) {
+    const v = json(x.est.values[id]) === json(prev.est.values[id]) ? base.est.values[id] : x.est.values[id];
+    if (v !== undefined) values[id] = v;
+  }
+  const noFill = [...new Set([...x.est.noFill, ...prev.est.noFill, ...base.est.noFill])]
+    .filter((t) => (x.est.noFill.includes(t) === prev.est.noFill.includes(t) ? base.est.noFill.includes(t) : x.est.noFill.includes(t)))
+    .sort();
+  return {
+    s: x.s === prev.s ? base.s : x.s,
+    texts: x.texts === prev.texts ? base.texts : x.texts,
+    fee: x.fee === prev.fee ? base.fee : x.fee,
+    est: { values, noFill },
+    brand: x.brand === prev.brand ? base.brand : x.brand,
+  };
+}
+
 /** 画面ごとの直す所の数（読めない・範囲の外の欄。あると保存できない） */
 export function pageProblems(d: OfficeDraft): Record<OfficePageId, number> {
   const t = (k: string) => d.texts[k] ?? "";
