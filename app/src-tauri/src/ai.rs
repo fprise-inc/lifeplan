@@ -483,6 +483,17 @@ impl AiState {
         }
     }
 
+    /// 画面が世帯を閉じた（0270）: 画面がいま開いている世帯を無しにする（裏の見回りが、閉じた世帯も世帯ファイルを読み直して見るように）。
+    /// 閉じた世帯（id）を AI に渡していれば共有を取り消し、取り消しの記録とまだ書いていない読み取りを世帯ファイルに書いてから帳面を捨てる
+    /// （書けなかった帳面は残し、次の見回りで書く）。共有を取り消したら true
+    pub fn on_closed(&self, store: &Store, id: Option<&str>) -> bool {
+        *lock(&self.current) = None;
+        let Some(id) = id else { return false };
+        let stopped = !self.registry.active_share_ids(id).is_empty();
+        self.end_household(store, id, true);
+        stopped
+    }
+
     /// 世帯を完全削除する前: 共有を取り消し、帳面を捨てる（記録は世帯ファイルごと消える。0013 の5）
     pub fn on_deleting(&self, id: &str) {
         for sid in self.registry.active_share_ids(id) {
@@ -3136,6 +3147,61 @@ mod tests {
         pc1.ai.shutdown(&pc1.store);
         let file = file_sections(&root, &secrets, &id);
         assert_eq!(file["aiShares"][0]["reads"][0]["count"], 6);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// 画面が世帯を閉じた（0270）: 閉じた世帯の共有を取り消し、取り消しの記録と読み取りを世帯ファイルに書いて帳面を捨てる。
+    /// 画面がいま開いている世帯は無しになる。ほかの世帯の共有は続ける。閉じたのが保存していない世帯なら、共有には触れない
+    #[test]
+    fn closing_the_household_ends_its_share() {
+        let root = root("close");
+        let secrets = Arc::new(MemorySecretStore::default());
+        let pc1 = pc(&root, &secrets);
+        let mk = || {
+            pc1.store
+                .create(CreateRequest {
+                    body: body(),
+                    summary: "本人".into(),
+                })
+                .unwrap()
+        };
+        let other = mk();
+        let other_id = other.id.clone();
+        pc1.ai.on_opened(other, "本人".into()).unwrap();
+        pc1.record(&other_id, "given");
+        let other_share = pc1.share(&other_id).unwrap();
+        let o = mk();
+        let id = o.id.clone();
+        pc1.ai.on_opened(o, "本人".into()).unwrap();
+        pc1.record(&id, "given");
+        let share = pc1.share(&id).unwrap();
+        pc1.ai_reads(&share);
+        assert_eq!(lock(&pc1.ai.current).as_deref(), Some(id.as_str()));
+
+        assert!(
+            !pc1.ai.on_closed(&pc1.store, None),
+            "保存していない世帯を閉じても、共有には触れない"
+        );
+        assert_eq!(*lock(&pc1.ai.current), None, "画面は何も開いていない");
+        assert!(pc1.ai.registry.active_share_ids(&id).contains(&share));
+
+        assert!(pc1.ai.on_closed(&pc1.store, Some(&id)), "共有を取り消した");
+        assert!(pc1.ai.registry.active_share_ids(&id).is_empty());
+        assert!(!lock(&pc1.ai.books).contains_key(&id), "帳面を捨てた");
+        assert!(!lock(&pc1.ai.parked).contains_key(&id));
+        assert!(
+            pc1.ai
+                .registry
+                .active_share_ids(&other_id)
+                .contains(&other_share),
+            "ほかの世帯の共有は続ける"
+        );
+        let file = file_sections(&root, &secrets, &id);
+        assert_eq!(file["aiShares"][0]["endReason"], "revoked");
+        assert_eq!(file["aiShares"][0]["reads"][0]["count"], 1);
+        // 共有していない世帯を閉じたときは false
+        assert!(!pc1.ai.on_closed(&pc1.store, Some(&id)));
+        pc1.ai.shutdown(&pc1.store);
         let _ = std::fs::remove_dir_all(&root);
     }
 

@@ -181,6 +181,10 @@ function devStoreOp(op: string, a: Record<string, string>): { ok: true; value?: 
       if (h === undefined) return { ok: false, code: "E_STORE_UNKNOWN_HOUSEHOLD" };
       s.lastOpened = a.id ?? null;
       return { ok: true, value: opened(a.id as string, h) };
+    case "close":
+      // 開いている世帯を閉じた（0270）: 最後に開いた世帯を忘れる（開発用のサーバーは AI に渡さないので、取り消す共有は無い）
+      s.lastOpened = null;
+      return { ok: true, value: false };
     // 開かずに、Web のヒアリングの依頼の確かめに要る欄だけを返す（本体の store_peek_hearing と同じ。前回開いた世帯を変えない。0192 の追記）
     case "peekHearing": {
       if (h === undefined) return { ok: false, code: "E_STORE_UNKNOWN_HOUSEHOLD" };

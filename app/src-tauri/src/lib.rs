@@ -446,6 +446,7 @@ pub fn run() {
             office::store_fork_resolve,
             office::store_sync_copies_resolve,
             office::store_leave,
+            office::store_close,
             office::storage_sync_start,
             office::storage_sync_open,
             office::storage_sync_end,

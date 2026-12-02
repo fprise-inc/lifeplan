@@ -65,7 +65,7 @@ import { settleBeforeLeave, settleInput } from "./input/pendingInput.ts";
 import { withRefreshedEstimates } from "./input/estimates.ts";
 import { withOfficeSources } from "./input/officeSource.ts";
 import { applyLook, brandOf, EMPTY_BRANDING, readBranding, resolveMode, setBrandingNow, usesStandardColor, type Appearance, type OfficeBranding } from "./office/branding.ts";
-import { applyOfficeDefaults, DEFAULT_OFFICE_SETTINGS, layoutOf, loadOfficeStart, publishOfficeSettings, readOfficeSettings, withHearingTemplates, withOfficeItems, type OfficeSettings } from "./office/settings.ts";
+import { applyOfficeDefaults, DEFAULT_OFFICE_SETTINGS, layoutOf, loadOfficeStart, opensLast, publishOfficeSettings, readOfficeSettings, withHearingTemplates, withOfficeItems, type OfficeSettings } from "./office/settings.ts";
 import { checkBase } from "../presentation/theme.ts";
 import { keepWebLog } from "./hearing/web.ts";
 import { OfficeSettingsPanel } from "./office/OfficeSettingsPanel.tsx";
@@ -120,6 +120,8 @@ import { readItemChoice, setItemChoice } from "./input/itemChoice.ts";
 import type { OfficeMarks } from "../presentation/OfficeMark.tsx";
 import { Autosaver, saveBeforeLeave, type SaveState } from "./store/autosave.ts";
 import { LeaveDialog, type LeaveDialogChoice } from "./store/LeaveDialog.tsx";
+import { ClosedHousehold } from "./store/ClosedHousehold.tsx";
+import { CLOSED_TITLE, closedText, startPick } from "./store/closing.ts";
 import { bodyOf, EMPTY_CARRY, fromBody, summaryOf, type BodyState } from "./store/body.ts";
 import { ForkPanel, type ForkChoiceUi } from "./store/ForkPanel.tsx";
 import { dropNotesOnPersist, strippedForPersist, stripNotesBeforeSample } from "./store/sampleNotes.ts";
@@ -583,6 +585,8 @@ export function App() {
   /** 開いたときに見せる世帯の一覧のタブ */
   const [hhTab, setHhTab] = useState<"customers" | "samples">("customers");
   const [hhOpen, setHhOpen] = useState(false);
+  /** 世帯を閉じた（0270）: 世帯を開いていない画面（世帯の一覧の入口だけ）。起動したときに世帯を開かない設定のときも。世帯を開くと外れる */
+  const [closed, setClosed] = useState(false);
   const [hhError, setHhError] = useState<string | null>(null);
   const [recovery, setRecovery] = useState<RecoveryMode | null>(null);
   /** AI接続口の中央のパネル（事務所の設定・世帯の同意と共有） */
@@ -1154,6 +1158,7 @@ export function App() {
       openedRef.current = o;
       workRef.current = w;
       shownRef.current = shownKeys;
+      setClosed(false);
       // 元に戻すの履歴はその世帯のもの。開いた直後の状態は履歴に積まない
       if (keepHistory) history.select(historyKey);
       else if (history.reset(historyKey) && resetNote !== undefined) say(resetNote);
@@ -1515,23 +1520,30 @@ export function App() {
     [host, say, history],
   );
 
-  // 起動: 前回の世帯を開く（無ければ見本）。画面の確かめ用の # があるときは見本
+  // 起動: 事務所の既定値で「起動したときに、最後に開いた世帯を開く」の印を付けているときは前回の世帯を開き（無ければ見本）、印が無い（既定）ときは
+  // 世帯を開かずに世帯の一覧を出す（0270。事務所の既定値を読み終わるまで待つ）。初めて起動したとき・画面の確かめ用の # があるときは見本
   const initialOnce = useRef(false);
   useEffect(() => {
-    if (host === null || households.length === 0 || !storeChecked || initialOnce.current) return;
+    if (host === null || households.length === 0 || !storeChecked || !officeLoaded || initialOnce.current) return;
     initialOnce.current = true;
     // 開発用の入口（#household=）は、出していないセットの見本も開く（保存しない。合算BS は activeExtensions の条件のまま）
     const id = initial.household === "blank" ? BLANK : initial.household !== undefined && households.some((h) => h.id === initial.household) ? initial.household : (firstSampleId(shownDemos) as string);
     // 開発用の入口で開いた見本は、変えても直した版を作らない（画面の確かめとテストの結果が、前に動かした中身に左右されないように。0247 の5）
     const dev = initial.household !== undefined || initial.selfcheck || initial.seed === true || initial.documents !== undefined;
-    const last = !dev && storeStatus?.state === "ready" ? storeStatus.lastOpened : null;
-    if (last !== null)
-      void openStored(last).catch((e: unknown) => {
+    const ready = storeStatus?.state === "ready";
+    const pick = startPick({ dev, lastOpened: ready ? storeStatus.lastOpened : null, openLast: opensLast(officeSettingsRef.current), firstRun: ready && storeStatus.firstRun });
+    if (pick.kind === "closed") {
+      setClosed(true);
+      setHhTab("customers");
+      void refreshStore();
+      setHhOpen(true);
+    } else if (pick.kind === "stored")
+      void openStored(pick.id).catch((e: unknown) => {
         setHhError(openMessage(codeOf(e)));
         void open(id, initial.levers);
       });
     else void open(id, initial.levers, dev);
-  }, [host, households, shownDemos, open, openStored, initial, storeChecked, storeStatus]);
+  }, [host, households, shownDemos, open, openStored, initial, storeChecked, storeStatus, officeLoaded]);
 
   // 自動保存: 保存した世帯の現状・案・帯の並び・足した項目・表示の設定が変わったら、少し待って保存する。直した版をまだ作っていないセットの見本は、
   // 開いた直後と変わったら直した版を作る（0247 の5。保存していないプランの変更〔つまみを動かしただけ〕は本文に入らないので作らない）
@@ -3150,6 +3162,82 @@ export function App() {
     setHhOpen(!hhOpen);
   };
   const closeHousehold = () => setHhOpen(false);
+  /**
+   * 開いている世帯を閉じる（0270）: 離れる前の確認（保存できていない変更・保存していないプランの変更）は切り替えるときと同じ。保存は自動保存の
+   * 残りを書いてから閉じる。閉じたら、画面に残る世帯の中身（世帯・作業の状態・計算と結果・元に戻すの履歴・前に保存した本文の控え・開いていた
+   * パネル）を捨て、本体には開いている印・最後に開いた世帯・閉じた世帯の AI への共有を残させない。世帯を開いていない画面（世帯の一覧）になる
+   */
+  const closeOpened = async (): Promise<boolean> => {
+    if (host === null || openedRef.current === null) return false;
+    if (!(await leaveCurrent("close"))) return false;
+    const o = openedRef.current;
+    const sr = storedRef.current;
+    const label = sr?.sample !== undefined ? `見本「${sr.sample.name}」` : sr !== null ? `世帯 ${sr.customerNo}` : o?.demo != null ? `見本「${o.demo.title}」` : "新しい世帯";
+    // 先に自動保存を止める（閉じた後に書かない）
+    autosaver.current?.reset(null);
+    storedRef.current = null;
+    pausedBody.current = null;
+    pendingSample.current = null;
+    let stopped = false;
+    let forgot = true;
+    try {
+      stopped = await host.store.close(sr?.id ?? null);
+    } catch {
+      forgot = false;
+    }
+    // 世帯の中身と、それから作った物を捨てる
+    openedRef.current = null;
+    workRef.current = EMPTY_WORK;
+    shownRef.current = [];
+    dual.current = null;
+    cgEngine.current = null;
+    reqCache.current.clear();
+    rawCache.current.clear();
+    savedBodies.current.clear();
+    history.clear();
+    viewRef.current = ALL_ROWS;
+    setRowsView(ALL_ROWS);
+    setOpened(null);
+    setWork(EMPTY_WORK);
+    setShown([]);
+    setStoredInfo(null);
+    setPresence(null);
+    setSamplePending(null);
+    setSampleExists(null);
+    setFileEditors({});
+    putDisp(newHouseholdDisplay(officeDispRef.current, hashDisplay));
+    setTableKey(null);
+    setEvidence(null);
+    setExplainStep(null);
+    setSelectedYear(null);
+    setCgUi({ mode: "assets" });
+    setBsPrevRun(null);
+    setRentalUi({ view: null, year: null });
+    setBandDrop(null);
+    setAiDocFailed({ count: 0, issues: [] });
+    // 開いていたパネル・引き出し（世帯の中身を出す物）を閉じる
+    setPanel(null);
+    setCardOpen(null);
+    setInputPlanOn(false);
+    setMemoOpen(false);
+    setFpOpen(null);
+    setMeetingFocus(null);
+    setDocsOpen(false);
+    setDocsInitial(undefined);
+    setDocStart(null);
+    setSettingsOpen(false);
+    setAiPanel(null);
+    setTab("main");
+    setClosed(true);
+    // 世帯の一覧を出す（顧客のタブから）
+    setHhError(null);
+    setHhTab("customers");
+    void refreshStore();
+    setHhOpen(true);
+    void ai.refresh();
+    say(closedText(label, stopped, forgot));
+    return true;
+  };
   /** 世帯の選択のメニューを開いて、保存の状態の詳しい文を見せる */
   const showHousehold = () => {
     if (!hhOpen) toggleHousehold();
@@ -3355,8 +3443,8 @@ export function App() {
         household={
           host !== null
             ? {
-                no: storedInfo?.sample !== undefined ? `見本「${storedInfo.sample.name}」` : storedInfo !== null ? storedInfo.customerNo : opened?.demo != null ? `見本「${opened.demo.title}」` : "新しい世帯",
-                sub: storedInfo?.sample !== undefined ? storedInfo.sample.name : storedInfo !== null ? (opened !== null ? summaryOf(opened.wh.request) : "") : (opened?.demo?.title ?? ""),
+                no: closed && opened === null ? CLOSED_TITLE : storedInfo?.sample !== undefined ? `見本「${storedInfo.sample.name}」` : storedInfo !== null ? storedInfo.customerNo : opened?.demo != null ? `見本「${opened.demo.title}」` : "新しい世帯",
+                sub: closed && opened === null ? "" : storedInfo?.sample !== undefined ? storedInfo.sample.name : storedInfo !== null ? (opened !== null ? summaryOf(opened.wh.request) : "") : (opened?.demo?.title ?? ""),
                 open: hhOpen,
                 onToggle: toggleHousehold,
                 fictional: currentFictional,
@@ -3507,6 +3595,13 @@ export function App() {
                     asOf={basis?.asOf ?? null}
                     save={{ ...save, state: !savingStored ? (storedInfo === null && samplePending !== null && samplePending.blocked === null && saveState.kind !== "idle" ? saveState.kind : "unsaved") : presence !== null ? "paused" : saveState.kind }}
                     ai={ai.status?.enabled === true ? { text: SHARE_STATE_TEXT[aiShare].long, sharing: aiShare === "sharing", onOpen: storedInfo !== null ? openAiShare : null } : null}
+                    // 閉じても・やめても、世帯の一覧は開いたまま（閉じた後は、そこから次の世帯を選ぶ）
+                    onClose={() =>
+                      void guard(async () => {
+                        await closeOpened();
+                        return false;
+                      })
+                    }
                   />
                 ) : null
               }
@@ -3633,7 +3728,10 @@ export function App() {
           </p>
         ) : null}
         {error !== null && !busyError && tab !== "input" ? <p class="fatal">計算できませんでした{error}</p> : null}
-        {tab === "input" && opened !== null ? (
+        {closed && opened === null ? (
+          // 世帯を閉じた後・起動したときに世帯を開かない設定のとき（0270）: 世帯の中身は出さない
+          <ClosedHousehold onOpenList={() => (hhOpen ? undefined : toggleHousehold())} />
+        ) : tab === "input" && opened !== null ? (
           <>
             {error !== null && !busyError ? <p class="fatal">今の入力では計算できませんでした{error}</p> : null}
             <InputView

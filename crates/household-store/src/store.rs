@@ -3367,6 +3367,23 @@ impl Store {
         Ok(())
     }
 
+    /// 開いている世帯を閉じた（0270）: 自分の開いている印を消し、最後に開いた世帯を忘れる（次に起動したときに自動で開かない）。
+    /// 新しい版の事務所データには書かない（開いたときも書かないため。閉じた印だけ消す）。書けなかったら覚えていた世帯は戻す
+    pub fn close_current(&self) -> Result<(), StoreError> {
+        self.leave_all();
+        let mut g = self.lock();
+        let s = Self::session(&mut g)?;
+        if s.data.last_opened.is_none() || s.office_too_new {
+            return Ok(());
+        }
+        let before = s.data.last_opened.take();
+        if let Err(e) = self.write_office(s) {
+            s.data.last_opened = before;
+            return Err(e);
+        }
+        Ok(())
+    }
+
     /// 事務所データの毎日の写し（`backups/<日付>/office.lpod`）の明細の辞書から、消す世帯で覚えた行を外す（0268）。
     /// 写しの形式の版はそのまま（中身の JSON の辞書の行だけを直して、同じ版で暗号化し直す）。今の親鍵で開けない写しは飛ばす（誰も開けない）
     fn forget_in_office_backups(&self, s: &Session, id: &str) -> Result<(), StoreError> {
