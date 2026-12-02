@@ -2040,7 +2040,7 @@ export function App() {
   );
 
   const leverItemsOf = (o: Opened) => o.catalog.items.filter((it) => it.phase === "lever");
-  /** 対策の固定の項目を動かした（v は値。目盛りのスライダーは目盛りの値、金額は1万円の刻みの円） */
+  /** 対策の固定の項目を動かした（v は値。目盛りのスライダーは目盛りの値、金額は円〔スライダーは5,000円の刻み、数値の欄は1,000円単位。0272〕） */
   const slide = useCallback(
     (key: LeverKey, v: number) => {
       const o = openedRef.current;
@@ -3005,7 +3005,7 @@ export function App() {
             const { min, max } = ageSliderBounds(c, vn, bn);
             return [{ ...common, slider: { kind: "age", min, max, value: vn ?? min, base: bn ?? min, ticks: c.ticks, stepText: c.tick } }];
           }
-          // 金額: 1万円の刻み。今の値・基準の値が範囲の外なら範囲を広げる（数値の欄で直接入れたとき）
+          // 金額: 月額は5,000円の刻み（0272）。今の値・基準の値が範囲の外なら範囲を広げる（数値の欄で直接入れたとき）
           const r = amountRange(c.min, c.max, vn, bn);
           return [{ ...common, slider: { kind: "amount", min: r.min, max: r.max, step: c.step, value: vn ?? r.min, base: bn ?? r.min, per: c.per ?? "", tick: c.tick } }];
         });

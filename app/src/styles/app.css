@@ -1591,7 +1591,7 @@ html.big .lv-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .cmp-table thead th.is-base { background: var(--wash, #f0f1f3); }
 .cmp-table thead th .p-tag { margin-left: 6px; }
 @media (prefers-reduced-motion: reduce) { .chart .ex-new { animation: none; } .plan, .plan-x { transition: none; } }
-/* 金額のスライダーの横の数値の欄（万円で直接入れる。1万円単位） */
+/* 金額のスライダーの横の数値の欄（万円で直接入れる。0.1万円＝1,000円単位。0272） */
 .amt-in { display: inline-flex; align-items: baseline; gap: 3px; font-weight: 700; white-space: nowrap; }
 .amt-in input { width: 4.2em; text-align: right; font: inherit; font-size: 1.05rem; font-weight: 700; font-variant-numeric: tabular-nums; border: 1.5px solid var(--field); border-radius: 6px; padding: 1px 6px; background: var(--card); color: var(--ink); }
 .amt-in input:focus { outline: 2px solid var(--prop); outline-offset: 1px; }

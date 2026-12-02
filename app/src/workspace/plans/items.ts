@@ -68,13 +68,30 @@ export type ItemValue = number | string | boolean | MixPart[] | RateShift | Rate
 /** 差分の向き先（0008 の5）: 物・構成員・プランの前提 */
 export type DiffTarget = { object: string } | { member: string } | { plan: "assumptions" };
 
-/** 金額のスライダーの刻み（1万円。月額は月1万円、年額は年1万円） */
+/**
+ * 金額のスライダーの範囲の端をそろえる単位で、年額・一時の額のスライダーの刻み（1万円）。範囲の端は月額でも1万円の倍数にそろえる
+ * （端の数字を「月20万」のように出すため）
+ */
 export const AMOUNT_STEP = 10_000;
+/**
+ * 月額のスライダーの細かい刻み（5,000円。0272）。毎月の生活費は1万円では粗すぎ（FP の声）、1,000円では目盛りが多すぎて動かしにくい。
+ * 端は1万円の倍数なので、刻みの位置は5,000円の倍数になる。1,000円単位の額は横の数値の欄で入れる
+ */
+export const MONTHLY_AMOUNT_STEP = 5_000;
+/** 月額のスライダーを5,000円の刻みにする幅の上限（20万円＝40目盛り。これより広い幅は1万円の刻みにして、目盛りを増やしすぎない。0272） */
+export const MONTHLY_FINE_SPAN = 200_000;
+/**
+ * 金額のスライダーの刻み（0272）: 月額で幅が20万円までなら5,000円、それ以外（幅の広い月額・年額・一時の額）は1万円。
+ * 1目盛りがその項目のふつうの値の5%ほどに収まり、端から端までの目盛りがおよそ40までになるように
+ */
+export const amountStepOf = (per: "月" | "年" | "" | undefined, span: number): number => (per === "月" && span <= MONTHLY_FINE_SPAN ? MONTHLY_AMOUNT_STEP : AMOUNT_STEP);
+/** スライダーの刻みの文（「5,000円ずつ」「1万円ずつ」） */
+export const amountStepText = (step: number): string => (step % AMOUNT_STEP === 0 ? `${group(step / AMOUNT_STEP)}万円ずつ` : `${group(step)}円ずつ`);
 
 export type Control =
   /** 年齢のスライダー（対策の固定の項目のうち、働く最後の年齢・年金の受け取り開始）。1歳ずつ動き、目盛りの数字は ticks だけ出す */
   | { kind: "age"; min: number; max: number; ticks: number[]; tick: (v: number) => string }
-  /** 円などの数のスライダー（金額は1万円の刻み。per は月額・年額の別） */
+  /** 円などの数のスライダー（刻みは月額5,000円・年額と一時の額1万円〔amountStepOf〕。per は月額・年額の別） */
   | { kind: "range"; min: number; max: number; step: number; ticks: number[]; tick: (v: number) => string; per?: "月" | "年" | "" }
   /** 率のスライダー（10進の文字列）。limit は入れてよい範囲（パーセント。AI の候補などスライダーの外から来た値を確かめる。0098） */
   | { kind: "rate"; min: string; max: string; step: string; limit?: PctRange }
@@ -93,9 +110,9 @@ export type Control =
    * （入力で段階ごとに選んだ物。そのまま）
    */
   | { kind: "choice"; options: { value: string; label: string }[] }
-  /** 働き方の種類（選ぶ）と年収（1万円の刻みのスライダーと数値の欄）。estimate は種類を選び直したときの年収の目安 */
+  /** 働き方の種類（選ぶ）と年収（1万円の刻みのスライダーと、1,000円単位の数値の欄）。estimate は種類を選び直したときの年収の目安 */
   | { kind: "work"; options: Option[]; max: number; estimate: (type: string) => number }
-  /** 入力の欄と同じ形の数値の欄（金額の欄は、1万円の刻みのスライダーも付ける） */
+  /** 入力の欄と同じ形の数値の欄（金額の欄は、月額5,000円・年額と一時の額1万円の刻みのスライダーも付ける） */
   | { kind: "field"; field: FieldDef; slider?: { min: number; max: number; step: number; per: "月" | "年" | "" } };
 
 export interface MovableItem {
@@ -140,7 +157,8 @@ export interface Catalog {
 }
 
 const jsonSame = (a: ItemValue, b: ItemValue) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
-const manText = (n: number) => `${group(Math.round(n / 10000))}万円`;
+/** 金額の文（万円。1万円未満の端数は万円の小数1桁〔amountText〕。数値の欄で1,000円単位に入れた額を丸めて見せないように。0272） */
+const manText = (n: number) => amountText(Math.round(n));
 const ymText = (ym: string) => `${Number(ym.slice(0, 4))}年${Number(ym.slice(5))}月`;
 const MAN = 10000;
 
@@ -156,6 +174,13 @@ export function amountRange(min: number, max: number, ...include: (number | null
 export function fieldAmountRange(basis: "monthly" | "annual" | "once", now: number | null): { min: number; max: number } {
   const floor = basis === "monthly" ? 100_000 : 1_000_000;
   return amountRange(0, Math.max(floor, (now ?? 0) * 2));
+}
+
+/** 金額の欄のスライダー（範囲・刻み・月額か年額か）。刻みは amountStepOf（月額で幅が20万円までなら5,000円。0272） */
+export function fieldSlider(basis: "monthly" | "annual" | "once", now: number | null): { min: number; max: number; step: number; per: "月" | "年" | "" } {
+  const r = fieldAmountRange(basis, now);
+  const per = basis === "monthly" ? "月" : basis === "annual" ? "年" : "";
+  return { ...r, step: amountStepOf(per, r.max - r.min), per };
 }
 
 // ---- 対策の固定の項目（今までの主画面のスライダー）----
@@ -339,7 +364,7 @@ function leverItems(wh: WorkingHousehold, selfId: string, demo: DemoHousehold | 
     }
     return { member: selfId };
   };
-  // 年齢は1歳ずつ、金額（NISA・生活費）は1万円の刻みのスライダー。範囲は目盛りの最小から最大まで（今の考え方のまま）
+  // 年齢は1歳ずつ、金額（NISA・生活費。月額）は幅が20万円までなら5,000円の刻みのスライダー（0272）。範囲は目盛りの最小から最大まで（今の考え方のまま）
   const controlOf = (k: LeverKey): Control => {
     const tick = (v: number) => leverTick(k, v);
     if (k === "retireAge") {
@@ -351,7 +376,7 @@ function leverItems(wh: WorkingHousehold, selfId: string, demo: DemoHousehold | 
       return pensionAgeControl(steps[k], tick, self, wh.request.input.baseMonth, self !== null && pensionStarted(wh.request, selfId), base.pensionAge ?? 65);
     }
     const r = amountRange(Math.min(...steps[k]), Math.max(...steps[k]));
-    return { kind: "range", min: r.min, max: r.max, step: AMOUNT_STEP, ticks: steps[k], tick, per: "月" };
+    return { kind: "range", min: r.min, max: r.max, step: amountStepOf("月", r.max - r.min), ticks: steps[k], tick, per: "月" };
   };
   return LEVER_KEYS.filter((k) => base[k] !== undefined).map((k) => ({
     key: `lever:${k}`,
@@ -1165,7 +1190,7 @@ function fieldItems(wh: WorkingHousehold, stages: StageDef[], skip: Set<string>)
             group: stageLabel,
             builtin: false,
             phase: "field",
-            control: { kind: "field", field: f, ...(f.kind === "yen" ? { slider: { ...fieldAmountRange(f.basis, numberOr(f.get(wh).value)), step: AMOUNT_STEP, per: f.basis === "monthly" ? ("月" as const) : f.basis === "annual" ? ("年" as const) : ("" as const) } } : {}) },
+            control: { kind: "field", field: f, ...(f.kind === "yen" ? { slider: fieldSlider(f.basis, numberOr(f.get(wh).value)) } : {}) },
             read: (w) => f.get(w).value as ItemValue,
             apply: (w, v) => f.set(w, v as number | string | null),
             text: (v) => fieldText(f, v),

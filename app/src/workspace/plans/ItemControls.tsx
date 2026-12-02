@@ -8,22 +8,41 @@ import type { WorkingHousehold } from "../input/household.ts";
 import { normalizeNumberText, shiftDecimal } from "../input/units.ts";
 import { BUCKETS, bucketShares, mixFromBuckets, type MixPart } from "./allocation.ts";
 import { pctText } from "./decimal.ts";
-import { ageSliderBounds, AMOUNT_STEP, type Catalog, type ItemValue, type MovableItem, type RateShift, type WorkValue } from "./items.ts";
+import { ageSliderBounds, AMOUNT_STEP, amountStepText, type Catalog, type ItemValue, type MovableItem, type RateShift, type WorkValue } from "./items.ts";
 import { keptText } from "../input/estimateFocus.ts";
 
-// ---- 金額の数値の欄（スライダーの横。万円で直接入れる。1万円単位に丸める）----
+// ---- 金額の数値の欄（スライダーの横。万円で直接入れる。0.1万円＝1,000円単位に丸める。0272）----
 
-/** 万円の文字（全角・カンマも可）→ 円（1万円単位に丸める）。読めない・マイナスは null */
+/** 数値の欄で入れられる細かさ（1,000円＝0.1万円。0272。前は1万円で、毎月の生活費には粗すぎた） */
+export const AMOUNT_INPUT_UNIT = 1_000;
+
+/**
+ * 万円の文字（全角・カンマも可）→ 円（1,000円単位に四捨五入。「25.5」は 255,000円、「25.35」は 254,000円）。読めない・マイナスは null。
+ * 浮動小数点を使わず、10進の文字のまま小数点を動かして丸める（0002）
+ */
 export function parseManInput(text: string): number | null {
   const t = normalizeNumberText(text);
   if (!/^\d+(\.\d+)?$/.test(t)) return null;
-  return Math.round(Number(t)) * AMOUNT_STEP;
+  // 千円の単位にする（万円の小数1桁目までが整数の部分、残りは四捨五入）
+  const [int = "0", frac = ""] = shiftDecimal(t, 1).split(".");
+  const thousands = Number(int) + (frac !== "" && Number(frac[0]) >= 5 ? 1 : 0);
+  return thousands * AMOUNT_INPUT_UNIT;
 }
 
-/** 円 → 欄に出す万円の文字（1万円の倍数でないときは小数1桁まで） */
+/** 円 → 欄に出す万円の文字（1万円の倍数でないときは小数1桁まで。1,000円未満は四捨五入） */
 export function manInputText(yen: number): string {
   const m = yen / AMOUNT_STEP;
   return Number.isInteger(m) ? String(m) : String(Math.round(m * 10) / 10);
+}
+
+/**
+ * 欄を離れたときに入れる額（円）。欄に出していた文字のまま（触っただけ）なら null で、何も変えない（0272: 1,000円未満の端数のある額
+ * 〔内訳の合計など〕を、欄に入って出ただけで丸めないように）。読めない文字は undefined
+ */
+export function committedYen(text: string, shown: string): number | null | undefined {
+  if (text === shown) return null;
+  const v = parseManInput(text);
+  return v === null ? undefined : v;
 }
 
 /** スライダーの横の数値の欄。打って Enter か欄を離れたら確定（正の計算）。per は「月」「年」 */
@@ -36,22 +55,22 @@ export function AmountInput({ value, onCommit, label, per, id, disabled }: { val
   const reason = (t: string) => (normalizeNumberText(t) === "" ? "空にはできません。値を入れてください" : /^-/.test(normalizeNumberText(t)) ? "マイナスの額は入れられません" : "0 以上の数字（万円）で入れてください");
   const problem = bad ? reason(draft) : rejected;
   const commit = (t: string) => {
-    const v = parseManInput(t);
+    const v = committedYen(t, shown);
     setDraft(null);
-    if (v === null) setRejected(keptText(t, reason(t)));
-    if (v !== null && v !== value) onCommit(v);
+    if (v === undefined) setRejected(keptText(t, reason(t)));
+    if (v != null && v !== value) onCommit(v);
   };
   return (
     <span class="amt-in">
       {per !== "" ? <span class="amt-per">{per}</span> : null}
       <input
         type="text"
-        inputMode="numeric"
+        inputMode="decimal"
         class={`num${bad ? " bad" : ""}`}
         id={id}
         value={draft ?? shown}
         disabled={disabled === true}
-        aria-label={`${label}（万円で入れる。1万円単位）`}
+        aria-label={`${label}（万円で入れる。0.1万円＝1,000円単位）`}
         aria-invalid={bad ? true : undefined}
         data-amount-input
         onFocus={() => setDraft(shown)}
@@ -158,7 +177,7 @@ function RangeRow({ item, value, base, onSlide, onRelease, baseLabel = "現状" 
   const c = item.control;
   const v = typeof value === "number" ? value : c.min;
   const b = typeof base === "number" ? base : c.min;
-  // 直接入れた値が範囲の外でも、スライダーの範囲を広げて合わせる（刻みは1万円のまま）
+  // 直接入れた値が範囲の外でも、スライダーの範囲を広げて合わせる（刻みはそのまま。端は刻みの倍数）
   const min = Math.min(c.min, Math.floor(v / c.step) * c.step);
   const max = Math.max(c.max, Math.ceil(v / c.step) * c.step);
   return (
@@ -188,7 +207,7 @@ function RangeRow({ item, value, base, onSlide, onRelease, baseLabel = "現状" 
   );
 }
 
-/** 金額の欄のスライダー（1万円の刻み）。数値の欄は入力の欄と同じ部品を下に置く */
+/** 金額の欄のスライダー（月額は5,000円、年額・一時の額は1万円の刻み。0272）。数値の欄は入力の欄と同じ部品を下に置く */
 function FieldAmountSlider({ item, value, onSlide, onRelease, slider }: ItemRowProps & { slider: { min: number; max: number; step: number; per: "月" | "年" | "" } }) {
   const v = typeof value === "number" ? value : 0;
   const min = Math.min(slider.min, Math.floor(v / slider.step) * slider.step);
@@ -453,7 +472,7 @@ function AgeRow({ item, value, base, onSlide, onRelease, baseLabel = "現状" }:
   );
 }
 
-/** 働き方と年収（配偶者の働き方と年収。0084）: 働き方を選び、年収を1万円の刻みのスライダーで動かす（数値の欄は上の行） */
+/** 働き方と年収（配偶者の働き方と年収。0084）: 働き方を選び、年収を1万円の刻みのスライダーで動かす（数値の欄は上の行。1,000円単位で入れられる） */
 function WorkRow({ item, value, onSlide, onRelease }: ItemRowProps & { item: MovableItem & { control: { kind: "work" } } }) {
   const c = item.control;
   const v = (value as WorkValue | null) ?? { type: "unemployed", annual: 0 };
@@ -499,7 +518,7 @@ function WorkRow({ item, value, onSlide, onRelease }: ItemRowProps & { item: Mov
           />
           <div class="range-scale">
             <span>0</span>
-            <span class="amt-step">1万円ずつ</span>
+            <span class="amt-step">{amountStepText(AMOUNT_STEP)}</span>
             <span>{(max / AMOUNT_STEP).toLocaleString("en-US")}万</span>
           </div>
         </>

@@ -17,7 +17,7 @@ import { moneyThreeModel } from "../../workspace/moneyThree.ts";
 import { depletionYear, displayYears, toPresentation } from "../../workspace/present.ts";
 import { ageInYear, roles } from "../../workspace/roles.ts";
 import { BS_GROUP_LABEL, BS_GROUP_SHORT, type BsGroup } from "../../../../report/src/index.ts";
-import { applyTry, feeOn, leverText, leverValues, NO_TRY, tickText, type TryValues } from "../levers.ts";
+import { applyTry, feeOn, leverText, leverValues, NO_TRY, stepText, tickText, type TryValues } from "../levers.ts";
 import { TAKEAWAY_NOTES, type TakeawayData, type TakeawayLever } from "../model.ts";
 import { TakeawayCalc, type EngineLike } from "./calc.ts";
 
@@ -445,7 +445,7 @@ function Levers(p: LeversProps) {
               ) : (
                 <div class="range-scale">
                   <span>{tickText(it.key, min)}</span>
-                  <span class="amt-step">1万円ずつ</span>
+                  <span class="amt-step">{stepText(it.step)}</span>
                   <span>{tickText(it.key, max)}</span>
                 </div>
               )}
