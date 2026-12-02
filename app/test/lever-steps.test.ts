@@ -8,13 +8,14 @@ import { REPO_DIR } from "../scripts/lib.ts";
 import { applyPlan } from "../src/connector/plan.ts";
 import type { AiCandidate } from "../src/engine/host.ts";
 import type { EngineRequest } from "../src/engine/types.ts";
-import { stepText } from "../src/takeaway/levers.ts";
+import { h } from "preact";
+import { renderToString } from "preact-render-to-string";
 import { candidateRows } from "../src/workspace/ai/model.ts";
 import { KNOWN_DEMOS } from "../src/workspace/catalog.ts";
 import { fromRequest, type WorkingHousehold } from "../src/workspace/input/household.ts";
 import { readLevers } from "../src/workspace/levers.ts";
-import { committedYen, manInputText, parseManInput } from "../src/workspace/plans/ItemControls.tsx";
-import { amountRange, amountStepOf, amountStepText, buildCatalog, MONTHLY_AMOUNT_STEP, type Catalog } from "../src/workspace/plans/items.ts";
+import { committedYen, ItemRow, manInputText, parseManInput, parsePctInput } from "../src/workspace/plans/ItemControls.tsx";
+import { amountRange, amountStepOf, buildCatalog, INFLATION_KEY, LOAN_AMOUNT_STEP, MONTHLY_AMOUNT_STEP, NISA_MONTHLY_REACH, WORK_ANNUAL_STEP, type Catalog, type ItemValue, type MovableItem } from "../src/workspace/plans/items.ts";
 import { applyValues, changesOfValues, effectiveValues, savePlan, type Values } from "../src/workspace/plans/plans.ts";
 import { roles } from "../src/workspace/roles.ts";
 import { DEFAULT_BALANCE_SETTINGS, DEFAULT_DISPLAY_SETTINGS } from "../src/workspace/settings.ts";
@@ -74,11 +75,77 @@ describe("スライダーの刻みの数（動かしやすさ）", () => {
     expect(amountStepOf("", 100_000)).toBe(10_000);
   });
 
-  it("刻みの文: 月額は「5,000円ずつ」、年額・一時の額は「1万円ずつ」（持ち帰り用のレポートも同じ文。前に作ったファイルは1万円ずつ）", () => {
-    expect(amountStepText(5_000)).toBe("5,000円ずつ");
-    expect(amountStepText(10_000)).toBe("1万円ずつ");
-    expect(stepText(5_000)).toBe("5,000円ずつ");
-    expect(stepText(10_000)).toBe("1万円ずつ");
+  it.each(ids)("%s: NISA は見本の目盛りによらず月10万円（つみたて投資枠の上限）まで。借入額・繰上返済は10万円、配偶者の年収は5万円の刻み（端も刻みの倍数）", (id) => {
+    const { cat } = open(id);
+    const nisa = cat.byKey.get("lever:nisaMonthly")?.control;
+    if (nisa?.kind === "range") expect(nisa.max, id).toBeGreaterThanOrEqual(NISA_MONTHLY_REACH);
+    for (const it of cat.items) {
+      const c = it.control;
+      if (/^loan:.+:(principal|prepay)$/.test(it.key) && c.kind === "range") {
+        expect(c.step, it.key).toBe(LOAN_AMOUNT_STEP);
+        expect(c.min % LOAN_AMOUNT_STEP, it.key).toBe(0);
+        expect(c.max % LOAN_AMOUNT_STEP, it.key).toBe(0);
+      }
+      if (c.kind === "work") {
+        expect(c.step, it.key).toBe(WORK_ANNUAL_STEP);
+        expect(c.max % WORK_ANNUAL_STEP, it.key).toBe(0);
+        expect(c.max / c.step, it.key).toBeLessThanOrEqual(400);
+      }
+    }
+  });
+});
+
+const row = (wh: WorkingHousehold, it: MovableItem, value: ItemValue) => renderToString(h(ItemRow, { item: it, value, base: it.read(wh), wh, onSlide: () => undefined, onRelease: () => undefined, onRemove: null }));
+
+describe("画面に刻みの文を出さない・配分は5%ずつ（0272）", () => {
+  it("足した金額・年収・率の項目の下に「〇〇円ずつ」を出さない。配分のスライダーは step=5", () => {
+    const { wh, cat } = open("dualAssetsTwoKids");
+    const pick = (re: RegExp) => cat.items.find((x) => re.test(x.key))!;
+    for (const it of [pick(/^inv:monthly$/), pick(/^loan:.+:prepay$/), pick(/^spouse:.+:work$/), pick(/^loan:.+:rate$/)]) expect(row(wh, it, it.read(wh)), it.key).not.toContain("ずつ");
+    const mix = pick(/^mix:/);
+    const html = row(wh, mix, mix.read(wh));
+    expect(html).toContain('step="5"');
+    expect(html).not.toContain('step="10"');
+  });
+});
+
+describe("率の数値の欄（%。0272）", () => {
+  it("% で入れ、スライダーの刻みに丸めない（0.475% は 0.00475）。全角・%付きも可。小数4桁以上・範囲の外・空は理由", () => {
+    expect(parsePctInput("0.475", undefined)).toEqual({ rate: "0.00475" });
+    expect(parsePctInput("０．４７５％", undefined)).toEqual({ rate: "0.00475" });
+    expect(parsePctInput("1.25", { min: 0, max: 10 })).toEqual({ rate: "0.0125" });
+    expect(parsePctInput("-2", { min: -10, max: 15 })).toEqual({ rate: "-0.02" });
+    expect(parsePctInput("0.4751", undefined)).toEqual({ problem: "小数3桁（0.001%）までで入れてください" });
+    expect(parsePctInput("16", { min: -10, max: 15 })).toEqual({ problem: "-10%〜15%で入れてください" });
+    expect(parsePctInput("-1", undefined)).toEqual({ problem: "0%〜100%で入れてください" });
+    expect(parsePctInput("", undefined)).toEqual({ problem: "空にはできません。値を入れてください" });
+    expect(parsePctInput("abc", undefined)).toEqual({ problem: "数字（%）で入れてください" });
+  });
+
+  it("率の項目（ローンの金利・利回り・取り崩し率・物価の上昇率など）には % の欄が出て、今の値を % で見せる", () => {
+    const { wh, cat } = open("dualAssetsTwoKids");
+    const rates = cat.items.filter((x) => x.control.kind === "rate");
+    expect(rates.length).toBeGreaterThan(3);
+    for (const it of rates) {
+      const html = row(wh, it, it.read(wh));
+      expect(html, it.key).toContain("data-rate-input");
+      expect(html, it.key).toContain("（% で入れる）");
+    }
+    expect(rates.some((x) => x.key === INFLATION_KEY)).toBe(true);
+  });
+
+  it("入れた 0.475% のローンの金利・1.75% の物価の上昇率が、そのまま計算に入る", () => {
+    const { wh, cat } = open("dualAssetsTwoKids");
+    const loan = cat.items.find((x) => /^loan:.+:rate$/.test(x.key))!;
+    const id = (loan.target as { object: string }).object;
+    const r = applyValues(wh, { [loan.key]: "0.00475" }, cat);
+    expect(r.input.household.debts!.find((d) => d.id === id)!.rateSchedule[0]!.rate).toBe("0.00475");
+    const inf = cat.byKey.get(INFLATION_KEY)!;
+    const r2 = applyValues(wh, { [INFLATION_KEY]: "0.0175" }, cat);
+    expect(inf.read({ ...wh, request: r2 })).toBe("0.0175");
+    // スライダーの外の値でも、スライダーの範囲を広げて見せる（端は刻みの倍数）
+    const html = row(wh, loan, "0.00475");
+    expect(html).toContain('value="475"');
   });
 });
 

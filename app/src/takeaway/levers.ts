@@ -52,6 +52,4 @@ export function leverText(k: TakeawayLeverKey, v: number): string {
 }
 
 /** 目盛りの文字 */
-/** 金額のスライダーの刻みの文（「5,000円ずつ」。前に作ったファイルは「1万円ずつ」。0272） */
-export const stepText = (step: number): string => (step % 10000 === 0 ? `${(step / 10000).toLocaleString("en-US")}万円ずつ` : `${step.toLocaleString("en-US")}円ずつ`);
 export const tickText = (k: TakeawayLeverKey, v: number): string => (k === "nisaMonthly" || k === "livingMonthly" ? (v === 0 ? "0" : `${v / 10000}万`) : String(v));

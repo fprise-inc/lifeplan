@@ -6,7 +6,6 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { feeStateText, type LeverKey } from "./levers.ts";
 import { AmountInput } from "./plans/ItemControls.tsx";
-import { amountStepText } from "./plans/items.ts";
 import type { ChangeRow } from "./plans/plans.ts";
 
 /** 年齢: 1歳ずつのスライダー（値＝歳）。目盛りの数字は ticks だけ（値の位置に置く） */
@@ -348,7 +347,6 @@ export function LeverCard(p: LeverCardProps) {
                   />
                   <div class="range-scale">
                     <span>{sl.tick(sl.min)}</span>
-                    <span class="amt-step">{amountStepText(sl.step)}</span>
                     <span>{sl.tick(sl.max)}</span>
                   </div>
                 </>

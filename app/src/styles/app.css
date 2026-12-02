@@ -1601,7 +1601,6 @@ html.big .lv-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .amt-per, .amt-u { font-size: 0.85rem; color: var(--ink-2); }
 .lever.changed .amt-in input { color: var(--prop); border-color: var(--prop); }
 .amt-row { display: flex; justify-content: space-between; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; }
-.range-scale .amt-step { color: var(--ink-2); }
 /* 対策に足した欄の中でも、点線の枠は使わない（推定の欄は灰の背景と「推定」の札で示す） */
 .lever.added .fld.is-est .fld-c input[type="text"] { border-style: solid; }
 

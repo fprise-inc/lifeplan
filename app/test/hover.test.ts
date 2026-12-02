@@ -179,7 +179,8 @@ describe("金額のスライダーの刻み（月額で幅が20万円までは5,
       expect(c.step).toBe(5_000);
       expect(c.per).toBe("月");
       expect(c.min).toBe(Math.floor(Math.min(...steps[k]) / 10_000) * 10_000);
-      expect(c.max).toBe(Math.ceil(Math.max(...steps[k]) / 10_000) * 10_000);
+      // NISA は見本の目盛りによらず月10万円まで（0272）
+      expect(c.max).toBe(Math.max(Math.ceil(Math.max(...steps[k]) / 10_000) * 10_000, k === "nisaMonthly" ? 100_000 : 0));
     }
   });
 
@@ -209,8 +210,10 @@ describe("金額のスライダーの刻み（月額で幅が20万円までは5,
         const c = it.control;
         if (c.kind === "range") {
           ranges++;
-          expect(c.step, it.key).toBe(c.per === "月" && c.max - c.min <= 200_000 ? MONTHLY_AMOUNT_STEP : AMOUNT_STEP);
-          expect(c.step, it.key).toBe(amountStepOf(c.per, c.max - c.min));
+          // 住宅ローンの借入額・繰上返済は10万円（0272）
+          const loan = /^loan:.+:(principal|prepay)$/.test(it.key);
+          expect(c.step, it.key).toBe(loan ? 100_000 : c.per === "月" && c.max - c.min <= 200_000 ? MONTHLY_AMOUNT_STEP : AMOUNT_STEP);
+          if (!loan) expect(c.step, it.key).toBe(amountStepOf(c.per, c.max - c.min));
           expect(c.min % AMOUNT_STEP, it.key).toBe(0);
           expect(c.max % AMOUNT_STEP, it.key).toBe(0);
         }
@@ -264,8 +267,8 @@ describe("金額のスライダーの刻み（月額で幅が20万円までは5,
     ];
     const html = renderToString(h(LeverCard, { selected: "プランB", baseLetter: "A", locked: null, modified: false, levers: rows, fee: null, onSlide: noop, onRelease: noop, onReset: noop, onOverwrite: null, onSaveNew: noop, suggested: "", changes: [], onAck: null, onDrop: null }));
     expect(html).toMatch(/<input id="lv-nisaMonthly" type="range" min="0" max="50000" step="5000" value="30000"/);
-    expect(html).toContain("5,000円ずつ");
-    expect(html).not.toContain("1万円ずつ");
+    // 刻みの文（「5,000円ずつ」）は出さない（0272）
+    expect(html).not.toContain("円ずつ");
     expect(html).toContain("0.1万円＝1,000円単位");
     expect(html).toContain("data-amount-input");
     expect(html).toContain('value="3"');
@@ -278,11 +281,11 @@ describe("金額のスライダーの刻み（月額で幅が20万円までは5,
     expect(html).toContain("基準（A）: 月1万円");
   });
 
-  it("足した金額の項目（借入額・繰上返済・金額の欄）にも、1万円の刻みのスライダーと数値の欄", () => {
+  it("足した金額の項目（借入額・繰上返済は10万円、金額の欄は1万円の刻み）にも、スライダーと数値の欄", () => {
     const loan = demo.cat.items.find((x) => /^loan:.*:(principal|prepay)$/.test(x.key));
     expect(loan).toBeDefined();
     const html = renderToString(h(ItemRow, { item: loan!, value: loan!.read(demo.wh), base: loan!.read(demo.wh), wh: demo.wh, onSlide: noop, onRelease: noop, onRemove: noop }));
-    expect(html).toMatch(/type="range"[^>]*step="10000"/);
+    expect(html).toMatch(/type="range"[^>]*step="100000"/);
     expect(html).toContain("data-amount-input");
     const fee = demo.cat.items.find((x) => x.control.kind === "field" && x.control.field.kind === "yen")!;
     const fh = renderToString(h(ItemRow, { item: fee, value: fee.read(demo.wh), base: fee.read(demo.wh), wh: demo.wh, onSlide: noop, onRelease: noop, onRemove: noop }));
