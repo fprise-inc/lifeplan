@@ -87,3 +87,9 @@ jobs:
             app/src-tauri/target/**/release/bundle/msi/*.msi*
             app/src-tauri/target/**/release/bundle/deb/*.deb
           if-no-files-found: error
+      # 0267: できた NSIS と MSI で入れて・入れ直して・消しても、アプリのデータのフォルダが残ること（成果物を残した後に流す）
+      - name: Windows の削除の手順でアプリのデータが残ること
+        if: matrix.os == 'windows-latest'
+        timeout-minutes: 15
+        shell: pwsh
+        run: .github/scripts/windows-keep-appdata.ps1
