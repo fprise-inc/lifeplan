@@ -248,7 +248,7 @@ function ProposalPdf(p: Props) {
       <section class="card rp-side" aria-label="提案書の設定">
         <div class="card-h">
           <h2>提案書</h2>
-          <span class="aside">β版・試算の印が入ります</span>
+          <span class="aside">各ページの下に制度データの版と計算基準日が入ります</span>
         </div>
         <div class="rp-actions">
           <button type="button" class="btn primary" disabled={busy || proposal === CURRENT || (built !== null && !stale && status.kind === "ready")} onClick={() => void build()} data-report-build>
