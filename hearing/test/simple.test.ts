@@ -10,7 +10,7 @@ import { formatValue, parseValue, rangeEstimate } from "../src/values.ts";
 import { basic, engineAvailable, full, HEARING_DIR, idSeq, modelHousehold, OFFICE, preview, simple } from "./helpers.ts";
 import { sampleBytes, type SampleFile } from "./sample.ts";
 import { currentMortgageRateEstimate, mortgageRateEstimate } from "../src/housingEstimates.ts";
-import { monthsFromPayment } from "../src/loan.ts";
+import { monthsFromPayment, principalFromPayment } from "../src/loan.ts";
 
 /** 簡易版の住宅ローンに置く仮の金利（今返している住宅ローンの目安。種類は変動金利。マスタデータの写しから） */
 const VARIABLE_RATE = currentMortgageRateEstimate().rate;
@@ -185,6 +185,13 @@ describe("合計の欄・住宅ローン・ご両親・メモ", () => {
     expect(d?.repayment.termMonths).toBe(420);
     expect(d?.balance).toMatchObject({ state: "unknown", substitute: { state: "estimated", estimate: { method: "derived" } } });
     expect(d?.balance?.substitute?.value).toBeGreaterThan(30000000);
+  });
+
+  it("返済額から逆算した残高は、計算エンジンの返済額（円未満切り捨て）が入れた返済額ちょうどになる額（四捨五入だと1円少なくなることがあった。0267）", () => {
+    const floored = (b: number, rate: number, n: number) => Math.floor((rate === 0 ? b / n : (b * rate) / 12 / (1 - Math.pow(1 + rate / 12, -n))) + 1e-6);
+    for (const rate of [0, 0.005, 0.0075, 0.012])
+      for (const pay of [30000, 98000, 123456])
+        for (let n = 60; n <= 420; n += 30) expect(floored(principalFromPayment(pay, rate, n)!, rate, n), `${rate} ${pay} ${n}`).toBe(pay);
   });
 
   it("ご両親は世帯の外の家族（誰の親か・性別は欄で決まる。年齢は仮の生年月・同居かは扶養と同居の欄）", () => {
