@@ -36,6 +36,10 @@
 //   比べていて、その翌月に40歳になる妻にも付いていた（改訂6。0167）
 // - 2028年4月からの遺族年金の見直し（有期化・子の加算の見直しなど）は作らない。2028年4月以後の死亡の想定には知らせ（N_REFORM_NOT_REFLECTED）を必ず出す
 //   （制度データの行の扱いは 0007 の追記 2026-10-10: 見直し後の値は別の値IDで持ち、この部品が読む値IDの行は見直し前の値のまま続ける）
+// - 改訂9（0276）: 遺族厚生年金の報酬比例は死亡の月より前の加入から（SDK の employeeAccrualBefore）。見込額だけの記録（65歳までの加入を含む額）は
+//   働き方の期間から推計し、50歳以上の定期便は死亡の月から60歳までの見込みの分を引き、加入月数を入れていない記録には300月のみなしをかけない。
+//   加入月数を入れていない見込額だけ・受給中の記録は、受給資格期間25年以上・厚生年金240月以上とみなす（SDK の longTermAssumed。知らせ N_ASSUMED）。
+//   前は見込額や今の年金額に「300÷月数」を掛け（月数0なら厚生年金の月だけで割り）十数倍になり、退職後の死亡では長期要件を満たさず0円だった
 // - 改訂8（0170 の追記 2026-11-15）: 子の加算は何人目の子かで決める（子だけが受け取るときは2人目の子が c12、3人目からが c3）。前は加算の件数で
 //   数え、子だけが受け取るときに3人目の子にも c12 を付けていた（国民年金法39条の2）
 import {
@@ -55,6 +59,9 @@ import {
   rate,
   RATE_ONE,
   RATE_ZERO,
+  employeeAccrualBefore,
+  longTermAssumed,
+  noticeLongTermAssumed,
   survivorBasis,
   survivorDeath,
   yearOf,
@@ -111,7 +118,6 @@ const P = {
   twNum: "pension.survivor.transitionalWidowAddition.numerator",
   twDen: "pension.survivor.transitionalWidowAddition.denominator",
 };
-const SPLIT_2003 = monthIndex(2003, 4);
 /** 2028年4月からの遺族年金の見直し（作らない。知らせだけ） */
 const REFORM_2028 = monthIndex(2028, 4);
 const DEN = 1000000000000n;
@@ -130,7 +136,7 @@ export default defineComponent<Input, SurvivorPensionOutput>({
   id: "pension.survivor",
   title: "遺族年金（遺族基礎年金・遺族厚生年金・中高齢寡婦加算・寡婦年金・死亡一時金）",
   contract: "1.0",
-  revision: 8,
+  revision: 9,
   requires: {
     "contingency.event": ">=1 <2",
     "pension.record": ">=1 <2",
@@ -168,19 +174,10 @@ export default defineComponent<Input, SurvivorPensionOutput>({
     const RY = revisionTable(rvY, "rate");
     const K = rec.fiscalYear;
     const EK = EX(K);
-    // 報酬比例（記録の年度の水準の分母 10^12 の整数）。記録の額（定期便・通知・見込額）があればそれから
-    let num = BigInt(rec.amounts.employee ?? 0) * DEN;
-    for (const x of recMonths) {
-      if (!x.accrues || x.remuneration <= 0) continue;
-      const m = parseYm(x.month);
-      const r = at0.paramRate(m < SPLIT_2003 ? P.pre : P.post) ?? RATE_ZERO;
-      const deflate = m < base ? RATE_ONE : ctx.rate.div(EK, EX(fiscalYearOf(m)));
-      const f = ctx.rate.fraction(ctx.rate.mul(r, deflate));
-      num += (BigInt(x.remuneration) * f.num * DEN) / f.den;
-    }
-    if (shortTerm && empMonths > 0 && empMonths < (at0.paramCount(P.deemed) ?? 300)) {
-      num = (num * BigInt(at0.paramCount(P.deemed) ?? 300)) / BigInt(empMonths);
-    }
+    // 報酬比例（記録の年度の水準の分母 10^12 の整数）: 死亡の月より前の加入から。短期要件は300月に満たなければ300月とみなす。
+    // 見込額だけの記録は働き方の期間からの推計、50歳以上の定期便は死亡の月から60歳までの見込みを引く、月数の無い記録は300月とみなさない（SDK。改訂9）
+    const deflate = (m: MonthIndex): Rate => (m < base ? RATE_ONE : ctx.rate.div(EK, EX(fiscalYearOf(m))));
+    const num = employeeOk ? employeeAccrualBefore(ctx, at0, rec, deceased, death, shortTerm ? (at0.paramCount(P.deemed) ?? 300) : null, deflate) : 0n;
     // 年度ごとの値（年度の初めの月の値）
     const yearCache = new Map<number, { at: MonthCtx; prop: Yen; survivorEmp: Yen; basic: Yen; c12: Yen; c3: Yen; add: Yen }>();
     const yearOfFy = (fy: number) => {
@@ -209,7 +206,9 @@ export default defineComponent<Input, SurvivorPensionOutput>({
     const addJudged = isSpouse && kidsAtDeath ? lastKid : death;
     // 中高齢者の期間短縮の特例（夫の生年月日で必要な月数。制度データに行の無い生年月日は特例なし）
     let middleOk = false;
-    if (!shortTerm && at0.has(P.middleMonths, { member: deceased })) {
+    // 加入月数を入れていない記録は、厚生年金240月以上とみなす（SDK の longTermAssumed。0276）
+    const empAssumed = !shortTerm && empMonths < (at0.paramCount(P.addLongMonths) ?? 240) && longTermAssumed(rec, "employee");
+    if (!shortTerm && !empAssumed && at0.has(P.middleMonths, { member: deceased })) {
       const need = at0.paramCount(P.middleMonths, { member: deceased });
       if (need !== null) {
         if (rec.employeeFromMiddleAge === undefined) ctx.notice("N_INPUT_REQUIRED", ["pension.survivor.middleAgeSpecial", deceased]);
@@ -220,8 +219,9 @@ export default defineComponent<Input, SurvivorPensionOutput>({
         }
       }
     }
-    const longEmpOk = shortTerm || empMonths >= (at0.paramCount(P.addLongMonths) ?? 240) || middleOk;
+    const longEmpOk = shortTerm || empMonths >= (at0.paramCount(P.addLongMonths) ?? 240) || middleOk || empAssumed;
     const addOk = isSpouse && female && employeeOk && longEmpOk && ageAt(Y, P.addFrom) <= addJudged;
+    if (empAssumed && addOk) noticeLongTermAssumed(ctx, deceased);
     const addUntil = ageAt(Y, P.addUntil);
     // 経過的寡婦加算（妻の生年月日の率。行の無い生年月日（昭和31年4月2日以後）は無い）
     // 受給権を得たとき65歳以上、または中高齢寡婦加算を受けていた妻（昭和60年改正法附則73条）

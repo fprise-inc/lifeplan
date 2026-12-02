@@ -2,8 +2,9 @@
 // 同じ決まりを複数の部品に書き写さないため（受給権の判定が部品ごとにずれると、片方だけ直したときに結果が食い違う）。
 // ここで読む制度の値は、使う部品のマニフェストの params に書く（下の *_PARAMS）
 import type { MemberInput, PensionRecordInput, RelationInput } from "../engine/types.ts";
+import { RATE_ZERO, type Rate } from "../money/rate.ts";
 import type { Ctx, MonthCtx } from "../registry/ctx.ts";
-import { addMonths, parseYm, type MonthIndex } from "../time/month.ts";
+import { addMonths, monthIndex, parseYm, type MonthIndex } from "../time/month.ts";
 import type { ContingencyEvent, ContingencyEventOutput, EmployeeStatusMonth, RecordMonth, RecordOutput } from "./contracts.ts";
 import { ageMonth, childrenOf, spousesAt } from "./helpers.ts";
 
@@ -12,6 +13,88 @@ export const SPECIAL_OLD_AGE_PARAMS = {
   specialAge: "pension.specialOldAge.startAge",
   specialMonths: "pension.specialOldAge.requiredMonths",
 } as const;
+
+/**
+ * 加入月数を入れていない記録（0276）: 見込額だけ・受給中の記録で、額はあるのに国民年金・厚生年金の月数が0（画面はこの2つの型に月数の欄を出さない）。
+ * 月数で決まる要件と額は、この記録では月数から決められない
+ */
+export function recordMonthsMissing(rec: RecordOutput): boolean {
+  return (rec.kind === "projection" || rec.kind === "receiving") && rec.basicMonths === 0 && rec.employeeMonths === 0 && ((rec.amounts.basic ?? 0) > 0 || (rec.amounts.employee ?? 0) > 0);
+}
+
+/** 加入月数を入れていない記録の知らせ（受給資格期間25年以上・厚生年金20年以上とみなした） */
+export const MONTHS_ASSUMED_NOTICE = "pension.record.monthsMissing";
+
+/**
+ * 加入月数を入れていない記録で、長期の要件を満たすとみなすか（0276）。老齢年金の本体（受給資格期間を満たすとみなす）とそろえ、
+ * - qualifying: 受給資格期間25年以上（遺族年金の長期要件。国民年金法37条4号・厚生年金保険法58条1項4号）
+ * - employee: 厚生年金240月以上（加給年金・振替加算・中高齢寡婦加算の長期要件）。老齢厚生年金の額があるときだけ
+ * みなしで結果が変わるときは、使う側が assumeLongTerm で知らせ（N_ASSUMED）を出す
+ */
+export function longTermAssumed(rec: RecordOutput, what: "qualifying" | "employee"): boolean {
+  if (!recordMonthsMissing(rec)) return false;
+  return what === "qualifying" || (rec.amounts.employee ?? 0) > 0;
+}
+
+/** longTermAssumed で要件を満たしたことにしたときの知らせ */
+export function noticeLongTermAssumed(ctx: Ctx, member: string): void {
+  ctx.notice("N_ASSUMED", [MONTHS_ASSUMED_NOTICE, member]);
+}
+
+/** 報酬比例の乗率（2003年3月以前・2003年4月以後）。使う部品のマニフェストの params に書く */
+export const ACCRUAL_RATE_PARAMS = { pre: "pension.employee.accrualRate.pre2003", post: "pension.employee.accrualRate.post2003" } as const;
+const SPLIT_2003 = monthIndex(2003, 4);
+/** 報酬比例の積み上げの分母（10^12。記録の年度の水準の額×DEN の整数） */
+export const ACCRUAL_DEN = 1000000000000n;
+
+/**
+ * 遺族厚生年金・障害厚生年金の報酬比例の基（記録の年度の水準の額×ACCRUAL_DEN の整数）: cut の月より前の厚生年金の加入から（0276）。
+ * - 記録の額（定期便・加入歴・受給中）に、記録の後の月（accrues）を足す。deemed（300）があれば、月数がそれに満たないとき deemed 月とみなす
+ * - 50歳以上の定期便の見込額は60歳まで今の条件で入り続けた額なので、見込額に入っている cut 以後の厚生年金の月の分（作成時点の報酬×乗率）を引く
+ *   （pension.record は厚生年金に入らない月の分だけを引くので、亡くならない世界で「この月に亡くなったら」を見るときは残る）
+ * - 見込額だけの記録の額は65歳までの加入を含むので使わず、働き方の期間から推計した月（記録の時点までの estimatedBefore と記録の後の月）の
+ *   平均の報酬比例×月数にする。月数は記録の月数（入れていれば）＋記録の後の月、入れていなければ推計の月数。働き方の期間が無ければ見込額のまま
+ *   （月数でみなさない）。知らせ N_ESTIMATED
+ * - 加入月数を入れていない記録（受給中）は、月数が分からないので deemed 月のみなしをかけない
+ * deflate はその月の報酬を記録の年度の水準に直す率（計算基準月より前は1）
+ */
+export function employeeAccrualBefore(ctx: Ctx, at: MonthCtx, rec: RecordOutput, member: string, cut: MonthIndex, deemed: number | null, deflate: (m: MonthIndex) => Rate): bigint {
+  const DEN = ACCRUAL_DEN;
+  const rateAt = (m: MonthIndex) => at.paramRate(m < SPLIT_2003 ? ACCRUAL_RATE_PARAMS.pre : ACCRUAL_RATE_PARAMS.post) ?? RATE_ZERO;
+  const term = (remuneration: number, m: MonthIndex): bigint => {
+    const f = ctx.rate.fraction(ctx.rate.mul(rateAt(m), deflate(m)));
+    return (BigInt(remuneration) * f.num * DEN) / f.den;
+  };
+  const before = rec.months.filter((x) => parseYm(x.month) < cut);
+  const insuredBefore = before.filter((x) => x.employee).length;
+  const missing = recordMonthsMissing(rec);
+  if (rec.kind === "projection") {
+    ctx.notice("N_ESTIMATED", ["pension.record.projectionAccrual", member]);
+    const est = [...(rec.estimatedBefore ?? []), ...before].filter((x) => x.employee && x.remuneration > 0);
+    if (est.length === 0) return BigInt(rec.amounts.employee ?? 0) * DEN;
+    let num = 0n;
+    for (const x of est) num += term(x.remuneration, parseYm(x.month));
+    const actual = missing ? est.length : rec.employeeMonths + insuredBefore;
+    const months = deemed !== null && actual < deemed ? deemed : actual;
+    return (num * BigInt(months)) / BigInt(est.length);
+  }
+  let num = BigInt(rec.amounts.employee ?? 0) * DEN;
+  for (const x of before) if (x.accrues && x.remuneration > 0) num += term(x.remuneration, parseYm(x.month));
+  if (rec.kind === "statementOver50" && rec.projectedRemuneration !== undefined) {
+    const atBase = ctx.at(ctx.time.base);
+    let minus = 0n;
+    for (const x of rec.months) {
+      const m = parseYm(x.month);
+      if (m < cut || !x.employee || x.accrues) continue;
+      const f = ctx.rate.fraction(atBase.paramRate(m < SPLIT_2003 ? ACCRUAL_RATE_PARAMS.pre : ACCRUAL_RATE_PARAMS.post) ?? RATE_ZERO);
+      minus += (BigInt(rec.projectedRemuneration) * f.num * DEN) / f.den;
+    }
+    num = num > minus ? num - minus : 0n;
+  }
+  const empMonths = rec.employeeMonths + insuredBefore;
+  if (deemed !== null && !missing && empMonths > 0 && empMonths < deemed) num = (num * BigInt(deemed)) / BigInt(empMonths);
+  return num;
+}
 
 /** 記録の厚生年金の月数（初めの値＋記録の後の月のうち before より前）。before が null なら全部 */
 export function recordEmployeeMonths(rec: RecordOutput, before: MonthIndex | null): number {
@@ -234,8 +317,12 @@ export function survivorBasis(
   const status = (m: MonthIndex) => ctx.callMonths<EmployeeStatusMonth>("socialInsurance.employeeStatus", { member: deceased }, "months", m, m)[0];
   const shortTerm =
     employeeAt(death) || (employeeAt(addMonths(death, -1)) && (status(death)?.employer ?? null) !== null && status(death)?.employer === status(addMonths(death, -1))?.employer);
-  const longOk = qualifying >= (at0.paramCount(P.qual) ?? 300);
-  const employeeOk = empMonths > 0 && (shortTerm || longOk);
+  // 加入月数を入れていない見込額だけ・受給中の記録は、受給資格期間25年以上とみなし、老齢厚生年金の額があれば厚生年金の加入があるとみなす（0276）
+  const qualOk = qualifying >= (at0.paramCount(P.qual) ?? 300);
+  const longOk = qualOk || longTermAssumed(rec, "qualifying");
+  const empAssumed = empMonths === 0 && longTermAssumed(rec, "employee");
+  const employeeOk = (empMonths > 0 || empAssumed) && (shortTerm || longOk);
+  if ((!qualOk && longOk && !shortTerm) || (empAssumed && employeeOk)) noticeLongTermAssumed(ctx, deceased);
   const basicOk = longOk || death < ageMonth(ctx, m0, P.start, deceased);
   const kidsAt = (m: MonthIndex) => kidsAll.filter((c) => parseYm(c.birth.birthYearMonth) <= m && m <= (childUntil.get(c.id) as MonthIndex));
   const kidsAtDeath = kidsAt(addMonths(death, 1)).length > 0;

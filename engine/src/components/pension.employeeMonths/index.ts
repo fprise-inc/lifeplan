@@ -5,6 +5,8 @@
 // 開始・繰上げの請求・65歳のうち早い月に得る。そのときの月数が240に満たなくても、退職改定（資格を失った月の翌月から）と在職定時改定
 // （65歳から、8月までの加入を10月分から。pension.oldAgeBase と同じ近似で9月から数える）で240に届けば、その月から。受給資格期間を満たさなければ null
 // 改訂3（0167）: 見込額だけの記録でも、特別支給の老齢厚生年金の対象の生年月の人は、その開始の月に受給権を得る（SDK の specialOldAgeStart）
+// 改訂4（0276）: 加入月数を入れていない見込額だけ・受給中の記録で老齢厚生年金の額がある人は、240月以上とみなす（配偶者の加給年金を止め、
+// 配偶者の振替加算を付ける。pension.oldAgeBase と同じ SDK の longTermAssumed）。前は月数0として、配偶者の振替加算が付かなかった
 import {
   addMonths,
   ageMonth,
@@ -14,6 +16,8 @@ import {
   monthOf,
   oldAgeClaimMonths,
   claimInput,
+  longTermAssumed,
+  noticeLongTermAssumed,
   parseYm,
   specialOldAgeStart,
   SPECIAL_OLD_AGE_PARAMS,
@@ -34,7 +38,7 @@ export default defineComponent<{ member: string }, { months: number; longFrom: s
   id: "pension.employeeMonths",
   title: "厚生年金の被保険者期間の月数",
   contract: "1.1",
-  revision: 3,
+  revision: 4,
   requires: { "pension.record": ">=1 <2" },
   params: Object.values(P),
   reads: ["pensionRecord.member", "pensionRecord.claim", "member.pensionClaim"],
@@ -49,6 +53,12 @@ export default defineComponent<{ member: string }, { months: number; longFrom: s
     for (const x of rec.months) if (x.employee) months++;
     const at0 = ctx.at(base);
     const required = at0.paramCount(P.supMonths) ?? 240;
+    // 加入月数を入れていない見込額だけ・受給中の記録で老齢厚生年金の額がある人は、240月以上とみなす（SDK の longTermAssumed。改訂4）
+    const assumed = months < required && longTermAssumed(rec, "employee");
+    if (assumed) {
+      months = required;
+      noticeLongTermAssumed(ctx, member);
+    }
     if (months < required) return { months, longFrom: null };
     const input0 = ctx.list<PensionRecordInput>("pensionRecord").find((r) => r.member === member);
     const monthsGiven = input0?.months !== undefined || (rec.kind !== "projection" && rec.kind !== "receiving");
@@ -80,7 +90,7 @@ export default defineComponent<{ member: string }, { months: number; longFrom: s
         if ((empMonths[mid] as number) < cut) lo = mid + 1;
         else hi = mid;
       }
-      return rec.employeeMonths + lo;
+      return assumed ? required : rec.employeeMonths + lo;
     };
     for (let m = E; m <= end; m = addMonths(m, 1)) {
       let cut: MonthIndex;
