@@ -1,4 +1,4 @@
-// 0267: Windows の削除の手順（アンインストーラー）が、どの道からもアプリのデータのフォルダを消さないこと。
+// 0269: Windows の削除の手順（アンインストーラー）が、どの道からもアプリのデータのフォルダを消さないこと。
 // Tauri の既定の NSIS のひな形は、削除の手順の確認画面に「アプリのデータを削除する」の印を出し、付けると
 // %APPDATA%\<識別子> と %LOCALAPPDATA%\<識別子> を丸ごと消す（世帯・鍵置き場・毎日のバックアップが入っている）。
 // ファイナンシアは、その部分を消したひな形（app/src-tauri/windows/installer.nsi）を使う。ここでは、その中身を検査する。
@@ -44,7 +44,7 @@ function dataDeletionProblems(script: string): string[] {
   return problems;
 }
 
-describe("Windows の削除の手順はアプリのデータを消さない（0267）", () => {
+describe("Windows の削除の手順はアプリのデータを消さない（0269）", () => {
   it("NSIS は既定のひな形でなく、印を消したひな形を使う", () => {
     expect(nsis.template).toBe("windows/installer.nsi");
     expect(existsSync(templatePath)).toBe(true);
@@ -92,7 +92,7 @@ describe("Windows の削除の手順はアプリのデータを消さない（02
   });
 
   it("MSI（WiX）は Tauri の既定のひな形のまま（インストール先とショートカットだけを消し、アプリのデータに触れない）", () => {
-    // ひな形・断片を足すと、アプリのデータを消す手順を入れられる。足すときは、この試験と 0267 を直す
+    // ひな形・断片を足すと、アプリのデータを消す手順を入れられる。足すときは、この試験と 0269 を直す
     expect(Object.keys(wix).sort()).toEqual(["language"]);
   });
 

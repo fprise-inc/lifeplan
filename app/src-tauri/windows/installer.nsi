@@ -1,4 +1,4 @@
-; [financia] ファイナンシアの Windows のインストーラー（NSIS）のひな形（0267）。
+; [financia] ファイナンシアの Windows のインストーラー（NSIS）のひな形（0269）。
 ; [financia] 元は tauri-cli v2.12.1 の crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi
 ; [financia] （Copyright (c) 2017 - Present Tauri Apps Contributors。MIT。この同じフォルダの LICENSE）。
 ; [financia] 元と違うのは、この印の付いた行だけ: 削除の手順（アンインストーラー）の確認画面に「アプリのデータを削除する」の印を出さず、

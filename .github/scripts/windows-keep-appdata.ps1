@@ -1,4 +1,4 @@
-# 0267: Windows のインストーラー（NSIS・MSI）で入れて、入れ直して、消しても、アプリのデータのフォルダが残ることを試す。
+# 0269: Windows のインストーラー（NSIS・MSI）で入れて、入れ直して、消しても、アプリのデータのフォルダが残ることを試す。
 # 使い方（リポジトリの直下で）: pwsh .github/scripts/windows-keep-appdata.ps1
 # app-bundle のワークフローの Windows のジョブで、ビルドの後に流す。
 #

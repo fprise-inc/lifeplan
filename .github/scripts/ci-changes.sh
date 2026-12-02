@@ -51,7 +51,7 @@ classify() {
     docs/coverage/*) on[engine]=1; on[host]=1 ;;
     # 画面の操作の手引き（0227）: AI接続口（host）が埋め込み、app の単体テストが画面の文とずれていないかを確かめる
     docs/app-guide/*) on[app]=1; on[host]=1 ;;
-    # 文字認識の試し（statement-ocr.yml）は自分の paths で流れる。app-bundle.yml と、それだけが使う手順（0267）は手で起動する
+    # 文字認識の試し（statement-ocr.yml）は自分の paths で流れる。app-bundle.yml と、それだけが使う手順（0269）は手で起動する
     docs/*|LICENSE|.github/workflows/secret-scan.yml|.github/workflows/app-bundle.yml|.github/scripts/windows-keep-appdata.ps1|.github/workflows/statement-ocr.yml|.gitignore) ;;
     # 速さの前の値（速さの計測は手で起動したときと毎晩だけ）
     engine/bench/*) ;;
