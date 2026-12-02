@@ -12,7 +12,6 @@ import { box, household, member, period, realPacks, uid } from "./helpers.ts";
 type Obj = Record<string, unknown>;
 const A = uid("rwm.a");
 const W = uid("rwm.w");
-const C = uid("rwm.c");
 const result = (req: EngineRequest, component: string, input: unknown) => runEngine(req, realPacks(), { checkInternal: true, entry: { component, input } });
 const call = <T>(req: EngineRequest, component: string, input: unknown): T => result(req, component, input).entryOutput as T;
 const noticeIds = (req: EngineRequest, component: string, input: unknown) =>

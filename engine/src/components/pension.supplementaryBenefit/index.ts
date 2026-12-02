@@ -141,7 +141,8 @@ export default defineComponent<{ member: string }, { flows: Flow[] }>({
       const full = atK.money.mulRate(atK.paramYen(P.basicBase) ?? yen(0), ctx.rate.of(R(rec.fiscalYear)), P.fullRound);
       const max = atK.paramCount(P.maxMonths) ?? 480;
       if (full > 0) {
-        paid += Math.min(max, Math.floor(((rec.amounts.basic ?? 0) * max) / full));
+        // 額×480÷満額の切り捨て（平均と同じ円未満切り捨ての規約で月数を出す）
+        paid += Math.min(max, Number(ctx.money.mulRatio(rec.amounts.basic ?? yen(0), max, full, "conv.pension.average")));
         ctx.notice("N_ASSUMED", ["pension.supplementaryBenefit.monthsFromAmount", member]);
       }
     }
