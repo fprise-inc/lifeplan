@@ -76,14 +76,21 @@ impl std::fmt::Display for StoreError {
 impl std::error::Error for StoreError {}
 
 impl From<std::io::Error> for StoreError {
-    fn from(_: std::io::Error) -> Self {
-        StoreError::IO
+    fn from(e: std::io::Error) -> Self {
+        match e.kind() {
+            std::io::ErrorKind::StorageFull | std::io::ErrorKind::QuotaExceeded => {
+                StoreError::DISK_FULL
+            }
+            _ => StoreError::IO,
+        }
     }
 }
 
 impl StoreError {
     /// ファイルの読み書きに失敗した
     pub const IO: StoreError = StoreError("E_STORE_IO");
+    /// ディスクの空きが足りず書けなかった（今のファイルはそのまま。書きかけの一時ファイルは残さない）
+    pub const DISK_FULL: StoreError = StoreError("E_STORE_DISK_FULL");
     /// 開けない（改ざん・壊れ・別の鍵）。どれかは区別しない
     pub const CORRUPT: StoreError = StoreError("E_STORE_CORRUPT");
     /// 鍵置き場が、保管庫の親鍵と違う親鍵で暗号化されている（確かめ値で区別。0013 の2）

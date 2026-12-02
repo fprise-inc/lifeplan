@@ -2,7 +2,7 @@
 //! 入力は架空のモデル世帯から作った帳票の入力（tests/fixtures。report/ で `npm run samples -- --fixture` が作る）
 use report_pdf::{
     check_logo, extract_text, normalize, render_proposal, render_proposal_output, render_with_main,
-    Internal, ReportBrand, ReportError, ReportFrame, Stamp, INPUT_VERSION, WATERMARK,
+    Internal, ReleaseStage, ReportBrand, ReportError, ReportFrame, Stamp, INPUT_VERSION,
     XMP_NAMESPACE,
 };
 
@@ -14,7 +14,6 @@ fn frame() -> ReportFrame {
             data_set_label: "2026.10-test".into(),
             base_month: "2026-10".into(),
         },
-        beta: true,
         notices: vec![
             "この提案書は試算です（試験の文）。".into(),
             "前提条件や計算方法の一部は担当FPが設定しています。".into(),
@@ -23,8 +22,36 @@ fn frame() -> ReportFrame {
             snapshot_id: Some("snap-test-1".into()),
             data_set_id: Some("ds-test".into()),
             custom_digests: vec![],
+            release_stage: Some(ReleaseStage::Beta),
         },
         brand: None,
+    }
+}
+
+/// 紙面に出してはいけない版の段階の印（PDF はお客さまに見せる。0009 の5 の追記 2026-12-01）
+const STAGE_MARKS: &[&str] = &[
+    "α",
+    "β",
+    "アルファ",
+    "ベータ",
+    "alpha",
+    "beta",
+    "Alpha",
+    "Beta",
+    "ALPHA",
+    "BETA",
+];
+
+fn assert_no_stage_marks(pages: &[String]) {
+    for (i, p) in pages.iter().enumerate() {
+        let t = normalize(p);
+        for m in STAGE_MARKS {
+            assert!(
+                !t.contains(&normalize(m)),
+                "{}ページ目の紙面に版の段階の印（{m}）が出ている",
+                i + 1
+            );
+        }
     }
 }
 
@@ -45,12 +72,9 @@ fn renders_with_stamp_on_every_page() {
     for (i, p) in pages.iter().enumerate() {
         let t = normalize(p);
         assert!(t.contains(&stamp), "{}ページ目に刻印", i + 1);
-        assert!(
-            t.contains(&normalize(WATERMARK)),
-            "{}ページ目に透かし",
-            i + 1
-        );
     }
+    // 透かし・帯の「β版・試算」は入れない（α・β の間も）
+    assert_no_stage_marks(&pages);
     let all = normalize(&pages.join(""));
     for n in &f.notices {
         assert!(all.contains(&normalize(n)), "必須の記載: {n}");
@@ -91,6 +115,53 @@ fn metadata_has_no_creator_and_internal_xmp() {
             "製品名・社名・作成ソフトが入らない: {bad}"
         );
     }
+}
+
+#[test]
+fn release_stage_goes_to_xmp_only() {
+    for (stage, value) in [
+        (Some(ReleaseStage::Alpha), Some("alpha")),
+        (Some(ReleaseStage::Beta), Some("beta")),
+        (None, None),
+    ] {
+        let mut f = frame();
+        f.internal.release_stage = stage;
+        let r = render_proposal_output(INPUT, &f, Some("見本 花子")).unwrap();
+        match value {
+            Some(v) => assert!(
+                contains(&r.pdf, &format!("<lp:stage>{v}</lp:stage>")),
+                "版の段階は XMP に入る: {v}"
+            ),
+            None => assert!(!contains(&r.pdf, "<lp:stage>"), "正式版は段階を書かない"),
+        }
+        assert_no_stage_marks(&extract_text(&r.pdf).unwrap());
+        // 画面の中の見本（PDF と同じ組版の結果）にも、透かしの図形が増えない: 段階の有無で紙面が変わらない
+        let mut none = f.clone();
+        none.internal.release_stage = None;
+        let n = render_proposal_output(INPUT, &none, Some("見本 花子")).unwrap();
+        assert_eq!(
+            extract_text(&r.pdf).unwrap(),
+            extract_text(&n.pdf).unwrap(),
+            "版の段階で紙面の文字が変わらない"
+        );
+        assert_eq!(
+            report_pdf::render_page_png(&r, 0, 0.3).unwrap(),
+            report_pdf::render_page_png(&n, 0, 0.3).unwrap(),
+            "版の段階で見本の画像が変わらない"
+        );
+    }
+}
+
+#[test]
+fn old_frame_with_beta_flag_draws_no_watermark() {
+    // 前の版の外枠（beta: true の欄がある）を読んでも、透かしを付けない
+    let mut old = serde_json::to_value(frame()).unwrap();
+    old.as_object_mut()
+        .unwrap()
+        .insert("beta".into(), serde_json::Value::Bool(true));
+    let f: ReportFrame = serde_json::from_value(old).unwrap();
+    let r = render_proposal(INPUT, &f).unwrap();
+    assert_no_stage_marks(&extract_text(&r.pdf).unwrap());
 }
 
 #[test]

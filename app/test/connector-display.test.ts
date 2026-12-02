@@ -128,11 +128,13 @@ describe("今の値の読み方は画面と同じ", () => {
   });
 
   it("渡された世帯の今の値: 対策に足した項目は種類の名前で", () => {
-    const v = householdCurrent({ shownItems: ["inv:rate", "loan:00000000-0000-4000-8000-000000000001:rate", "field:assume/inflation"], itemChoice: { hidden: ["car"] }, display: {} });
+    const v = householdCurrent({ shownItems: ["inv:rate", "loan:00000000-0000-4000-8000-000000000001:rate", "field:assume/inflation", "field:assume/wageGrowth"], itemChoice: { hidden: ["car"] }, display: {} });
     expect(v["result.addedItems"]?.value).toEqual([
       { key: "inv:rate", kind: "inv:rate", label: "運用の利回り（預金を除く）" },
       { key: "loan:00000000-0000-4000-8000-000000000001:rate", kind: "loan:rate", label: "住宅ローンの金利" },
-      { key: "field:assume/inflation", kind: null, label: "入力の欄から足した項目" },
+      // 物価の上昇率は前提条件の欄と同じキーだが、対策の種類を持つ（0271）
+      { key: "field:assume/inflation", kind: "premise:inflation", label: "物価の上昇率" },
+      { key: "field:assume/wageGrowth", kind: null, label: "入力の欄から足した項目" },
     ]);
     expect(v["input.items"]?.text).toContain("出さない: 車");
     expect(v["result.atAge"]?.isDefault).toBe(true);

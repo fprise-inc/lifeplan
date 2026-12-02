@@ -1,5 +1,5 @@
 // 対策に最初から出す項目の選び方（事務所の既定値。0084）: 主画面の対策に、どの世帯でも最初から出す項目。
-// - 選べるのは、対策の固定の項目（働く最後の年齢・年金の受け取り開始・NISA・生活費・FP顧問料）と配偶者の働き方と年収、
+// - 選べるのは、対策の固定の項目（働く最後の年齢・年金の受け取り開始・NISA・生活費・FP顧問料）と配偶者の働き方と年収・物価の上昇率（0271）、
 //   「＋ 動かす項目を追加」の資産運用・貯まり方・よく使う項目。入力の欄そのものを動かす項目（field:）は数が多く、
 //   世帯の入力の形で増え減りするので対象にしない（今までどおり「＋ 動かす項目を追加」で足す）
 // - 世帯ごとに1つずつある項目（住宅ローンの借入額・繰上返済・金利、資産運用の配分）は種類で選ぶ。選ぶと、その世帯の当てはまる物すべての項目が出る。
@@ -19,6 +19,8 @@ export const LEVER_KINDS = [
   { kind: "lever:nisaMonthly", group: "対策", label: "NISAの積立額（月）" },
   { kind: "lever:livingMonthly", group: "対策", label: "毎月の生活費" },
   { kind: "spouse:work", group: "対策", label: "配偶者の働き方と年収", note: "配偶者がいる世帯だけ" },
+  // 前提条件の物価の上昇率を 0.1% 刻みで動かす（0271。キーは前提条件の欄と同じ field:assume/inflation）
+  { kind: "premise:inflation", group: "対策", label: "物価の上昇率" },
   { kind: "lever:fee", group: "対策", label: "FP顧問料（入れる・入れない）", note: "契約がある世帯だけ" },
   { kind: "inv:monthly", group: "資産運用", label: "毎月の積立額" },
   { kind: "inv:rate", group: "資産運用", label: "運用の利回り（預金を除く）" },
@@ -99,6 +101,7 @@ export function withStart(c: LeverChoice | undefined, kind: LeverKind, on: boole
 export function leverKindOf(key: string): LeverKind | null {
   if (KNOWN.has(key) && key !== "mix" && !key.startsWith("loan:") && !key.startsWith("spouse:")) return key as LeverKind;
   if (/^spouse:.+:work$/.test(key)) return "spouse:work";
+  if (key === "field:assume/inflation") return "premise:inflation";
   const loan = /^loan:.+:(principal|prepay|rate|outlook)$/.exec(key);
   if (loan !== null) return `loan:${loan[1] as "principal" | "prepay" | "rate" | "outlook"}`;
   if (key.startsWith("mix:")) return "mix";

@@ -30,14 +30,21 @@ pub async fn statement_office(app: AppHandle) -> Result<StatementOffice, String>
     blocking(app, |s| s.statement_office()).await
 }
 
-/// FP が直した結果を覚える（1つでも形が合わなければ何も覚えない）。合わせた後の辞書と形を返す
+/// FP が直した結果を覚える（1つでも形が合わなければ何も覚えない）。合わせた後の辞書と形を返す。
+/// 辞書の行は、明細を取り込んだ世帯（`household`。保存した世帯の内部ID）で覚えたことを付けて覚える（完全削除で消すため。0268）。
+/// 世帯が無い（まだ保存していない）ときは、辞書の行は覚えない（列の対応付けの形だけ覚える）
 #[tauri::command]
 pub async fn statement_learn(
     app: AppHandle,
     entries: Vec<DictionaryEntry>,
     formats: Vec<LearnedFormat>,
+    household: Option<String>,
 ) -> Result<StatementOffice, String> {
-    blocking(app, move |s| s.statement_learn(&entries, &formats)).await
+    blocking(app, move |s| match household {
+        Some(h) => s.statement_learn_for(&h, &entries, &formats),
+        None => s.statement_learn(&[], &formats),
+    })
+    .await
 }
 
 /// 明細のファイル（CSV・TSV・PDF、写真・スクショは何枚か）を選んで、中身を返す。選ばなかったときは空。

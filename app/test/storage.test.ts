@@ -8,7 +8,7 @@ import { ForkPanel } from "../src/workspace/store/ForkPanel.tsx";
 import { HouseholdPanel } from "../src/workspace/store/HouseholdPanel.tsx";
 import { presenceText } from "../src/workspace/store/office.ts";
 import { OfficePanel } from "../src/workspace/store/OfficePanel.tsx";
-import { COPY_CAUTION, COPY_FAILED, COPY_OK, copyRecoveryKey, LATER_HINT, NOT_A_KEY_TEXT, RecoveryKeyBox, RecoveryPanel, recoveryKeyShape } from "../src/workspace/store/RecoveryPanel.tsx";
+import { COPY_CAUTION, COPY_FAILED, COPY_OK, copyRecoveryKey, DISK_PROTECTION_TEXT, LATER_HINT, NOT_A_KEY_TEXT, RecoveryKeyBox, RecoveryPanel, recoveryKeyShape } from "../src/workspace/store/RecoveryPanel.tsx";
 import { StoragePanel } from "../src/workspace/store/StoragePanel.tsx";
 import { storageNoticeText, SYNC_MESSAGES, syncMessage } from "../src/workspace/store/storage.ts";
 
@@ -229,6 +229,19 @@ describe("初回の案内（復元キー）", () => {
       expect(html, name).toContain("data-recovery-later-hint");
       expect(html, name).toContain(LATER_HINT);
     }
+  });
+  it("最初の案内と設定から開く画面に、ディスクの暗号化とログインのパスワードの案内を出す（鍵を戻す画面には出さない。0013 の6）", () => {
+    for (const props of [{}, { shared: true }, { shared: true, personal: true }]) {
+      for (const mode of ["first", "manage"] as const) {
+        const html = renderToString(h(RecoveryPanel, { mode, store, status: ready({ firstRun: mode === "first" }), onStatus: () => undefined, onClose: () => undefined, ...props }));
+        expect(html, `${mode} ${JSON.stringify(props)}`).toContain("data-recovery-disk");
+        expect(html).toContain("FileVault");
+        expect(html).toContain("BitLocker");
+      }
+    }
+    const restore = renderToString(h(RecoveryPanel, { mode: "restore", store, status: null, onStatus: () => undefined, onClose: () => undefined }));
+    expect(restore).not.toContain("data-recovery-disk");
+    expect(DISK_PROTECTION_TEXT).not.toMatch(/確かめ|カード|窓|当て|足元|札/);
   });
   it("一番下のボタンは、まだ保管していなければ「あとで保管する」、保管したら「閉じる」。あとから開く道の文は、最初の案内でまだ保管していないときだけ", () => {
     const first = rk({});

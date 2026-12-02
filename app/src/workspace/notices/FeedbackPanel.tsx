@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { CloseX, useEscClose } from "../../presentation/CloseX.tsx";
 import { listDateTime, listDateWritten, proseDateTime } from "../../dates.ts";
+import { editionText } from "./edition.ts";
 import type { ErrorLogView } from "./errorLog.ts";
 import { feedbackFormUrl, newReceiptCode, readReceiptInput, type Receipt } from "./receipts.ts";
 
@@ -95,6 +96,10 @@ export function FeedbackPanel(p: FeedbackPanelProps) {
       <div ref={panel} class="rk-panel fb-panel" role="dialog" aria-modal="true" aria-labelledby="fb-title" tabIndex={-1} data-feedback-panel>
         <CloseX onClose={p.onClose} what="要望・不具合を送る" />
         <h2 id="fb-title">要望・不具合を送る</h2>
+        {/* お使いの版（α版・β版）。この画面は FP だけが見る（0009 の5 の追記 2026-12-01） */}
+        <p class="fb-edition" data-feedback-edition>
+          お使いの版: {editionText(p.appVersion)}
+        </p>
         <p class="pl-sub">
           ファイナンシアへの要望や、不具合の知らせを、ブラウザのフォームから送っていただけます。「フォームを開く」を押すと、下の受付番号をこの PC に覚えて、既定のブラウザでフォームを開きます。{p.onWrite !== undefined ? "「報告の文を書いて送る」では、先にこのアプリで文を書いて確認してから、文を写してフォームを開きます。" : ""}このアプリ自身は何も送りません。
         </p>

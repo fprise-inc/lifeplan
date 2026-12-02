@@ -1238,19 +1238,25 @@ export function surplusText(s: EngineRequest["input"]["assumptions"]["surplusSav
 function assumptions(ctx: Ctx): ProposalInput["assumptions"] {
   const a = ctx.bundle.proposal.request.input.assumptions;
   const rates: { label: string; value: string }[] = [];
-  const rate = (label: string, s: { default: string; byYear?: Readonly<Record<string, string>> } | undefined) => {
+  type Series = { default: string; byYear?: Readonly<Record<string, string>> };
+  const seriesText = (s: Series) => `年${percent(s.default)}${s.byYear !== undefined && Object.keys(s.byYear).length > 0 ? "（年により変わる）" : ""}`;
+  // 提案のプランで前提を動かした（対策の「物価の上昇率」など。0271）ときは、現状の値を添える（現状の列は現状の値で計算しているため）
+  const rate = (label: string, s: Series | undefined, now?: Series) => {
     if (s === undefined) return;
-    rates.push({ label, value: `年${percent(s.default)}${s.byYear !== undefined && Object.keys(s.byYear).length > 0 ? "（年により変わる）" : ""}` });
+    const t = seriesText(s);
+    const c = now === undefined ? null : seriesText(now);
+    rates.push({ label, value: c !== null && c !== t ? `${t}（現状は${c}）` : t });
   };
+  const cur = ctx.bundle.current.request.input.assumptions;
   // 運用利回り（配分も利回りも入れていない運用の口座の率）は、その率を使う口座・資産の種類・保険の積立・逆算方式の必要保障額があるときだけ出す（0260）
   const req = ctx.bundle.proposal.request;
   const used = [req, ...(ctx.bundle.comparison?.plans ?? []).map((p) => p.run.request), ...(ctx.bundle.protection !== undefined ? [ctx.bundle.protection.request] : [])].some((r) => investmentReturnUsed(r.input));
-  if (used) rate("運用利回り（資産の器ごとの指定が無いもの）", a.investmentReturn);
-  for (const [k, v] of Object.entries(a.assetReturns ?? {})) rate(`運用利回り（${k}）`, v);
-  rate("物価上昇率", a.inflation);
-  rate("賃金上昇率", a.wageGrowth);
-  rate("教育費の上昇率", a.educationInflation);
-  rate("公的年金の調整率（マクロ経済スライド）", a.pensionMacroSlide);
+  if (used) rate("運用利回り（資産の器ごとの指定が無いもの）", a.investmentReturn, cur.investmentReturn);
+  for (const [k, v] of Object.entries(a.assetReturns ?? {})) rate(`運用利回り（${k}）`, v, cur.assetReturns?.[k]);
+  rate("物価上昇率", a.inflation, cur.inflation);
+  rate("賃金上昇率", a.wageGrowth, cur.wageGrowth);
+  rate("教育費の上昇率", a.educationInflation, cur.educationInflation);
+  rate("公的年金の調整率（マクロ経済スライド）", a.pensionMacroSlide, cur.pensionMacroSlide);
   // 黒字のうち貯まる割合（0031）
   const surplus = surplusText(a.surplusSaving, ctx.bundle.proposal.request.input.household);
   if (surplus !== null) rates.push({ label: "黒字のうち貯まる割合", value: surplus });

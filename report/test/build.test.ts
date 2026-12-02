@@ -450,6 +450,18 @@ describe("表に載る年が無い世帯", () => {
   });
 });
 
+describe("前提の一覧: 提案のプランで前提を動かしたときは現状の値を添える（対策の物価の上昇率。0271）", () => {
+  const h = modelHousehold("salariedCoupleTwoKids");
+  const withInflation = (d: string): EngineRequest => ({ ...h, input: { ...h.input, assumptions: { ...h.input.assumptions!, inflation: { default: d } } } });
+  const rateOf = (b: ProposalBundle) => buildProposalInput(b).assumptions.rates.find((r) => r.label === "物価上昇率")?.value;
+  const cur = run(withInflation("0.01"));
+
+  it("提案だけ物価の上昇率が違えば「年2.5%（現状は年1%）」。同じなら今までどおり「年1%」", () => {
+    expect(rateOf({ document: { issuedOn: "2026-12-02", preparedBy: null }, current: cur, proposal: run(withInflation("0.025")), targetAge: 95 })).toBe("年2.5%（現状は年1%）");
+    expect(rateOf({ document: { issuedOn: "2026-12-02", preparedBy: null }, current: cur, proposal: cur, targetAge: 95 })).toBe("年1%");
+  });
+});
+
 describe("前提の一覧の運用利回り（配分も利回りも入れていない運用の口座の率）は、その率を使う物があるときだけ（0260）", () => {
   // 運用の利回りを使う見本（利回りも配分も入れていない口座のある見本）と、使わない見本
   const bundles = SAMPLES.map((s) => s.bundle());

@@ -219,8 +219,8 @@ describe("金額のスライダーは1万円の刻み", () => {
           expect(c.slider?.per, it.key).toBe(c.field.basis === "monthly" ? "月" : c.field.basis === "annual" ? "年" : "");
         }
         if (c.kind === "field" && c.field.kind !== "yen") expect(c.slider, it.key).toBeUndefined();
-        // 黒字のうち貯まる割合（0031）は 5% の刻み。ほかの率（利回り・金利・取り崩し率）は 0.05% の刻み
-        if (c.kind === "rate") expect(c.step, it.key).toBe(it.key === "surplus:ratio" ? "0.05" : "0.0005");
+        // 黒字のうち貯まる割合（0031）は 5% の刻み、物価の上昇率（0271）は 0.1% の刻み。ほかの率（利回り・金利・取り崩し率）は 0.05% の刻み
+        if (c.kind === "rate") expect(c.step, it.key).toBe(it.key === "surplus:ratio" ? "0.05" : it.key === "field:assume/inflation" ? "0.001" : "0.0005");
       }
     }
     expect(ranges).toBeGreaterThan(0);

@@ -24,7 +24,6 @@ export function sampleDataSetLabel(bundle: ProposalBundle): string {
 
 export interface FrameJson {
   stamp: { dataSetLabel: string; baseMonth: string };
-  beta: boolean;
   notices: string[];
   internal: { snapshotId: string | null; dataSetId: string | null; customDigests: string[] };
 }
@@ -32,7 +31,6 @@ export interface FrameJson {
 export function sampleFrame(bundle: ProposalBundle, input: ProposalInput): FrameJson {
   return {
     stamp: { dataSetLabel: sampleDataSetLabel(bundle), baseMonth: input.basis.baseMonth },
-    beta: true,
     notices: [...STANDARD_NOTICES, ...(input.assumptions.survivorReform ? [REFORM_NOTICE] : [])],
     internal: { snapshotId: null, dataSetId: null, customDigests: [] },
   };
