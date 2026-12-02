@@ -3,13 +3,14 @@
 //! - Typst をライブラリとして組み込む（外部のコマンドは呼ばない。0009 の8）。読めるのは、同梱の公式の帳票の部品
 //!   （`@lifeplan/report-core`）と、渡された帳票の入力（JSON）だけ。OS のフォントは探さず、同梱の BIZ UDゴシックだけを使う。
 //!   帳票が同梱以外のフォントを指定したらエラーにする。時計は渡さない（同じ入力から同じ PDF）。
-//! - 刻印（制度データの版・計算基準日）と「β版・試算」の透かしは、帳票を組んだ後に、アプリが各ページの下端の帯へ重ねる
-//!   （帳票の外側。帳票からは消せない。0009 の5）。
+//! - 刻印（制度データの版・計算基準日）は、帳票を組んだ後に、アプリが各ページの下端の帯へ重ねる
+//!   （帳票の外側。帳票からは消せない。0009 の5）。透かしは入れない。PDF はお客さまに見せるので、紙面に α版・β版の印を出さない
+//!   （0009 の5 の追記 2026-12-01）。版の段階は、印刷されない内部情報（XMP）にだけ入れる（[`Internal::release_stage`]）。
 //! - 必須の記載（試算である旨など）は、公式の帳票では「前提条件と注意書き」の決まった欄に入る。帳票に無ければ、
 //!   アプリが「注意書き」のページを最後に足す（0009 の6）。
 //! - 出力の後に PDF から文字を抜き出し、刻印と必須の記載が入っていることを確かめる。入っていなければ出力しない（0009 の6）。
 //! - 作成ソフトの欄（Creator・Producer）は空にし、印刷されない内部情報（XMP）に控えの ID・データの組・計算基準日・
-//!   カスタムの有無と指紋を入れる（0009 の7）。名前空間は製品名・社名を含まない。
+//!   カスタムの有無と指紋・版の段階（α・β の間だけ）を入れる（0009 の7）。名前空間は製品名・社名を含まない。
 //!
 //! - 宛名は保存しない（0012・0009 の3）。出力するときだけ、表紙の部品が宣言した宛名欄の位置に、帳票を組んだ後に重ねる
 //!   （`render_proposal_output`）。帳票の入力・内部情報（XMP）には入れない。
@@ -53,8 +54,6 @@ pub const INPUT_VERSION: &str = "0.1.0";
 pub const XMP_NAMESPACE: &str = "urn:x-lifeplan:proposal:1";
 /// 刻印の帯の高さ（pt）。帳票はこの帯の内側に描かない
 pub const BAND_PT: f64 = 22.0;
-/// 「β版・試算」の透かし
-pub const WATERMARK: &str = "β版・試算";
 /// 宛名欄を宣言する内部の印（表紙の部品が置く）
 const ADDRESSEE_LABEL: &str = "lifeplan-addressee";
 /// 宛名の長さの上限（文字数）
@@ -166,19 +165,15 @@ fn main_typ() -> &'static str {
     })
 }
 
-/// 刻印の帯と透かし（アプリが組む。ページごとの大きさと文字は /stamp.json から読む）
+/// 刻印の帯（アプリが組む。ページごとの大きさと文字は /stamp.json から読む）。透かし・版の段階の印は描かない（0009 の5 の追記 2026-12-01）
 const STAMP_TYP: &str = r##"#let s = json("/stamp.json")
 #set text(font: "BIZ UDGothic", size: 7pt, fill: rgb("#3e4c59"), lang: "ja")
 #for (i, p) in s.pages.enumerate() {
   page(width: p.width * 1pt, height: p.height * 1pt, margin: 0pt, {
-    if s.beta {
-      place(center + horizon, rotate(-30deg, text(size: 54pt, weight: "bold", fill: rgb(160, 168, 180, 38), s.watermark)))
-    }
     place(top + left, dy: (p.height - s.band) * 1pt, rect(width: 100%, height: s.band * 1pt, fill: white, stroke: none))
     place(top + left, dy: (p.height - s.band) * 1pt, box(width: 100%, height: s.band * 1pt, inset: (x: 16mm), align(horizon, grid(
-      columns: (1fr, auto, 1fr),
+      columns: (1fr, auto),
       align(left, s.stamp),
-      if s.beta { text(weight: "bold", s.watermark) } else { [] },
       align(right, str(i + 1) + " / " + str(s.pages.len())),
     ))))
   })
@@ -239,15 +234,34 @@ pub struct Internal {
     /// カスタムの計算部品・帳票の指紋（使っていなければ空）
     #[serde(default)]
     pub custom_digests: Vec<String>,
+    /// 版の段階（α版・β版の間だけ。正式版は無し）。XMP にだけ入れ、紙面には出さない（0009 の5 の追記 2026-12-01）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release_stage: Option<ReleaseStage>,
 }
 
-/// アプリが帳票の外側で決めるもの（刻印・透かし・必須の記載・内部情報）
+/// 版の段階（α版・β版）。紙面には出さない
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum ReleaseStage {
+    Alpha,
+    Beta,
+}
+
+impl ReleaseStage {
+    /// XMP に書く値（`alpha`・`beta`）
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ReleaseStage::Alpha => "alpha",
+            ReleaseStage::Beta => "beta",
+        }
+    }
+}
+
+/// アプリが帳票の外側で決めるもの（刻印・必須の記載・内部情報）
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ReportFrame {
     pub stamp: Stamp,
-    /// β版の期間は「β版・試算」の透かしを付ける（0009 の5）
-    pub beta: bool,
     /// 必須の記載（試算である旨・公的データの出典名・担当FPが設定している旨・該当する場合の制度の見直し前の計算である旨など）
     pub notices: Vec<String>,
     #[serde(default)]
@@ -358,7 +372,7 @@ pub struct FontRef {
 #[derive(Debug, Clone)]
 pub struct Rendered {
     pub pdf: Vec<u8>,
-    /// PDF にした組版の結果（刻印・透かし・宛名を重ねた後）。画面の中の見本に使う（`render_page_png`）
+    /// PDF にした組版の結果（刻印・宛名を重ねた後）。画面の中の見本に使う（`render_page_png`）
     pub layout: PagedDocument,
     pub pages: usize,
     pub addressee: Option<AddresseeField>,
@@ -658,7 +672,7 @@ fn addressee(doc: &PagedDocument) -> Option<AddresseeField> {
     })
 }
 
-/// 刻印の帯と透かしを、各ページの上に重ねる（帳票を組んだ後。帳票からは消せない）
+/// 刻印の帯を、各ページの上に重ねる（帳票を組んだ後。帳票からは消せない）
 fn overlay_stamp(doc: &PagedDocument, frame: &ReportFrame) -> Result<PagedDocument, ReportError> {
     let pages: Vec<serde_json::Value> = doc
         .pages()
@@ -672,8 +686,6 @@ fn overlay_stamp(doc: &PagedDocument, frame: &ReportFrame) -> Result<PagedDocume
         "pages": pages,
         "band": BAND_PT,
         "stamp": frame.stamp.text(),
-        "beta": frame.beta,
-        "watermark": WATERMARK,
     });
     let world = ReportWorld::new(STAMP_TYP, &[("stamp.json", stamp.to_string())], false);
     let overlay = compile(&world)?;

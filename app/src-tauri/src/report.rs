@@ -1,7 +1,9 @@
 //! 提案書の PDF（0009）: 画面が組み立てた帳票の入力（JSON）から、report-pdf で PDF を作り、見本の画像を返し、平文の出口で保存する。
 //!
-//! - 刻印（制度データの版・計算基準日）・必須の記載・「β版・試算」の透かし・内部情報（XMP）は、本体がここで決める
+//! - 刻印（制度データの版・計算基準日）・必須の記載・内部情報（XMP）は、本体がここで決める
 //!   （画面から受け取らない。0009 の5〜7）。制度データの版は、本体に埋め込んだパックの組から作る。
+//! - 透かしは入れない。PDF はお客さまに見せるので、α版・β版の段階は紙面に出さず、内部情報（XMP）にだけ入れる
+//!   （段階は config/distribution.toml の [release] の stage。0009 の5 の追記 2026-12-01）。
 //! - 宛名は保存しない（0012・0009 の3）。出力の PDF に重ねるだけで、ファイル・記録・ログに残さない。作った PDF は
 //!   次に作り直すまで本体のメモリの中だけに置く（見本の表示と保存のため）。
 //! - 画面は PDF を直接表示できない（CSP の object-src・frame-src が none）ので、見本はページごとに返す。本体は SVG
@@ -13,8 +15,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use report_pdf::{
-    render_page_png, render_page_svg, render_proposal_output, Internal, Rendered, ReportBrand,
-    ReportFrame, Stamp,
+    render_page_png, render_page_svg, render_proposal_output, Internal, ReleaseStage, Rendered,
+    ReportBrand, ReportFrame, Stamp,
 };
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -30,8 +32,16 @@ pub const STANDARD_NOTICES: &[&str] = &[
 /// 遺族年金を見直し前の制度で計算しているとき（帳票の入力の assumptions.survivorReform）
 pub const REFORM_NOTICE: &str =
     "遺族年金は2028年4月の見直し前の制度で計算しています（2028年4月以後に亡くなる想定）。";
-/// β版の期間（0009 の5）
-pub const BETA: bool = true;
+include!(concat!(env!("OUT_DIR"), "/release_stage.rs"));
+
+/// 版の段階（PDF の内部情報〔XMP〕にだけ入れる。正式版は無し。0009 の5 の追記 2026-12-01）
+pub fn release_stage() -> Option<ReleaseStage> {
+    match RELEASE_STAGE {
+        "alpha" => Some(ReleaseStage::Alpha),
+        "beta" => Some(ReleaseStage::Beta),
+        _ => None,
+    }
+}
 
 /// 作った PDF（次に作り直すまで）
 pub struct Prepared {
@@ -113,7 +123,7 @@ fn is_base_month(s: &str) -> bool {
         && matches!(s[5..7].parse::<u32>(), Ok(1..=12))
 }
 
-/// 帳票の外側（刻印・透かし・必須の記載・内部情報）を本体が決める
+/// 帳票の外側（刻印・必須の記載・内部情報）を本体が決める
 pub fn frame_for(input: &serde_json::Value, packs_json: &str) -> Result<ReportFrame, String> {
     let base_month = input
         .pointer("/basis/baseMonth")
@@ -134,12 +144,12 @@ pub fn frame_for(input: &serde_json::Value, packs_json: &str) -> Result<ReportFr
             data_set_label: label.clone(),
             base_month: base_month.to_owned(),
         },
-        beta: BETA,
         notices,
         internal: Internal {
             snapshot_id: None,
             data_set_id: Some(label),
             custom_digests: vec![],
+            release_stage: release_stage(),
         },
         brand: None,
     })
@@ -257,7 +267,9 @@ mod tests {
         assert_eq!(f.stamp.base_month, base);
         assert!(f.stamp.data_set_label.starts_with(&base.replace('-', ".")));
         assert_eq!(f.stamp.data_set_label.len(), 7 + 1 + 8);
-        assert!(f.beta);
+        // 版の段階は内部情報（XMP）にだけ持つ（紙面の透かし・帯の印は無い）
+        assert_eq!(f.internal.release_stage, release_stage());
+        assert!(matches!(RELEASE_STAGE, "alpha" | "beta" | "release"));
         for n in STANDARD_NOTICES {
             assert!(f.notices.iter().any(|x| x == n));
         }

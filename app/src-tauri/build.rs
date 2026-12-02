@@ -221,6 +221,40 @@ fn feedback_form(toml: &str) -> String {
     panic!("config/distribution.toml に [feedback] の form がありません");
 }
 
+/// 配布元の設定（config/distribution.toml）の `[release]` の `stage`（版の段階。0009 の5 の追記 2026-12-01）。
+/// TOML の部品は入れず、この1行の形（`stage = "alpha"`）だけを読む。`alpha`・`beta`・`release` のどれか
+fn release_stage(toml: &str) -> String {
+    let mut in_section = false;
+    for line in toml.lines() {
+        let t = line.trim();
+        if t.starts_with('[') {
+            in_section = t == "[release]";
+            continue;
+        }
+        if !in_section {
+            continue;
+        }
+        let Some(v) = t
+            .strip_prefix("stage")
+            .and_then(|r| r.trim_start().strip_prefix('='))
+        else {
+            continue;
+        };
+        let v = v.split('#').next().unwrap_or("").trim();
+        let v = v
+            .strip_prefix('"')
+            .and_then(|x| x.strip_suffix('"'))
+            .unwrap_or_else(|| {
+                panic!("config/distribution.toml: [release] の stage は \"…\" で書く")
+            });
+        if !["alpha", "beta", "release"].contains(&v) {
+            panic!("config/distribution.toml: [release] の stage は alpha・beta・release のどれか");
+        }
+        return v.to_owned();
+    }
+    panic!("config/distribution.toml に [release] の stage がありません");
+}
+
 /// 配布元の設定（config/distribution.toml）の `[hearing_web]` の1行の値（`name = "https://…"`。0125）。
 /// TOML の部品は入れず、この形だけを読む。https で、クエリ・転送の印は付けない
 fn hearing_web_value(toml: &str, name: &str) -> String {
@@ -336,6 +370,16 @@ fn main() {
         format!("/// 要望・不具合のフォームの URL のひな形（config/distribution.toml の [feedback] の form）\npub const FEEDBACK_FORM: &str = {form:?};\n"),
     )
     .unwrap();
+
+    // 0009 の5 の追記（2026-12-01）: 版の段階（[release] の stage）。PDF の内部情報（XMP）にだけ入れる
+    {
+        let stage = release_stage(&std::fs::read_to_string(&dist).unwrap());
+        std::fs::write(
+            out_dir.join("release_stage.rs"),
+            format!("/// 版の段階（config/distribution.toml の [release] の stage）\npub const RELEASE_STAGE: &str = {stage:?};\n"),
+        )
+        .unwrap();
+    }
 
     // 0125: Web のヒアリングの受け付けの API の頭とお客さまのページ（[hearing_web]）
     {

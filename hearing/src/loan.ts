@@ -13,11 +13,25 @@ export function monthsFromPayment(balance: number, payment: number, annualRate: 
   return Math.max(1, Math.ceil(-Math.log(1 - (balance * r) / payment) / Math.log(1 + r) - 1e-9));
 }
 
-/** 毎月の返済額・年利・月数から、今の残高（円。四捨五入）。解けなければ null */
+/** 元利均等の毎月の返済額（計算エンジンと同じく円未満切り捨て。浮動小数の誤差でちょうどの額が1円下がらないよう、わずかに足してから切り捨てる） */
+function flooredPayment(balance: number, r: number, months: number): number {
+  return Math.floor((r === 0 ? balance / months : (balance * r) / (1 - Math.pow(1 + r, -months))) + 1e-6);
+}
+
+/**
+ * 毎月の返済額・年利・月数から、今の残高（円）。計算エンジンの返済額（円未満切り捨て）が入れた額と同じになる、解いた値に近い額を選ぶ
+ * （無ければ四捨五入。app の loanMath.ts と同じ。0267）。解けなければ null
+ */
 export function principalFromPayment(payment: number, annualRate: number, months: number): number | null {
   if (months <= 0 || payment <= 0) return null;
   const r = annualRate / 12;
-  return Math.round(r === 0 ? payment * months : (payment * (1 - Math.pow(1 + r, -months))) / r);
+  const center = Math.round(r === 0 ? payment * months : (payment * (1 - Math.pow(1 + r, -months))) / r);
+  for (let k = 0; k <= 5; k++) {
+    for (const c of k === 0 ? [center] : [center + k, center - k]) {
+      if (c > 0 && flooredPayment(c, r, months) === payment) return c;
+    }
+  }
+  return center;
 }
 
 /**
