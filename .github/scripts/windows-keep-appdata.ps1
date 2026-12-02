@@ -4,11 +4,11 @@
 #
 # 先に %APPDATA%\<識別子>\data\ と %LOCALAPPDATA%\<識別子>\ に目印のファイルを置き、次の順に流して、毎回目印が残っていることを見る:
 #   1. NSIS で入れる（/S）
-#   2. NSIS の削除の手順を、画面を出さずに流す（/P）
-#   3. NSIS でもう一度入れる（/S）
-#   4. 同じ版の NSIS をもう一度流す（/P。前の版の削除の手順を流してから入れる「削除してから入れる」の道）
-#   5. NSIS の削除の手順を、何も出さずに流す（/S）
-#   6. MSI で入れて（/qn）消す（/x /qn）
+#   2. NSIS の削除の手順を、何も出さずに流す（/S）
+#   3. MSI で入れて（/qn）消す（/x /qn）
+#   4. NSIS でもう一度入れる（/S）
+#   5. 同じ版の NSIS をもう一度流す（/P。前の版の削除の手順を流してから入れる「削除してから入れる」の道）
+#   6. NSIS の削除の手順を、進み具合だけを出して流す（/P）
 # 削除の手順の確認画面の印は、画面を押せないのでここでは試せない（印を出さないことは app/test/windows-installer-keeps-data.test.ts が
 # ひな形の中身で見る）。
 $ErrorActionPreference = 'Stop'
@@ -44,7 +44,13 @@ function Assert-Kept([string]$when) {
 
 function Invoke-Waited([string]$file, [string[]]$arguments, [int[]]$ok = @(0)) {
   Write-Host "> $file $($arguments -join ' ')"
-  $p = Start-Process -FilePath $file -ArgumentList $arguments -Wait -PassThru
+  $p = Start-Process -FilePath $file -ArgumentList $arguments -PassThru
+  # 画面の出る道（/P）が何かを待って止まったときに、ジョブの時間切れまで待たない
+  if (-not $p.WaitForExit(180000)) {
+    Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { Write-Host "開いている画面: $($_.ProcessName) 「$($_.MainWindowTitle)」" }
+    & taskkill.exe /T /F /PID $p.Id | Out-Null
+    throw "$file $($arguments -join ' ') が3分で終わらなかった"
+  }
   if ($ok -notcontains $p.ExitCode) { throw "$file が終了コード $($p.ExitCode) で終わった" }
 }
 
@@ -69,16 +75,6 @@ Invoke-Waited $setup.FullName @('/S')
 $dir = Assert-Installed 'NSIS で入れる（/S）'
 Assert-Kept 'NSIS で入れる（/S）'
 
-Invoke-Uninstaller $dir '/P'
-Assert-Kept 'NSIS の削除の手順（/P）'
-
-Invoke-Waited $setup.FullName @('/S')
-$dir = Assert-Installed 'NSIS でもう一度入れる（/S）'
-
-Invoke-Waited $setup.FullName @('/P')
-$dir = Assert-Installed '同じ版を入れ直す（/P）'
-Assert-Kept '同じ版を入れ直す（/P）'
-
 Invoke-Uninstaller $dir '/S'
 Assert-Kept 'NSIS の削除の手順（/S）'
 
@@ -87,5 +83,15 @@ Invoke-Waited 'msiexec.exe' @('/i', "`"$($msi.FullName)`"", '/qn', '/norestart')
 Assert-Kept 'MSI で入れる'
 Invoke-Waited 'msiexec.exe' @('/x', "`"$($msi.FullName)`"", '/qn', '/norestart') @(0, 3010)
 Assert-Kept 'MSI を消す'
+
+Invoke-Waited $setup.FullName @('/S')
+$dir = Assert-Installed 'NSIS でもう一度入れる（/S）'
+
+Invoke-Waited $setup.FullName @('/P')
+$dir = Assert-Installed '同じ版を入れ直す（/P）'
+Assert-Kept '同じ版を入れ直す（/P）'
+
+Invoke-Uninstaller $dir '/P'
+Assert-Kept 'NSIS の削除の手順（/P）'
 
 Write-Host 'どの道でも、アプリのデータのフォルダは残った'
