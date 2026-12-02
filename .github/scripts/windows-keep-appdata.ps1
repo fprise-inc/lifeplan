@@ -6,7 +6,7 @@
 #   1. NSIS で入れる（/S）
 #   2. NSIS の削除の手順を、何も出さずに流す（/S）
 #   3. MSI で入れて（/qn）消す（/x /qn）
-#   4. NSIS でもう一度入れる（/S）
+#   4. NSIS でもう一度入れる（/P）
 #   5. 同じ版の NSIS をもう一度流す（/P。前の版の削除の手順を流してから入れる「削除してから入れる」の道）
 #   6. NSIS の削除の手順を、進み具合だけを出して流す（/P）
 # 削除の手順の確認画面の印は、画面を押せないのでここでは試せない（印を出さないことは app/test/windows-installer-keeps-data.test.ts が
@@ -84,8 +84,12 @@ Assert-Kept 'MSI で入れる'
 Invoke-Waited 'msiexec.exe' @('/x', "`"$($msi.FullName)`"", '/qn', '/norestart') @(0, 3010)
 Assert-Kept 'MSI を消す'
 
-Invoke-Waited $setup.FullName @('/S')
-$dir = Assert-Installed 'NSIS でもう一度入れる（/S）'
+# 画面の出る削除の手順は、入れたときに覚えた言語（HKCU の発行元\製品名 の Installer Language）が無いと言語を選ぶ画面を出して待つ。
+# 何も出さずに入れた（/S）ときは覚えないので、ここからは進み具合だけを出して入れる（/P。画面から入れたときと同じく言語を覚える）
+Invoke-Waited $setup.FullName @('/P')
+$dir = Assert-Installed 'NSIS でもう一度入れる（/P）'
+$lang = Get-ItemProperty -Path "HKCU:\Software\$($conf.bundle.publisher)\$product" -Name 'Installer Language' -ErrorAction SilentlyContinue
+Write-Host "覚えた言語: $($lang.'Installer Language')"
 
 Invoke-Waited $setup.FullName @('/P')
 $dir = Assert-Installed '同じ版を入れ直す（/P）'
