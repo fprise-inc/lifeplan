@@ -26,7 +26,7 @@ import { ageAt } from "../levers.ts";
 import { setSurplusRatio, surplusRatioOf } from "../surplus.ts";
 import { independenceOf } from "../input/livingStages.ts";
 import { accountsOf, drawdownOf, drawdownStartDefault, INVEST_KINDS, methodOf, NOT_FINANCIAL, portfolioOf, rateOf, rateText, setDrawdown, setStopAge, stopAgeOf, stopAgeOrEstimate, stopEstimateOf, totalViewOf, valueOf } from "../input/savings/model.ts";
-import { clampRate, RETURN_RANGE, type PctRange } from "../input/rateRanges.ts";
+import { clampRate, GROWTH_RANGE, RETURN_RANGE, type PctRange } from "../input/rateRanges.ts";
 import { rateText as loanRateText } from "../input/loanMath.ts";
 import { isVariableNow, outlookBase, OUTLOOK_STEP_MONTHS, rateOutlookAdds, rateOutlooks, setRateOutlook } from "../input/stages/housingLoans.ts";
 import { COURSE_PRESETS, courseField, educationFinished, presetOutsideStages } from "../input/stages/education.ts";
@@ -513,6 +513,62 @@ function spouseWorkItem(wh: WorkingHousehold): MovableItem[] {
         const t = (v as WorkValue | null)?.type;
         return t === "selfEmployed" ? "事業所得（売上から経費を引いた額）" : t === "unemployed" ? "収入なし" : "税込みの年収（賞与込み）。働く期間は今の働き方のまま（働いていなければ、今から65歳になるまで）";
       },
+    },
+  ];
+}
+
+// ---- 対策「物価の上昇率」（0271）: 前提条件の物価の上昇率（assumptions.inflation の既定の値）を 0.1% 刻みのスライダーで ----
+
+/** 対策「物価の上昇率」のキー（前提条件の物価の上昇率の欄と同じキー。前の版で「＋ 動かす項目を追加」から足した値・AI の候補もそのまま読める） */
+export const INFLATION_KEY = "field:assume/inflation";
+/** 対策「物価の上昇率」のスライダーの範囲（0%〜5%・0.1% 刻み）。今の値が外にあれば、その値まで広げる */
+export const INFLATION_SLIDER = { min: "0", max: "0.05", step: "0.001" } as const;
+
+/**
+ * 対策「物価の上昇率」が効く所と効かない所の短い文（0271）: 今の値段で入れた額（「物価に合わせる」の行）と年金の改定に効く。
+ * 給与の上昇率・この世帯で入れた教育費の上昇率・例外の年・家賃などの決まった率は変えない
+ */
+export function inflationNote(wh: WorkingHousehold): string {
+  const a = wh.request.input.assumptions;
+  const keep: string[] = [];
+  const wage = a?.wageGrowth?.default;
+  keep.push(wage !== undefined ? `給与の上昇率（年${pctText(wage, 1)}）` : "給与の上昇率");
+  if (a?.educationInflation !== undefined) keep.push(`教育費の上昇率（年${pctText(a.educationInflation.default, 1)}）`);
+  const ex = Object.keys(a?.inflation?.byYear ?? {}).length;
+  if (ex > 0) keep.push(`例外の年（${ex}年）の率`);
+  keep.push("家賃などの決まった率");
+  return `今の値段で入れた生活費・教育費などの伸びと、年金の改定に効きます。${keep.join("・")}は変えません`;
+}
+
+function inflationItem(wh: WorkingHousehold, stages: StageDef[]): MovableItem[] {
+  // 前提条件の入力項目の欄（入力の画面と同じ読み書き。事務所の既定値・この世帯だけの見分けも同じ）
+  const f = stages.flatMap((s) => allFields(s)).find((x) => x.key === "assume/inflation");
+  if (f === undefined) return [];
+  // 空欄（前提に物価の上昇率が無い前の要求）は、計算と同じく 0%
+  const read = (w: WorkingHousehold): string => {
+    const v = f.get(w).value;
+    return typeof v === "string" ? v : "0";
+  };
+  const now = read(wh);
+  const lo = cmpRate(now, INFLATION_SLIDER.min) < 0 ? clampRate(now, GROWTH_RANGE) : INFLATION_SLIDER.min;
+  const hi = cmpRate(now, INFLATION_SLIDER.max) > 0 ? clampRate(now, GROWTH_RANGE) : INFLATION_SLIDER.max;
+  return [
+    {
+      key: INFLATION_KEY,
+      item: "assumptions.inflation",
+      target: { plan: "assumptions" },
+      label: "物価の上昇率",
+      short: "物価",
+      group: "対策",
+      builtin: false,
+      phase: "field",
+      // 入れてよい範囲は入力の欄と同じ（-10%〜+10%。AI の候補などスライダーの外から来た値を確認する）
+      control: { kind: "rate", min: lo, max: hi, step: INFLATION_SLIDER.step, limit: GROWTH_RANGE },
+      read,
+      apply: (w, v) => (typeof v !== "string" || sameRate(v, read(w)) ? w : f.set(w, v)),
+      text: (v) => (typeof v === "string" ? `年${pctText(v, 1)}` : "—"),
+      same: (a, b) => (typeof a === "string" && typeof b === "string" ? sameRate(a, b) : a === b),
+      note: (_v, o) => inflationNote(o?.view ?? wh),
     },
   ];
 }
@@ -1228,7 +1284,8 @@ export function buildCatalog(wh: WorkingHousehold, selfId: string, demo: DemoHou
 }
 
 function buildCatalogOf(wh: WorkingHousehold, selfId: string, demo: DemoHousehold | null): Catalog {
-  const items = [...leverItems(wh, selfId, demo), ...spouseWorkItem(wh), ...feeItem(wh), ...investItems(wh), ...surplusItems(wh), ...loanItems(wh), ...courseItems(wh), ...mixItems(wh), ...fieldItems(wh, buildStages(wh), fieldSkips(wh, selfId))];
+  const stages = buildStages(wh);
+  const items = [...leverItems(wh, selfId, demo), ...spouseWorkItem(wh), ...inflationItem(wh, stages), ...feeItem(wh), ...investItems(wh), ...surplusItems(wh), ...loanItems(wh), ...courseItems(wh), ...mixItems(wh), ...fieldItems(wh, stages, fieldSkips(wh, selfId))];
   return { selfId, items, byKey: new Map(items.map((i) => [i.key, i])) };
 }
 
@@ -1250,6 +1307,8 @@ export function fieldSkips(wh: WorkingHousehold, selfId: string): Set<string> {
   skip.add("sav/stopAge");
   // 黒字の貯まり方の項目と同じ欄（0031。基本生活費のカードの欄）
   skip.add("living/surplus/ratio");
+  // 前提条件の物価の上昇率の欄は、対策「物価の上昇率」（0.1% 刻みのスライダー。同じキー）で動かす（0271）
+  skip.add("assume/inflation");
   // 本人の「働く最後の年齢（現状の予定）」の欄は、対策の「働く最後の年齢」と同じものを動かす。欄を足すと同じ値の部品が2つ並び、
   // 欄で入れた値は対策のつまみの値（欄の後に当てる）で上書きされて効かないため、一覧に出さない
   if (base.retireAge !== undefined) skip.add(`work/${selfId}/retireAge`);
