@@ -14,6 +14,10 @@
     },
     "limit": {
       "$ref": "urn:financia:schema:common#/$defs/yen"
+    },
+    "incomeTax": {
+      "description": "所得税の合計所得金額（分離課税の退職所得の金額を含む）で判定する。省略は住民税と同じく退職所得を含めない",
+      "type": "boolean"
     }
   }
 }

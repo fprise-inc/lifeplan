@@ -21,7 +21,7 @@ entries:
       - "「保険」の入力項目の「＋ 更新」"
     rows: [cf.expense.insurance.life, cf.expense.insurance.medical, cf.expense.insurance.savings, cf.expense.insurance.nonLife]
     components:
-      insurance.premiumPayment: 2
+      insurance.premiumPayment: 3
       insurance.term: 2
     related: [insurance.waiver]
 
@@ -43,7 +43,7 @@ entries:
       - "「保険」の入力項目の「保障の終わり」"
     rows: [cf.income.lumpSum.insurance]
     components:
-      insurance.policy: 7
+      insurance.policy: 8
       insurance.term: 2
     related: [insurance.benefitTax, contingency.protectionNeed]
 
@@ -65,7 +65,7 @@ entries:
       - "「保険」の入力項目の「給付の種類」"
     rows: [cf.income.lumpSum.insurance]
     components:
-      insurance.policy: 7
+      insurance.policy: 8
     related: [contingency.scenarios, contingency.medical]
 
   - id: insurance.incomeProtection
@@ -82,7 +82,7 @@ entries:
     items: [insurance.coverages, insurance.template, contingency.recovery]
     rows: [cf.income.other.insuranceBenefit]
     components:
-      insurance.policy: 7
+      insurance.policy: 8
       insurance.income: 3
     related: [insurance.benefitTax, contingency.protectionNeed]
 
@@ -107,7 +107,7 @@ entries:
       - 相続税法24条（定期金に関する権利の評価）
     rows: [cf.income.corporatePension.privateAnnuity]
     components:
-      insurance.policy: 7
+      insurance.policy: 8
       insurance.income: 3
     related: [insurance.benefitTax]
 
@@ -126,7 +126,7 @@ entries:
     rows: [cf.expense.insurance]
     components:
       insurance.term: 2
-      insurance.premiumPayment: 2
+      insurance.premiumPayment: 3
     related: [insurance.premium, contingency.scenarios]
 
   - id: insurance.surrenderValue
@@ -137,6 +137,7 @@ entries:
       満期の翌月に満期金を、祝金はn年ごとに受け取ります。
     how: >-
       終身・学資・個人年金の解約返戻金＝払込保険料の累計×返戻率×min(1, 経過の月数÷払込の月数)（払込の後は払込の終わりの値のまま）。
+      年数か保障の終わりのある年金を受け取り始めたら、まだ受け取っていない年金の額の割合に減らし、受け取り終えたら0円です。
       低解約返戻金型は払込中の率と年齢ごとの率の点をまっすぐつなぎます。アカウント型は積立金を払込の終わりの額までまっすぐ増やし、払込の後は
       終身保険に移す・年金で受け取る・解約して受け取るを選べます。変額・外貨建は、保険料のうち積立に回る分を前提の利回りで伸ばします。
       定期・収入保障・医療・がんは解約返戻金なしです。
@@ -153,7 +154,7 @@ entries:
       - "「保険」の入力項目の「払込が終わった後」"
     rows: [cf.balance.account.insurance, cf.income.lumpSum.surrender, cf.income.lumpSum.maturity]
     components:
-      insurance.policy: 7
+      insurance.policy: 8
       insurance.term: 2
     related: [insurance.benefitTax]
 
@@ -179,8 +180,8 @@ entries:
       - 相続税法5条・6条3項（保険金・年金の受給権の贈与）
     rows: [cf.taxSi.incomeTax, cf.taxSi.residentTax, cf.taxSi.giftTax]
     components:
-      insurance.policy: 7
+      insurance.policy: 8
       insurance.income: 3
       gift.received: 5
-      gift.tax: 3
+      gift.tax: 4
     related: [inheritance.insuranceExemption, insurance.deathBenefit]

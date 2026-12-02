@@ -38,7 +38,7 @@ entries:
       - "万一のときのタブの必要保障額の推移"
     regulation: [lifeTable.lifeExpectancy]
     components:
-      protection.need: 11
+      protection.need: 12
     related: [contingency.livingAfterDeath, contingency.survivorIncome, contingency.lumpSum, insurance.deathBenefit]
 
   - id: contingency.livingAfterDeath
@@ -75,7 +75,7 @@ entries:
     items: [contingencyPremise.work, contingency.survivor]
     rows: [cf.income.salary, cf.income.pension.survivor]
     components:
-      protection.need: 11
+      protection.need: 12
       contingency.event: 4
     related: [pension.survivor, contingency.protectionNeed]
 
@@ -111,7 +111,7 @@ entries:
     items: [contingency.medical, contingencyPremise.medical]
     rows: [cf.expense.care.medical]
     components:
-      medical.highCost: 3
+      medical.highCost: 4
     related: [socialInsurance.highCostMedical, insurance.medicalBenefit]
 
   - id: contingency.multiple

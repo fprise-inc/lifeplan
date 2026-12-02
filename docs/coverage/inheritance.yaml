@@ -40,8 +40,8 @@ entries:
       - inheritanceTax.total.rounding
       - inheritanceTax.tax.rounding
     components:
-      inheritance.estimate: 7
-      gift.tax: 3
+      inheritance.estimate: 8
+      gift.tax: 4
     related: [inheritance.heirs, inheritance.insuranceExemption, inheritance.spouseReduction, inheritance.smallLand, inheritance.otherRules, inheritance.secondary]
 
   - id: inheritance.heirs
@@ -57,7 +57,7 @@ entries:
     items: [plan.inheritanceTax, member.kind, member.outside, member.leaves, donor.relative, donor.leaves]
     regulation: [inheritanceTax.adoptedChildren.withNatural, inheritanceTax.adoptedChildren.withoutNatural]
     components:
-      inheritance.estimate: 7
+      inheritance.estimate: 8
     related: [inheritance.estimate]
 
   - id: inheritance.insuranceExemption
@@ -72,7 +72,7 @@ entries:
     items: [plan.inheritanceTax, insurance.policyholder, insurance.insured]
     regulation: [inheritanceTax.lifeInsurance.exemptionPerHeir, inheritanceTax.retirementAllowance.exemptionPerHeir]
     components:
-      inheritance.estimate: 7
+      inheritance.estimate: 8
     related: [insurance.benefitTax, inheritance.estimate]
 
   - id: inheritance.spouseReduction
@@ -89,7 +89,7 @@ entries:
       - 相続税法19条の2
     regulation: [inheritanceTax.spouseReduction.floor]
     components:
-      inheritance.estimate: 7
+      inheritance.estimate: 8
     related: [inheritance.estimate]
 
   - id: inheritance.smallLand
@@ -130,7 +130,7 @@ entries:
       - inheritanceTax.smallLand.rental.reductionRate
       - inheritanceTax.smallLand.rental.recentYears
     components:
-      inheritance.estimate: 7
+      inheritance.estimate: 8
     related: [inheritance.estimate]
 
   - id: inheritance.secondary
@@ -165,7 +165,7 @@ entries:
       - 相続税法20条（相次相続控除）
     regulation: [inheritanceTax.spouseReduction.floor, inheritanceTax.minorCredit.perYear, inheritanceTax.minorCredit.untilAge]
     components:
-      inheritance.estimate: 7
+      inheritance.estimate: 8
     related: [inheritance.estimate, inheritance.smallLand, inheritance.otherRules, inheritance.spouseReduction]
 
   - id: inheritance.otherRules
@@ -184,7 +184,7 @@ entries:
     items: [plan.inheritanceTax]
     regulation: [inheritanceTax.surcharge.rate, inheritanceTax.minorCredit.perYear, inheritanceTax.minorCredit.untilAge]
     components:
-      inheritance.estimate: 7
+      inheritance.estimate: 8
     related: [inheritance.estimate, inheritance.giftTax]
 
   - id: inheritance.received
@@ -215,7 +215,7 @@ entries:
       住宅取得等資金の非課税も当てます。
     how: >-
       親・祖父母からの住宅資金の援助、子への援助（結婚・住宅資金）、保険の受け取りのうち贈与税の区分のもの、贈与税で見る入るお金の行、あげる贈与の行を
-      集めます。住宅取得等資金の非課税は、受け取る人がその年の1月1日に18歳以上で合計所得金額が上限以下のとき、住宅の種類ごとの上限まで1回分です。
+      集めます。住宅取得等資金の非課税は、直系尊属（父母・祖父母）からの贈与で、受け取る人がその年の1月1日に18歳以上で合計所得金額（退職所得・分離課税の譲渡所得を含む）が上限以下のとき、住宅の種類ごとの上限まで1回分です。
       両方の税率があるときは按分して合計します。世帯の外から受け取る贈与の税は翌年3月に「贈与税」の行に載せ、世帯から出すあげる贈与の税は受け取る人が
       払うので、要約にだけ出します。生活費・教育費をその都度払う贈与は非課税として集めません。
     keywords: [贈与税, 暦年贈与, 110万円, 特例税率, 住宅取得等資金の非課税, 生前贈与, 孫への贈与]
@@ -239,7 +239,7 @@ entries:
     rows: [cf.taxSi.giftTax, cf.income.lumpSum.gift, cf.expense.lumpSum.gift]
     components:
       gift.received: 5
-      gift.tax: 3
+      gift.tax: 4
     related: [inheritance.settlement, housing.purchase]
 
   - id: inheritance.settlement
@@ -263,8 +263,8 @@ entries:
     regulation: [giftTax.settlement.basicDeduction, giftTax.settlement.specialDeduction, giftTax.settlement.rate]
     rows: [cf.taxSi.giftTax]
     components:
-      gift.tax: 3
-      inheritance.estimate: 7
+      gift.tax: 4
+      inheritance.estimate: 8
     related: [inheritance.giftTax, inheritance.estimate]
 
   - id: inheritance.legacy
