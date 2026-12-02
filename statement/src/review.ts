@@ -4,7 +4,7 @@
 // - 「この店（項目）はいつも事業60%」のような決まりは世帯の決まり（rules）にする（addRule）。区分・割合は世帯ごとに違うので事務所の辞書には入れない
 import { FLAG_LABELS, REVIEW_FLAGS, type ClassifiedRow, type Flag } from "./classify/classify.ts";
 import type { StatementCategory } from "./classify/categories.ts";
-import { learnEntry, officeIndex, type DictionaryEntry } from "./classify/dictionary.ts";
+import { keepEntry, learnEntry, officeIndex, type DictionaryEntry } from "./classify/dictionary.ts";
 import { parseShare, type Bucket } from "./classify/work.ts";
 import type { HouseholdRule, StatementLog, StatementRow } from "./log.ts";
 
@@ -159,6 +159,24 @@ export function learnFromDecisions(log: StatementLog, decisions: readonly RowDec
     if (e !== null) out.push(e);
   }
   return out;
+}
+
+/**
+ * 承認したときに、覚えた辞書と同じ項目の行（辞書で仕分けた行・FP が辞書と同じ項目に決めた行）の鍵を「この世帯でも覚えた」にする行
+ * （本体の statement_learn へ。本体が覚えた世帯にこの世帯を足す）。ほかの世帯を完全削除しても、この世帯で承認した仕分けが辞書から
+ * 消えないように（0268）
+ */
+export function keepFromRows(rows: readonly ClassifiedRow[], office: readonly DictionaryEntry[], household: string): DictionaryEntry[] {
+  const idx = officeIndex(office);
+  const out = new Map<string, DictionaryEntry>();
+  for (const r of rows) {
+    if ((r.categorySource !== "office" && r.categorySource !== "fp") || out.has(r.row.key)) continue;
+    const cur = idx.get(r.row.key);
+    if (cur === undefined || cur.category !== r.category) continue;
+    const e = keepEntry(cur, household);
+    if (e !== null) out.set(r.row.key, e);
+  }
+  return [...out.values()];
 }
 
 /** 世帯の決まりを足す（同じ当て先・同じ持ち主の決まりは置き換える） */

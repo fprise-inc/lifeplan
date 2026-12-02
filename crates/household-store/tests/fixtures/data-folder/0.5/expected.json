@@ -1,0 +1,915 @@
+{
+  "aiConnector": {
+    "enabled": true,
+    "notesByDefault": true,
+    "notesPolicyConfirmedAt": "2026-12-01T00:00:00Z",
+    "privacyPolicyConfirmedAt": "2026-12-01T00:00:00Z"
+  },
+  "bodies": {
+    "0c1350bf-3c0a-4a09-8e97-892bf72badde": {
+      "meta": {
+        "customerNo": null,
+        "sample": {
+          "age": 6,
+          "family": 3,
+          "group": "セミナー用",
+          "name": "退職前後の夫婦・60代（研修用）",
+          "traits": [
+            "会社員",
+            "持ち家"
+          ]
+        }
+      },
+      "source": "0.94"
+    },
+    "78e16474-8ee9-4e1e-8abb-2ecedc05fc11": {
+      "meta": {
+        "customerNo": "0001",
+        "sample": null
+      },
+      "source": "0.94"
+    }
+  },
+  "branding": {
+    "appearance": "dark",
+    "color": "#2a6f97",
+    "logo": {
+      "data": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGPQyp+OFTEMLQkAlztMAQDS5AIAAAAASUVORK5CYII=",
+      "height": 8,
+      "mime": "image/png",
+      "width": 8
+    },
+    "name": "見本FP事務所"
+  },
+  "categories": {
+    "categories": [],
+    "decided": false
+  },
+  "featureCodes": [
+    "LPFC1-eyJ2IjoxLCJraWQiOiJmYy10ZXN0IiwiaWQiOiIwMDAxIiwibmFtZSI6Iuimi-acrCDoirHlrZAiLCJmZWF0dXJlcyI6WyJjb21iaW5lZEJzIl0sImlzc3VlZCI6IjIwMjYtMTEtMDQiLCJleHBpcmVzIjoiMjAyNy0wNS0zMSJ9.jMV3yH0hywzGck92pKMPGkNlAXB4K4pf7v3gCcZPFXWAWaL_CU8Jg4WmcVpXFd4DBEu88tsW_JCpWt3HJj2ODA",
+    "LPFC1-eyJ2IjoyLCJraWQiOiJmYy10ZXN0IiwiaWQiOiIwMDAxIiwibmFtZSI6Iuimi-acrCDoirHlrZAiLCJmZWF0dXJlcyI6WyJjb21iaW5lZEJzIl0sImlzc3VlZCI6IjIwMjYtMTEtMDQifQ.JKhKdUrx-TdPrtmuNevAiTEZaASYzPLtGNDIvMMv0V3XTzGM8KlNUX5Ua6w_CXHllr2kO42CTQgzUwFhZY3RBg"
+  ],
+  "householdFormatVersion": "0.94",
+  "households": [
+    {
+      "createdAt": "2026-12-01T00:00:00Z",
+      "customerNo": "0001",
+      "id": "78e16474-8ee9-4e1e-8abb-2ecedc05fc11",
+      "label": {
+        "serial": 1
+      },
+      "summary": "本人・配偶者",
+      "updatedAt": "2026-12-01T00:00:00Z"
+    }
+  ],
+  "note": "暗号を外した中身（架空）。data/ を今の版で開いたときに同じであること（tests/data_folder_fixtures.rs）",
+  "officeDefaults": {
+    "assetMix": [
+      {
+        "assetClass": "equity.global",
+        "share": "0.8"
+      },
+      {
+        "assetClass": "cash.deposit",
+        "share": "0.2"
+      }
+    ],
+    "assetReturns": {
+      "equity.global": "0.05"
+    },
+    "assumptions": {
+      "depositReturn": "0.002",
+      "educationInflation": "0.01",
+      "heldEstateGrowth": "0.005",
+      "inflation": "0.015",
+      "investmentReturn": "0.025",
+      "pensionMacroSlide": "0.008",
+      "pensionMacroSlideEmployee": "0.006",
+      "wageGrowth": "0.012"
+    },
+    "care": {
+      "selfAndSpouse": "fill"
+    },
+    "changedOn": "2026-12-01",
+    "display": {
+      "balance": {
+        "guide": {
+          "basis": "living",
+          "debt": 40,
+          "months": [
+            3,
+            9
+          ],
+          "risk": [
+            5,
+            30
+          ]
+        },
+        "health": false,
+        "moneyThree": {
+          "months": 4,
+          "wording": "time",
+          "years": 7
+        },
+        "points": [
+          "now",
+          "age65",
+          "age85"
+        ]
+      },
+      "result": {
+        "atAge": 80,
+        "invBreakdown": true,
+        "invPeriods": false,
+        "layout": "side",
+        "metrics": [
+          "assetsAtAge",
+          "minAssets"
+        ]
+      }
+    },
+    "displayHistory": {
+      "contingency.openScene": [
+        {
+          "at": "2026-12-01T00:00:00.000Z",
+          "reason": "ai",
+          "value": "income"
+        },
+        {
+          "at": "2026-12-01T00:00:00.000Z",
+          "reason": "ai",
+          "value": "market"
+        }
+      ]
+    },
+    "endAge": 95,
+    "estimates": {
+      "noFill": [
+        "livingExpense.monthly"
+      ],
+      "values": {
+        "care.statistics.months": {
+          "changedOn": "2026-12-01",
+          "officialRev": 2,
+          "officialSource": {
+            "retrievedAt": "2026-10-09",
+            "reviewed": true,
+            "title": "介護の期間の平均（月数）"
+          },
+          "officialValue": 55,
+          "text": "事務所の調べ",
+          "value": 60
+        }
+      }
+    },
+    "features": {
+      "combinedBs": true
+    },
+    "fee": {
+      "amount": 22000,
+      "onContingency": "continue",
+      "oneTime": 55000,
+      "per": "month",
+      "steps": [
+        {
+          "amount": 16500,
+          "year": 2
+        }
+      ]
+    },
+    "hearingTemplates": [
+      {
+        "name": "詳細・子育て世帯",
+        "selection": {
+          "base": {
+            "sheetId": "full",
+            "version": 5
+          },
+          "custom": [],
+          "documents": [],
+          "name": "詳細",
+          "sections": [
+            {
+              "id": "family",
+              "items": [
+                {
+                  "key": "hs.family.adult.birthYearMonth",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.family.adult.sex",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.family.spouse.marriage",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.family.child.birthYearMonth",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.family.child.sex",
+                  "mode": "ask"
+                }
+              ]
+            },
+            {
+              "id": "work",
+              "items": [
+                {
+                  "key": "hs.work.type",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.work.since",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.work.employerSize",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.work.weeklyHours",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.work.healthInsurance",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.work.prefecture",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.income.salary",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.income.bonus",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.income.business",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.income.taxReturn",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.income.residentTax",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.work.retireAge",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.retirement.lumpSum",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.company.shares",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.company.loanToCompany",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.company.loanFromCompany",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.company.loanFromCompanyMonthly",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.company.guarantee",
+                  "mode": "ask"
+                }
+              ]
+            },
+            {
+              "id": "pension",
+              "items": [
+                {
+                  "key": "hs.pension.notice.type",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.pension.notice.asOf",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.pension.months.total",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.pension.months.employee",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.pension.amount.basic",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.pension.amount.employee",
+                  "mode": "ask"
+                }
+              ]
+            },
+            {
+              "id": "housing",
+              "items": [
+                {
+                  "key": "hs.housing.type",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.housing.since",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.housing.purchaseMonth",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.housing.purchasePrice",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.housing.purchaseLand",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.housing.rent",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.housing.propertyTax",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.housing.maintenance",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.loan.debtor",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.loan.principal",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.loan.start",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.loan.termYears",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.loan.rate",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.loan.rateType",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.loan.method",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.loan.balance",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.loan.creditLife",
+                  "mode": "ask"
+                }
+              ]
+            },
+            {
+              "id": "education",
+              "items": [
+                {
+                  "key": "hs.education.elementary",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.education.juniorHigh",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.education.highSchool",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.education.after",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.education.living",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.education.school",
+                  "mode": "ask"
+                }
+              ]
+            },
+            {
+              "id": "savings",
+              "items": [
+                {
+                  "key": "hs.assets.deposit",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.assets.taxable",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.assets.nisa",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.assets.nisaMonthly",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.assets.ideco",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.assets.idecoMonthly",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.assets.corporateDc",
+                  "mode": "ask"
+                }
+              ]
+            },
+            {
+              "id": "insurance",
+              "items": [
+                {
+                  "key": "hs.insurance.type",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.insurance.policyholder",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.insurance.insured",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.insurance.contractDate",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.insurance.premium",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.insurance.frequency",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.insurance.payUntilAge",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.insurance.deathBenefit",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.insurance.monthlyBenefit",
+                  "mode": "ask"
+                }
+              ]
+            },
+            {
+              "id": "living",
+              "items": [
+                {
+                  "key": "hs.expense.living",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.expense.savings",
+                  "mode": "ask"
+                }
+              ]
+            },
+            {
+              "id": "parents",
+              "items": [
+                {
+                  "key": "hs.family.parent.alive",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.family.parent.age",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.family.parent.cohabiting",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.family.parent.allowance",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.family.parent.support",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.family.parent.care",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.family.parent.careMonthly",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.inherit.expected",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.inherit.year",
+                  "mode": "ask"
+                },
+                {
+                  "key": "hs.inherit.amount",
+                  "mode": "ask"
+                }
+              ]
+            },
+            {
+              "id": "other",
+              "items": [
+                {
+                  "key": "hs.memo.free",
+                  "mode": "ask"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "hearingTopics": [
+      "住宅の購入",
+      "老後の資金",
+      "事務所の独自の話題"
+    ],
+    "inheritLikelihood": "uncertain",
+    "items": {
+      "hidden": [
+        "car"
+      ],
+      "levels": {
+        "living": "detail"
+      }
+    },
+    "layout": {
+      "order": [
+        "family",
+        "living",
+        "work"
+      ]
+    },
+    "levers": {
+      "hidden": [
+        "spouse:work"
+      ],
+      "shown": [
+        "inv:monthly"
+      ]
+    },
+    "living": {
+      "rows": [
+        {
+          "category": "food",
+          "kind": "one",
+          "label": "食べ物"
+        },
+        {
+          "categories": [
+            "utilities",
+            "communication"
+          ],
+          "kind": "group",
+          "label": "固定費"
+        },
+        {
+          "category": "transit",
+          "kind": "one"
+        },
+        {
+          "category": "furniture",
+          "kind": "one"
+        },
+        {
+          "category": "clothing",
+          "kind": "one"
+        },
+        {
+          "category": "recreation",
+          "kind": "split",
+          "parts": [
+            {
+              "label": "旅行",
+              "share": 60
+            },
+            {
+              "label": "そのほかの趣味",
+              "share": 40
+            }
+          ]
+        },
+        {
+          "category": "pocketAndSocial",
+          "kind": "one"
+        },
+        {
+          "category": "other",
+          "kind": "one"
+        }
+      ]
+    },
+    "premises": {
+      "hidden": [
+        "death:living"
+      ],
+      "shown": [
+        "death:reserve"
+      ]
+    },
+    "protection": {
+      "horizon": {
+        "age": 80,
+        "kind": "age"
+      },
+      "protection": {
+        "method": "reverse",
+        "reverseUntilAge": 70
+      }
+    },
+    "realEstateRatio": "0.7",
+    "realEstateValuation": {
+      "landGrowth": "0.005",
+      "usefulLife": {
+        "wood": 30
+      }
+    },
+    "scenes": {
+      "hidden": [
+        "market"
+      ],
+      "open": "illness:self"
+    },
+    "version": 5
+  },
+  "officeFormatVersion": "0.5",
+  "officeHearing": {
+    "log": [
+      {
+        "at": "2026-12-01T00:00:00.000Z",
+        "connector": "claude",
+        "customerNo": null,
+        "household": "new",
+        "name": "見本の依頼",
+        "requestId": "R-7K3P9Q",
+        "review": false,
+        "seen": false,
+        "selectedCount": 12
+      }
+    ],
+    "requests": [
+      {
+        "customerNo": null,
+        "entry": {
+          "batches": [
+            {
+              "batchId": "GGGGGGGGGGGGGGGG",
+              "documents": [
+                {
+                  "files": 1,
+                  "id": "d1"
+                }
+              ],
+              "missingFiles": 0,
+              "receivedAt": "2026-11-06T01:00:00Z",
+              "sentAt": "2026-11-06T00:20:00.000Z"
+            },
+            {
+              "batchId": "JJJJJJJJJJJJJJJJ",
+              "documents": [
+                {
+                  "files": 1,
+                  "id": "d1"
+                }
+              ],
+              "missingFiles": 0,
+              "receivedAt": "2026-11-08T11:00:00Z",
+              "sentAt": "2026-11-08T10:00:00.000Z"
+            }
+          ],
+          "files": [
+            {
+              "batchId": "GGGGGGGGGGGGGGGG",
+              "bytes": 4,
+              "data": "_9j_4A",
+              "docId": "d1",
+              "fileId": "FFFFFFFFFFFFFFFF",
+              "mime": "image/jpeg",
+              "savedAt": "2026-11-08T12:05:00Z",
+              "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+              "viewedAt": "2026-11-08T12:00:00Z"
+            },
+            {
+              "batchId": "JJJJJJJJJJJJJJJJ",
+              "bytes": 4,
+              "data": "_9j_4A",
+              "docId": "d1",
+              "fileId": "HHHHHHHHHHHHHHHH",
+              "mime": "image/jpeg",
+              "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+              "viewedAt": "2026-11-08T12:10:00Z"
+            }
+          ],
+          "origin": {
+            "at": "2026-11-17T01:00:00Z",
+            "connector": "test-ai 1.0",
+            "kind": "ai"
+          },
+          "received": {
+            "answers": [
+              {
+                "index": 1,
+                "key": "hs.family.adult.birthYearMonth",
+                "raw": {
+                  "kind": "text",
+                  "text": "1985"
+                },
+                "raw2": {
+                  "kind": "number",
+                  "text": "6"
+                },
+                "status": "value"
+              }
+            ],
+            "at": "2026-11-06T01:00:00Z",
+            "documents": [
+              {
+                "id": "d1",
+                "status": "attached"
+              }
+            ],
+            "dropped": 0,
+            "gates": {
+              "child": 0,
+              "spouse": 0
+            },
+            "submittedAt": "2026-11-06T00:30:00.000Z",
+            "topics": [
+              "教育費"
+            ]
+          },
+          "record": {
+            "customerNo": "A0001",
+            "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+            "expiresAt": "2027-01-04T09:00:00Z",
+            "issuedAt": "2026-11-05T09:00:00Z",
+            "kind": "web",
+            "limitAt": "2027-02-03T09:00:00Z",
+            "requestId": "R-7K3P9Q",
+            "secrets": {
+              "pickupToken": "EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE",
+              "privateKey": "DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD",
+              "publicKey": "BCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC",
+              "secret": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+            },
+            "selection": {
+              "base": {
+                "sheetId": "basic",
+                "version": 2
+              },
+              "custom": [
+                {
+                  "answer": "yesNo",
+                  "key": "ext.office.qabcd2345",
+                  "label": "ご相談のきっかけ"
+                }
+              ],
+              "documents": [
+                {
+                  "id": "d1",
+                  "kind": "withholding",
+                  "owner": "self",
+                  "purpose": "年収の確かめ",
+                  "title": "源泉徴収票（ご本人）",
+                  "where": "支払金額"
+                },
+                {
+                  "id": "d2",
+                  "kind": "deposits",
+                  "owner": "spouse",
+                  "purpose": "いまの預貯金の額を確かめるため",
+                  "title": "預貯金の残高の分かるもの（配偶者の方）",
+                  "where": "最近の残高の欄"
+                }
+              ],
+              "name": "シンプル",
+              "sections": [
+                {
+                  "id": "family",
+                  "items": [
+                    {
+                      "key": "hs.family.adult.birthYearMonth",
+                      "mode": "ask"
+                    }
+                  ]
+                },
+                {
+                  "id": "fp",
+                  "items": [
+                    {
+                      "key": "ext.office.qabcd2345",
+                      "mode": "ask"
+                    }
+                  ]
+                }
+              ],
+              "topics": [
+                "教育費",
+                "老後のお金・年金"
+              ]
+            },
+            "serverId": "AAAAAAAAAAAAAAAAAAAAAA",
+            "url": "https://relay.invalid/h/#1.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB.BCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC"
+          },
+          "state": "received"
+        },
+        "householdId": null
+      }
+    ],
+    "v": 1
+  },
+  "samples": [
+    {
+      "createdAt": "2026-12-01T00:00:00Z",
+      "customerNo": "",
+      "id": "0c1350bf-3c0a-4a09-8e97-892bf72badde",
+      "label": {
+        "sample": {
+          "age": 6,
+          "family": 3,
+          "group": "セミナー用",
+          "name": "退職前後の夫婦・60代（研修用）",
+          "traits": [
+            "会社員",
+            "持ち家"
+          ]
+        }
+      },
+      "summary": "本人・配偶者",
+      "updatedAt": "2026-12-01T00:00:00Z"
+    }
+  ],
+  "statement": {
+    "dictionary": [
+      {
+        "at": "2026-12-01T00:00:00Z",
+        "category": "food",
+        "from": [
+          "78e16474-8ee9-4e1e-8abb-2ecedc05fc11"
+        ],
+        "key": "架空ノ店"
+      }
+    ],
+    "formats": [
+      {
+        "at": "2026-12-01T00:00:00Z",
+        "fingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        "kind": "card",
+        "label": "架空のカード",
+        "mapping": {
+          "amount": 2,
+          "date": 0,
+          "payee": 1
+        }
+      }
+    ]
+  }
+}

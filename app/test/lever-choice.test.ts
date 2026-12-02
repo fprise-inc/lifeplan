@@ -84,11 +84,12 @@ describe("既定（事務所が何も選んでいないとき）", () => {
     expect(keys(leverView(cat, {}, [], first !== nisaNow && first !== null ? { "lever:nisaMonthly": first } : {}).top).includes("lever:nisaMonthly")).toBe(first !== nisaNow && first !== null);
   });
 
-  it("どの動かす項目も、入力の欄（field:）でなければ種類を持つ（項目を足したら種類も足す）", () => {
+  it("どの動かす項目も、入力の欄（field:）でなければ種類を持つ（項目を足したら種類も足す。対策の物価の上昇率は前提条件の欄と同じキーで種類を持つ。0271）", () => {
     for (const id of MODELS) {
       const cat = catOf(addAdvisoryFee(open(id), ids()));
       for (const it of cat.items) {
-        if (it.key.startsWith("field:")) expect(leverKindOf(it.key)).toBeNull();
+        if (it.key === "field:assume/inflation") expect(leverKindOf(it.key)).toBe("premise:inflation");
+        else if (it.key.startsWith("field:")) expect(leverKindOf(it.key)).toBeNull();
         else expect(leverKindOf(it.key), it.key).not.toBeNull();
       }
     }

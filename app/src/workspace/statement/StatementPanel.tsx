@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { version as APP_VERSION } from "../../../package.json";
 import { CloseX, useEscClose } from "../../presentation/CloseX.tsx";
-import { CARD_ISSUERS, COLUMN_ROLES, LIVING_LABELS, markSheetWarnings, ROLE_LABELS, sameAsOtherAccount, WORK_STYLE_LABELS, type Bucket, type ColumnMapping, type ColumnRole, type Issue, type ReviewItem, type SourceKind, type StatementCandidate, type StatementCategory, type SameStatement, type StatementLog, type StatementReader } from "../../../../statement/src/index.ts";
+import { CARD_ISSUERS, COLUMN_ROLES, keepFromRows, LIVING_LABELS, markSheetWarnings, ROLE_LABELS, sameAsOtherAccount, WORK_STYLE_LABELS, type Bucket, type ColumnMapping, type ColumnRole, type Issue, type ReviewItem, type SourceKind, type StatementCandidate, type StatementCategory, type SameStatement, type StatementLog, type StatementReader } from "../../../../statement/src/index.ts";
 import type { SaveOutcome, StatementHost, StatementOfficeData } from "../../engine/host.ts";
 import { ImageCheck, ShootingTips } from "./ImageCheck.tsx";
 import { prepareImage, rasterizePdf } from "./rasterize.ts";
@@ -90,6 +90,9 @@ const FOCUSABLE = "button:not([disabled]), input:not([disabled]), select:not([di
 
 const dateText = (d: string) => listDateWritten(d);
 
+/** 1回に覚える行の数の上限（本体の statement_dict の MAX_LEARN と同じ） */
+const MAX_LEARN = 5000;
+
 interface PanelProps {
   wh: WorkingHousehold;
   host: StatementHost;
@@ -103,6 +106,8 @@ interface PanelProps {
   initialStep?: Step;
   /** 表示用の顧客番号（確認シートの管理欄とファイル名に出す。英数字だけ） */
   customerNo?: string;
+  /** 保存した世帯の内部ID（事務所の辞書に「この世帯で覚えた」を付ける。完全削除で消すため。0268）。まだ保存していない世帯は無し（辞書に覚えない） */
+  householdId?: string;
 }
 
 function IssueList({ issues, info = false }: { issues: readonly Issue[]; info?: boolean }) {
@@ -1431,7 +1436,7 @@ function ResultStep({ wh, log, an, onApprove }: { wh: WorkingHousehold; log: Sta
 
 // ---- パネル ----
 
-export function StatementPanel({ wh, host, onLog, onApprove, onApproved, onClose, initialStep, customerNo }: PanelProps) {
+export function StatementPanel({ wh, host, onLog, onApprove, onApproved, onClose, initialStep, customerNo, householdId }: PanelProps) {
   const log = logOf(wh);
   const [step, setStep] = useState<Step>(initialStep ?? (log.accounts.length === 0 ? "accounts" : log.imports.length === 0 ? "import" : "review"));
   const [office, setOffice] = useState<StatementOfficeData | null>(null);
@@ -1456,9 +1461,10 @@ export function StatementPanel({ wh, host, onLog, onApprove, onApproved, onClose
   const an = useMemo(() => (office === null ? null : analyze(wh, office.dictionary)), [wh, office]);
   // 写真・スクショ・画像だけの PDF も読む読み手（文字は本体の OS の文字認識で読む。写真は向きをそろえてから渡す。パネルを開いている間は同じ画像を読み直さない）
   const readers = useMemo(() => statementReaders(async (b) => host.ocr(await prepareImage(b)), rasterizePdf), [host]);
+  // 事務所の辞書に覚える（保存した世帯だけ。本体が「この世帯で覚えた」を付ける。まだ保存していない世帯は、この世帯の決めたことだけ残す）
   const learn = (entries: ReturnType<typeof decide>["learn"]) => {
-    if (officeErr !== null) return;
-    host.learn(entries, []).then(setOffice, () => setMsg("事務所の辞書に覚えられませんでした（この世帯の決めたことは残っています）"));
+    if (officeErr !== null || householdId === undefined || entries.length === 0) return;
+    host.learn(entries.slice(0, MAX_LEARN), [], householdId).then(setOffice, () => setMsg("事務所の辞書に覚えられませんでした（この世帯の決めたことは残っています）"));
   };
   useEffect(() => {
     panel.current?.querySelector<HTMLElement>(".st-steps button.on")?.focus({ preventScroll: true });
@@ -1535,6 +1541,8 @@ export function StatementPanel({ wh, host, onLog, onApprove, onApproved, onClose
               log={log}
               an={an}
               onApprove={(next, n) => {
+                // 承認した仕分けのうち、事務所の辞書と同じ項目の店を「この世帯でも覚えた」にする（ほかの世帯を完全削除しても残るように。0268）
+                if (householdId !== undefined && office !== null) learn(keepFromRows(an.rows, office.dictionary, householdId));
                 onApprove(next);
                 if (onApproved !== undefined) {
                   onApproved(n);

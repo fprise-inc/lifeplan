@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addRule, applyDecisions, classify, createImport, DecisionError, emptyLog, forgetEntry, learnFromDecisions, merchantKey, readLog, readStatement, reviewList, sameAsOtherAccount, unknownMerchants, type StatementLog } from "../src/index.ts";
+import { addRule, applyDecisions, classify, createImport, DecisionError, emptyLog, forgetEntry, keepFromRows, learnFromDecisions, merchantKey, readLog, readStatement, reviewList, sameAsOtherAccount, unknownMerchants, type StatementLog } from "../src/index.ts";
 import { BASE_MONTH, buildLog, HOUSEHOLD, read, SELF, SPOUSE } from "./helpers.ts";
 
 const classified = (log: StatementLog) => classify({ log, household: HOUSEHOLD, baseMonth: BASE_MONTH, office: [] });
@@ -148,6 +148,22 @@ describe("迷う行の一覧と、FP が決めたこと", () => {
     // 消した行は使わない
     const forgot = classify({ log: other, household: HOUSEHOLD, baseMonth: BASE_MONTH, office: [...entries, forgetEntry(merchantKey("架空の謎の店"), "2026-10-22T00:00:00Z")] });
     expect(forgot.find((r) => r.row.merchant === "架空の謎の店")?.category).toBeNull();
+  });
+
+  it("承認したとき、覚えた辞書と同じ項目の店を「この世帯でも覚えた」にする（ほかの世帯を完全削除しても残るように。0268）", async () => {
+    const HA = "0f0f0f0f-0000-4000-8000-00000000000a";
+    const HB = "0f0f0f0f-0000-4000-8000-00000000000b";
+    const log = await buildLog([{ name: "card-year-utf8bom.csv", kind: "card", account: "x", owner: null }]);
+    const office = [{ key: merchantKey("架空の謎の店"), category: "recreation" as const, at: "2026-10-21T10:00:00Z", from: [HA] }];
+    const rows = classify({ log, household: HOUSEHOLD, baseMonth: BASE_MONTH, office });
+    expect(rows.find((r) => r.row.merchant === "架空の謎の店")?.categorySource).toBe("office");
+    expect(keepFromRows(rows, office, HB)).toEqual([{ key: merchantKey("架空の謎の店"), category: "recreation", at: "2026-10-21T10:00:00Z" }]);
+    // もうこの世帯で覚えている・辞書と違う項目に決めた行は足さない
+    expect(keepFromRows(rows, office, HA)).toEqual([]);
+    const imp = log.imports[0] as StatementLog["imports"][number];
+    const mystery = imp.rows.find((r) => r.merchant === "架空の謎の店") as { id: string };
+    const decided = applyDecisions(log, [{ importId: imp.id, rowId: mystery.id, category: "social" }], "2026-10-22T00:00:00Z");
+    expect(keepFromRows(classify({ log: decided, household: HOUSEHOLD, baseMonth: BASE_MONTH, office }), office, HB)).toEqual([]);
   });
 
   it("世帯の決まりの割合が読めなければ止める", () => {

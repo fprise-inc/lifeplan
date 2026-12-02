@@ -133,8 +133,11 @@ export interface StatementOfficeData {
 export interface StatementHost {
   /** 覚えた辞書と形（事務所で共有しているときは全員の分を合わせたもの） */
   office(): Promise<StatementOfficeData>;
-  /** FP が直した結果を覚える（直した人は本体が決める）。合わせた後の辞書と形を返す */
-  learn(entries: readonly DictionaryEntry[], formats: readonly LearnedFormat[]): Promise<StatementOfficeData>;
+  /**
+   * FP が直した結果を覚える（直した人は本体が決める）。合わせた後の辞書と形を返す。辞書の行は、明細を取り込んだ世帯（保存した世帯の内部ID）で
+   * 覚えたことを本体が付けて覚える（その世帯を完全削除すると、その世帯だけで覚えた行は消える。0268）。世帯が無いときは辞書の行は覚えない
+   */
+  learn(entries: readonly DictionaryEntry[], formats: readonly LearnedFormat[], household?: string): Promise<StatementOfficeData>;
   /**
    * 本体の開くダイアログで選んだ明細のファイルの中身（1つ 10MB まで。パス・ファイル名は渡らない）。写真・スクショは何枚か選べる
    * （選んだ順。CSV・PDF は1つ）。選ばなかったときは空
@@ -1322,7 +1325,7 @@ export function tauriHost(): HostApi {
     },
     statements: {
       office: () => invoke<StatementOfficeData>("statement_office"),
-      learn: (entries, formats) => invoke<StatementOfficeData>("statement_learn", { entries, formats }),
+      learn: (entries, formats, household) => invoke<StatementOfficeData>("statement_learn", { entries, formats, household: household ?? null }),
       open: async () => unpackFiles(bytesOf(await invoke<ArrayBuffer>("statement_open"))),
       ocr: async (image) => {
         try {
@@ -1604,7 +1607,7 @@ export function devBrowserHost(engine: WebEngine): HostApi {
     // 明細の取り込み: 覚えた辞書と形は開発用のサーバーのメモリの中だけ。開くは架空の明細（statement/test/fixtures）を順に返す
     statements: {
       office: async () => devJson<StatementOfficeData>(await fetch("/__dev/statement/office", { method: "POST" })),
-      learn: async (entries, formats) => devJson<StatementOfficeData>(await fetch("/__dev/statement/learn", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ entries, formats }) })),
+      learn: async (entries, formats, household) => devJson<StatementOfficeData>(await fetch("/__dev/statement/learn", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ entries, formats, household: household ?? null }) })),
       open: async () => {
         const res = await fetch("/__dev/statement/open");
         if (res.status === 204) return [];

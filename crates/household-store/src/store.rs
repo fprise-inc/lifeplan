@@ -64,7 +64,7 @@ const OFFICE_FORMAT: &str = "lifeplan.officeData";
 /// この PC の事務所データ（officeData）の形式の版。読む側の決まり（0222 で決めた）: このアプリが知らない新しい版（MINOR を含む）の事務所データは、
 /// 読んで使うが書かない（閲覧だけ。世帯ファイルの新しい版と同じ考え方）。前の版のアプリは知らない欄を読み落として書き戻し、新しい版が足した欄
 /// （鍵を含む Web のヒアリングの依頼など）を消すため
-pub const OFFICE_FORMAT_VERSION: &str = "0.4";
+pub const OFFICE_FORMAT_VERSION: &str = "0.5";
 
 /// これまでの事務所データの形式の版（古い順）。消さない
 /// - 0.1: 最初の版
@@ -77,7 +77,11 @@ pub const OFFICE_FORMAT_VERSION: &str = "0.4";
 ///   直した版は持たない。0247 の追記 2026-11-26）を足した（足すだけの MINOR。世帯ファイルの 0.93・共有フォルダの形式の 0.3 と同じ欄）。読む側の
 ///   変換は無い（0.3 までの見本は欄が無い＝グループに入っていない。次に事務所データを書くときに 0.4 で書く）。0.3 のアプリは新しい版の事務所データを
 ///   閲覧だけで開くので、欄を落として書き戻さない
-pub const OFFICE_KNOWN: &[&str] = &["0.1", "0.2", "0.3", "0.4"];
+/// - 0.5: 明細の取り込みで覚えた辞書 `statement.dictionary` の行に、任意の欄 `from`（その行を覚えた・承認した世帯の内部ID の並び。世帯を
+///   完全削除したら、その世帯を外し、覚えた世帯が残らない行は消す。0268）を足した（足すだけの MINOR。共有フォルダの形式の 0.4 と同じ欄）。
+///   読む側の変換は無い（前の版の行は欄が無い＝どの世帯で覚えたか分からないので消さない）。0.4 のアプリは新しい版の事務所データを閲覧だけで
+///   開くので、欄を落として書き戻さない
+pub const OFFICE_KNOWN: &[&str] = &["0.1", "0.2", "0.3", "0.4", "0.5"];
 
 /// 事務所データの形式の版が、このアプリの知っている版より新しいか（形の読めない版も新しいとみなす: 書かない側に倒す）
 pub fn office_version_too_new(v: &str) -> bool {
@@ -1108,6 +1112,29 @@ impl Store {
         Ok(())
     }
 
+    /// 試験用: 事務所データの形のファイル（今・直前の世代・一時ファイル・毎日の写し）の暗号を、この PC の親鍵で外した本文。開けなければ None
+    #[doc(hidden)]
+    pub fn open_office_bytes_for_test(&self, bytes: &[u8]) -> Option<Vec<u8>> {
+        let mut g = self.lock();
+        let s = Self::session(&mut g).ok()?;
+        open_office_raw(bytes, &s.master)
+            .ok()
+            .map(|(b, _)| b.to_vec())
+    }
+
+    /// 試験用: 共有フォルダの明細の辞書のファイル（メンバーごと。読むときに外す前の中身そのまま）
+    #[doc(hidden)]
+    pub fn shared_statement_dicts_for_test(&self) -> Vec<crate::statement_dict::StatementOffice> {
+        let mut g = self.lock();
+        let Ok(s) = Self::session(&mut g) else {
+            return vec![];
+        };
+        s.shared
+            .as_ref()
+            .map(|sh| sh.read_statement_dicts())
+            .unwrap_or_default()
+    }
+
     /// 試験用: 今の事務所データのファイルの形式の版（見出しの版）
     #[doc(hidden)]
     pub fn office_version_for_test(&self) -> Result<String, StoreError> {
@@ -1797,7 +1824,7 @@ impl Store {
             || s.data.numbering.decided
     }
 
-    /// すべての世帯の (内部ID, 表示の番号, 番号の中身)（事務所で共有しているときは共有フォルダの世帯の札）
+    /// すべての世帯の (内部ID, 表示の番号, 番号の中身)（事務所で共有しているときは共有フォルダの世帯の一覧）
     fn all_labels(s: &Session) -> Vec<(String, String, Label)> {
         match &s.shared {
             Some(sh) => sh
@@ -3264,6 +3291,15 @@ impl Store {
 
     /// 世帯を消す（完全削除と、セットの見本を最初の状態に戻すときの共通の消し方。0013 の5）。確かめは呼ぶ側が済ませる
     fn erase(&self, s: &mut Session, id: &str, now: i64) -> Result<(), StoreError> {
+        // 0. 明細の取り込みで覚えた辞書から、この世帯だけで覚えた行を消す（振込の相手の名前が店の鍵として覚えられることがあるため。0268）。
+        //    世帯を消す前に行う（途中で止まっても、世帯は残り、辞書の行が減るだけ）。共有フォルダの全員の辞書のファイルと、
+        //    この PC の事務所データの毎日の写しも書き直す。事務所データ（と直前の世代）は最後に書く
+        if let Some(sh) = &s.shared {
+            sh.forget_household_in_dicts(id)?;
+        }
+        self.forget_in_office_backups(s, id)?;
+        let dict_changed =
+            crate::statement_dict::forget_households(&mut s.data.statement, |h| h == id);
         if let Some(sh) = &s.shared {
             sh.delete_household(id)?;
         } else {
@@ -3320,7 +3356,47 @@ impl Store {
             s.data.last_opened = None;
         }
         self.write_office(s)?;
+        if dict_changed {
+            // 書くと前の事務所データが直前の世代（.prev）に残るので、もう1回書いて直前の世代からも消す（0268）
+            self.write_office(s)?;
+        }
+        // 前に書き終えられなかった事務所データの一時ファイル（強制終了の残り）にも辞書が入っている。書き終えたので消す
+        for t in atomic::temp_files(&self.office_data_path()) {
+            remove_if_exists(&t)?;
+        }
         Ok(())
+    }
+
+    /// 事務所データの毎日の写し（`backups/<日付>/office.lpod`）の明細の辞書から、消す世帯で覚えた行を外す（0268）。
+    /// 写しの形式の版はそのまま（中身の JSON の辞書の行だけを直して、同じ版で暗号化し直す）。今の親鍵で開けない写しは飛ばす（誰も開けない）
+    fn forget_in_office_backups(&self, s: &Session, id: &str) -> Result<(), StoreError> {
+        for dir in backup_dirs(&self.root.join(BACKUPS_DIR)) {
+            let p = dir.join(OFFICE_DATA_FILE);
+            let Ok(bytes) = fs::read(&p) else {
+                continue;
+            };
+            let Ok((body, version)) = open_office_raw(&bytes, &s.master) else {
+                continue;
+            };
+            let Ok(mut v) = serde_json::from_slice::<Value>(&body) else {
+                continue;
+            };
+            if !crate::statement_dict::forget_households_json(&mut v, |h| h == id) {
+                continue;
+            }
+            let body = Zeroizing::new(serde_json::to_vec(&v).map_err(|_| StoreError::IO)?);
+            let sealed = seal_office_raw(&body, &version, &s.office_id, &s.master);
+            atomic::replace_no_prev(&p, &sealed)?;
+        }
+        Ok(())
+    }
+
+    /// 今ある世帯の内部ID（顧客と見本。事務所で共有しているときは共有フォルダの世帯の一覧）
+    fn alive_households(s: &Session) -> std::collections::HashSet<String> {
+        match &s.shared {
+            Some(sh) => sh.list_cards().into_iter().map(|(id, _)| id).collect(),
+            None => s.data.households.keys().cloned().collect(),
+        }
     }
 
     // ---- 復元キー（0013 の3） ----
@@ -3351,30 +3427,64 @@ impl Store {
         Ok(Self::statement_merged(s))
     }
 
+    /// 合わせた辞書と形。覚えた世帯がもう無い行は出さない（ほかの PC で完全削除した世帯の行が、この PC の写しや、
+    /// 削除と同じころに書かれた辞書のファイルに残っていても使わない。0268）
     fn statement_merged(s: &Session) -> crate::statement_dict::StatementOffice {
         let mut parts = vec![s.data.statement.clone()];
         if let Some(sh) = &s.shared {
             parts.extend(sh.read_statement_dicts());
         }
-        crate::statement_dict::merge(&parts.iter().collect::<Vec<_>>())
+        let mut m = crate::statement_dict::merge(&parts.iter().collect::<Vec<_>>());
+        let alive = Self::alive_households(s);
+        crate::statement_dict::forget_households(&mut m, |h| !alive.contains(h));
+        m
     }
 
     /// FP が直した結果を覚える（店の鍵 → 項目、見出しの並びの指紋 → 列の対応付け。0034）。1つでも形が合わなければ何も覚えない。
     /// 直した人（`by`）は呼んだ側の値を使わず、事務所で共有しているときは自分のメンバーID、1人のときは無しにする。
-    /// 事務所で共有しているときは、共有フォルダの自分のファイルにも書く
+    /// 事務所で共有しているときは、共有フォルダの自分のファイルにも書く。
+    /// 辞書の行は、どの世帯で覚えたかを持たない（完全削除で消えない）。画面からは [`Store::statement_learn_for`] を使う（0268）
     pub fn statement_learn(
         &self,
         entries: &[crate::statement_dict::DictionaryEntry],
         formats: &[crate::statement_dict::LearnedFormat],
     ) -> Result<crate::statement_dict::StatementOffice, StoreError> {
+        self.learn_with(None, entries, formats)
+    }
+
+    /// [`Store::statement_learn`] と同じだが、辞書の行に「この世帯で覚えた」（`from`）を付ける。呼んだ側の `from` は使わない。
+    /// 世帯を完全削除すると、その世帯だけで覚えた行は辞書から消える（0268）。世帯が無ければ [`StoreError::UNKNOWN_HOUSEHOLD`]
+    pub fn statement_learn_for(
+        &self,
+        household: &str,
+        entries: &[crate::statement_dict::DictionaryEntry],
+        formats: &[crate::statement_dict::LearnedFormat],
+    ) -> Result<crate::statement_dict::StatementOffice, StoreError> {
+        if !crypto::is_uuid(household) {
+            return Err(StoreError::UNKNOWN_HOUSEHOLD);
+        }
+        self.learn_with(Some(household), entries, formats)
+    }
+
+    fn learn_with(
+        &self,
+        household: Option<&str>,
+        entries: &[crate::statement_dict::DictionaryEntry],
+        formats: &[crate::statement_dict::LearnedFormat],
+    ) -> Result<crate::statement_dict::StatementOffice, StoreError> {
         let mut g = self.lock();
         let s = self.ready_session(&mut g)?;
+        if let Some(h) = household {
+            Self::label_of(s, h)?;
+        }
+        let from: Vec<String> = household.map(|h| vec![h.to_owned()]).unwrap_or_default();
         let by = s.shared.as_ref().map(|sh| sh.me.member_id.clone());
         let add = crate::statement_dict::StatementOffice {
             dictionary: entries
                 .iter()
                 .map(|e| crate::statement_dict::DictionaryEntry {
                     by: by.clone(),
+                    from: from.clone(),
                     ..e.clone()
                 })
                 .collect(),
@@ -3391,6 +3501,9 @@ impl Store {
             sh.write_statement_dict(&add)?;
         }
         s.data.statement = crate::statement_dict::merge(&[&s.data.statement, &add]);
+        // この PC の写しからも、もう無い世帯で覚えた行を外す（ほかの PC で完全削除した世帯の行。0268）
+        let alive = Self::alive_households(s);
+        crate::statement_dict::forget_households(&mut s.data.statement, |h| !alive.contains(h));
         self.write_office(s)?;
         Ok(Self::statement_merged(s))
     }
