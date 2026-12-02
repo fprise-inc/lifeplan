@@ -1520,8 +1520,8 @@ export function App() {
     [host, say, history],
   );
 
-  // 起動: 前回の世帯を開く（無ければ見本）。画面の確かめ用の # があるときは見本。事務所の既定値で「起動したときに、最後に開いた世帯を開く」の
-  // 印を外しているときは、世帯を開かずに世帯の一覧を出す（0270。事務所の既定値を読み終わるまで待つ）
+  // 起動: 事務所の既定値で「起動したときに、最後に開いた世帯を開く」の印を付けているときは前回の世帯を開き（無ければ見本）、印が無い（既定）ときは
+  // 世帯を開かずに世帯の一覧を出す（0270。事務所の既定値を読み終わるまで待つ）。初めて起動したとき・画面の確かめ用の # があるときは見本
   const initialOnce = useRef(false);
   useEffect(() => {
     if (host === null || households.length === 0 || !storeChecked || !officeLoaded || initialOnce.current) return;
@@ -1530,7 +1530,8 @@ export function App() {
     const id = initial.household === "blank" ? BLANK : initial.household !== undefined && households.some((h) => h.id === initial.household) ? initial.household : (firstSampleId(shownDemos) as string);
     // 開発用の入口で開いた見本は、変えても直した版を作らない（画面の確かめとテストの結果が、前に動かした中身に左右されないように。0247 の5）
     const dev = initial.household !== undefined || initial.selfcheck || initial.seed === true || initial.documents !== undefined;
-    const pick = startPick({ dev, lastOpened: storeStatus?.state === "ready" ? storeStatus.lastOpened : null, openLast: opensLast(officeSettingsRef.current) });
+    const ready = storeStatus?.state === "ready";
+    const pick = startPick({ dev, lastOpened: ready ? storeStatus.lastOpened : null, openLast: opensLast(officeSettingsRef.current), firstRun: ready && storeStatus.firstRun });
     if (pick.kind === "closed") {
       setClosed(true);
       setHhTab("customers");

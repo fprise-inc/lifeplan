@@ -11,18 +11,20 @@ import { ClosedHousehold } from "../src/workspace/store/ClosedHousehold.tsx";
 import { CLOSED_TITLE, closedText, startPick } from "../src/workspace/store/closing.ts";
 
 describe("起動したときに開くもの", () => {
-  it("既定（開く）: 最後に開いた世帯があればそれ、無ければ最初の見本（前からの動き）", () => {
-    expect(startPick({ dev: false, lastOpened: "h1", openLast: true })).toEqual({ kind: "stored", id: "h1" });
-    // 初めて起動した・閉じてから終えた・その世帯を消した
-    expect(startPick({ dev: false, lastOpened: null, openLast: true })).toEqual({ kind: "sample" });
+  const base = { dev: false, firstRun: false };
+  it("既定（開かない）: 最後に開いた世帯があっても開かず、世帯の一覧を出す", () => {
+    expect(startPick({ ...base, lastOpened: "h1", openLast: false })).toEqual({ kind: "closed" });
+    expect(startPick({ ...base, lastOpened: null, openLast: false })).toEqual({ kind: "closed" });
   });
-  it("開かない設定: 最後に開いた世帯があっても開かず、世帯の一覧を出す", () => {
-    expect(startPick({ dev: false, lastOpened: "h1", openLast: false })).toEqual({ kind: "closed" });
-    expect(startPick({ dev: false, lastOpened: null, openLast: false })).toEqual({ kind: "closed" });
+  it("開く設定: 最後に開いた世帯があればそれ、無ければ最初の見本", () => {
+    expect(startPick({ ...base, lastOpened: "h1", openLast: true })).toEqual({ kind: "stored", id: "h1" });
+    // 閉じてから終えた・その世帯を消した
+    expect(startPick({ ...base, lastOpened: null, openLast: true })).toEqual({ kind: "sample" });
   });
-  it("開発用の入口（画面の確かめ）は、設定によらず見本", () => {
-    expect(startPick({ dev: true, lastOpened: "h1", openLast: false })).toEqual({ kind: "sample" });
-    expect(startPick({ dev: true, lastOpened: "h1", openLast: true })).toEqual({ kind: "sample" });
+  it("初めて起動したときと、開発用の入口（画面の確かめ）は、設定によらず見本", () => {
+    expect(startPick({ dev: false, firstRun: true, lastOpened: null, openLast: false })).toEqual({ kind: "sample" });
+    expect(startPick({ dev: true, firstRun: false, lastOpened: "h1", openLast: false })).toEqual({ kind: "sample" });
+    expect(startPick({ dev: true, firstRun: false, lastOpened: "h1", openLast: true })).toEqual({ kind: "sample" });
   });
 });
 
@@ -54,46 +56,48 @@ describe("閉じる入口と、閉じた後の画面", () => {
 });
 
 describe("事務所の既定値の「起動したときに、最後に開いた世帯を開く」", () => {
-  it("既定は開く（欄を持たない）。外したときだけ false を持ち、標準ではなくなる", () => {
-    expect(opensLast(DEFAULT_OFFICE_SETTINGS)).toBe(true);
-    const off = withOpenLast(DEFAULT_OFFICE_SETTINGS, false);
-    expect(off.openLast).toBe(false);
-    expect(isDefaultSettings(off)).toBe(false);
-    const on = withOpenLast(off, true);
-    expect("openLast" in on).toBe(false);
-    expect(isDefaultSettings(on)).toBe(true);
+  it("既定は開かない（欄を持たない）。開くときだけ true を持ち、標準ではなくなる", () => {
+    expect(opensLast(DEFAULT_OFFICE_SETTINGS)).toBe(false);
+    const on = withOpenLast(DEFAULT_OFFICE_SETTINGS, true);
+    expect(on.openLast).toBe(true);
+    expect(isDefaultSettings(on)).toBe(false);
+    const off = withOpenLast(on, false);
+    expect("openLast" in off).toBe(false);
+    expect(isDefaultSettings(off)).toBe(true);
   });
-  it("読むとき: false だけを読み、欄の無い古い事務所データ・読めない値は開く", () => {
-    expect(readOfficeSettings({ openLast: false }).openLast).toBe(false);
-    expect("openLast" in readOfficeSettings({ openLast: true })).toBe(false);
-    expect("openLast" in readOfficeSettings({ openLast: "no" })).toBe(false);
-    expect(opensLast(readOfficeSettings({}))).toBe(true);
+  it("読むとき: true だけを読み、欄の無い古い事務所データ（版 5 以前）・読めない値は開かない", () => {
+    expect(readOfficeSettings({ openLast: true }).openLast).toBe(true);
+    expect("openLast" in readOfficeSettings({ openLast: false })).toBe(false);
+    expect("openLast" in readOfficeSettings({ openLast: "yes" })).toBe(false);
+    expect(opensLast(readOfficeSettings({}))).toBe(false);
+    expect(opensLast(readOfficeSettings({ version: 5, features: { combinedBs: true } }))).toBe(false);
     expect(readOfficeSettings({}).version).toBe(6);
     // 保存した値を読み直しても同じ
-    const off = withOpenLast(DEFAULT_OFFICE_SETTINGS, false);
-    expect(readOfficeSettings(JSON.parse(JSON.stringify(off)))).toEqual(off);
+    const on = withOpenLast(DEFAULT_OFFICE_SETTINGS, true);
+    expect(readOfficeSettings(JSON.parse(JSON.stringify(on)))).toEqual(on);
   });
   it("変えると「事務所の見た目と機能」の画面の保存していない変更に数える", () => {
     const base = draftOf(DEFAULT_OFFICE_SETTINGS, null);
     expect(pageChanges(base, base).look).toBe(0);
-    expect(pageChanges(base, { ...base, s: withOpenLast(base.s, false) }).look).toBe(1);
+    expect(pageChanges(base, { ...base, s: withOpenLast(base.s, true) }).look).toBe(1);
   });
   it("「保存」で事務所の既定値に書く（印だけ変えても書き直し、保存する中身に入る）", () => {
     const base = draftOf(DEFAULT_OFFICE_SETTINGS, null);
     expect(defaultsChangedOf(base, base)).toBe(false);
-    const d = { ...base, s: withOpenLast(base.s, false) };
+    const d = { ...base, s: withOpenLast(base.s, true) };
     expect(defaultsChangedOf(base, d)).toBe(true);
-    expect(settingsToSave(d, "2026-12-02").openLast).toBe(false);
+    expect(settingsToSave(d, "2026-12-02").openLast).toBe(true);
     // 戻したときも書き直す（欄を外す）
-    const back = draftOf(withOpenLast(DEFAULT_OFFICE_SETTINGS, false), null);
-    expect(defaultsChangedOf(back, { ...back, s: withOpenLast(back.s, true) })).toBe(true);
+    const back = draftOf(withOpenLast(DEFAULT_OFFICE_SETTINGS, true), null);
+    expect(defaultsChangedOf(back, { ...back, s: withOpenLast(back.s, false) })).toBe(true);
   });
   it("「事務所の見た目と機能」の画面の「起動したとき」に印を出す（印の付き方は今の値）", () => {
     const page = (openLast: boolean) => renderToString(h(LookPage, { brand: null, shared: false, features: NO_FEATURES, combinedBs: false, savedCombinedBs: false, onCombinedBs: () => undefined, openLast, onOpenLast: () => undefined }));
-    const on = page(true);
-    expect(on).toContain("data-office-start");
-    expect(on).toContain("起動したときに、最後に開いた世帯を開く");
-    expect(on).toMatch(/<input[^>]*checked[^>]*data-office-open-last|data-office-open-last[^>]*checked/);
-    expect(page(false)).not.toMatch(/<input[^>]*checked[^>]*data-office-open-last|data-office-open-last[^>]*checked/);
+    const checked = /<input[^>]*checked[^>]*data-office-open-last|data-office-open-last[^>]*checked/;
+    const off = page(false);
+    expect(off).toContain("data-office-start");
+    expect(off).toContain("起動したときに、最後に開いた世帯を開く");
+    expect(off).not.toMatch(checked);
+    expect(page(true)).toMatch(checked);
   });
 });

@@ -23,7 +23,7 @@
 // - 事務所の推定の値（estimates。0111）: 空欄・「わからない」を補う推定の元のマスタデータの値と、推定で埋めない入力欄。推定の元なので世帯には写さず、
 //   推定の目安と計算の要求にその場で入れる（office/estimates.ts）。ただし前提条件の土地の割合など3つ（preset.realEstate.*）は、ほかの前提条件と
 //   同じく世帯に写す（0218。世帯の値が先に効くので、写した世帯は事務所の値を変えても変わらない）
-// - 起動したときに最後に開いた世帯を開くか（openLast。0270）: 開かないときだけ false を持つ（無ければ開く＝前からの動き）。世帯には写さない
+// - 起動したときに最後に開いた世帯を開くか（openLast。0270）: 開くときだけ true を持つ（無ければ開かない。版 5 以前の事務所データも開かない）。世帯には写さない
 // - 読むときは形を確かめ、読めない値は既定（既定の値）にする
 import type { StageId } from "../input/form.ts";
 import { DEFAULT_LAYOUT, type CardLayout } from "../input/items.ts";
@@ -179,10 +179,10 @@ export interface OfficeSettings {
    */
   display?: OfficeDisplayStored;
   /**
-   * 起動したときに、最後に開いた世帯を開くか（0270）。開かないときだけ false を持つ（無ければ開く）。開かないときは、起動すると世帯を開かずに
-   * 世帯の一覧を出す。世帯には写さない
+   * 起動したときに、最後に開いた世帯を開くか（0270）。開くときだけ true を持つ（無ければ開かない。前のお客さまの世帯が次のお客さまの前で
+   * 開かないように）。開かないときは、起動すると世帯を開かずに世帯の一覧を出す。世帯には写さない
    */
-  openLast?: false;
+  openLast?: true;
 }
 
 export const DEFAULT_OFFICE_SETTINGS: OfficeSettings = { version: 6, layout: null, items: {}, levers: {}, premises: {}, scenes: {}, protection: {}, care: DEFAULT_CARE_DEFAULTS, inheritLikelihood: "likely", assumptions: {}, realEstateRatio: null, fee: STANDARD_FEE_TABLE, features: DEFAULT_FEATURES, changedOn: null };
@@ -247,8 +247,8 @@ function readCoreSettings(v: unknown): OfficeSettings {
   // 法人経営者向けの機能（欄の無い古い事務所データ・読めない値は使わない）
   const features: OfficeFeatures = { combinedBs: isObj(v.features) && v.features.combinedBs === true };
   const assetMix = readOfficeAssetMix(v.assetMix);
-  // 起動したときに最後に開いた世帯を開くか（0270。false のときだけ持つ。欄の無い古い事務所データ・読めない値は開く）
-  const openLast = v.openLast === false ? { openLast: false as const } : {};
+  // 起動したときに最後に開いた世帯を開くか（0270。true のときだけ持つ。欄の無い古い事務所データ・読めない値は開かない）
+  const openLast = v.openLast === true ? { openLast: true as const } : {};
   return { version: 6, layout, items, levers, premises: premiseChoice, scenes, protection, care, inheritLikelihood, assumptions, realEstateRatio, fee, features, changedOn, ...(endAge !== undefined ? { endAge } : {}), ...premises, ...(assetMix !== null ? { assetMix } : {}), ...openLast };
 }
 
@@ -406,7 +406,7 @@ export async function loadOfficeStart(office: Pick<OfficeHost, "defaults" | "fea
 
 /** 標準（既定の値）と同じか（基本生活費の内訳の並べ方の分は下の isDefaultSettings で見る） */
 function isDefaultCore(s: OfficeSettings): boolean {
-  return s.layout === null && isEmptyChoice(s.items) && isEmptyLeverChoice(s.levers) && isEmptyPremiseChoice(s.premises) && isEmptySceneChoice(s.scenes) && Object.keys(normalProtection(s.protection)).length === 0 && s.care.selfAndSpouse === "warn" && s.inheritLikelihood === "likely" && Object.keys(s.assumptions).length === 0 && s.realEstateValuation === undefined && s.assetReturns === undefined && s.assetMix === undefined && s.realEstateRatio === null && s.endAge === undefined && sameFee(s.fee, STANDARD_FEE_TABLE) && !s.features.combinedBs && s.openLast !== false;
+  return s.layout === null && isEmptyChoice(s.items) && isEmptyLeverChoice(s.levers) && isEmptyPremiseChoice(s.premises) && isEmptySceneChoice(s.scenes) && Object.keys(normalProtection(s.protection)).length === 0 && s.care.selfAndSpouse === "warn" && s.inheritLikelihood === "likely" && Object.keys(s.assumptions).length === 0 && s.realEstateValuation === undefined && s.assetReturns === undefined && s.assetMix === undefined && s.realEstateRatio === null && s.endAge === undefined && sameFee(s.fee, STANDARD_FEE_TABLE) && !s.features.combinedBs && s.openLast !== true;
 }
 
 /**
@@ -546,12 +546,12 @@ export function withOfficeDisplay(s: OfficeSettings, d: Parameters<typeof office
   return next === undefined ? rest : { ...rest, display: next };
 }
 
-/** 起動したときに、最後に開いた世帯を開くか（0270。既定は開く） */
-export const opensLast = (s: OfficeSettings): boolean => s.openLast !== false;
+/** 起動したときに、最後に開いた世帯を開くか（0270。既定は開かない） */
+export const opensLast = (s: OfficeSettings): boolean => s.openLast === true;
 
-/** 起動したときに最後に開いた世帯を開くかを置き換えた設定（開くなら欄を外す。0270） */
+/** 起動したときに最後に開いた世帯を開くかを置き換えた設定（開かないなら欄を外す。0270） */
 export function withOpenLast(s: OfficeSettings, on: boolean): OfficeSettings {
   const { openLast: _old, ...rest } = s;
   void _old;
-  return on ? rest : { ...rest, openLast: false };
+  return on ? { ...rest, openLast: true } : rest;
 }
