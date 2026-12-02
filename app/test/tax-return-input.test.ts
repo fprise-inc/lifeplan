@@ -114,7 +114,10 @@ describe("働き方と収入の「確定申告」", () => {
     let blue = fieldOf(wh, "work", `work/${id}/taxReturn/method`).set(wh, "blue");
     blue = fieldOf(blue, "work", `work/${id}/taxReturn/blueDeduction`).set(blue, "electronic");
     expect(sumRow(wh, "cf.taxSi.incomeTax", 2028) - sumRow(blue, "cf.taxSi.incomeTax", 2028)).toBe(132_500);
-    expect(sumRow(wh, "cf.taxSi.residentTax", 2028) - sumRow(blue, "cf.taxSi.residentTax", 2028)).toBe(65_000);
+    // 住民税は課税所得×10%で65,000円ほど下がる。青色で前の年の所得が減り国民健康保険料（社会保険料控除）も少し減るので、課税所得の差は 649,000円。
+    // 市町村民税（6%）・道府県民税（4%）をそれぞれ100円未満で切り捨てるので、差は切り捨ての位置で 64,900円か 65,000円になる。0278 から配偶者の
+    // 国民年金保険料が本人の控除に入り（課税所得が約22万円減り）、2028年度の道府県民税の差が 26,000円から 25,900円になった（前は 65,000円）
+    expect(sumRow(wh, "cf.taxSi.residentTax", 2028) - sumRow(blue, "cf.taxSi.residentTax", 2028)).toBe(64_900);
   });
 
   it("標準の欄の数: 自営業の人の働き方と収入に1つ（申告の仕方）、青色なら2つ増える", () => {
