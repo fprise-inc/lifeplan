@@ -75,7 +75,7 @@ import { OfficeFieldsContext, OfficeNamesContext, OfficeTextsContext } from "./o
 import { wordingOf } from "./resultTexts.ts";
 import { customCenterNotice, estimateCenterNotice } from "./office/customNotice.ts";
 import { previewOfficeChange } from "./office/estimatePreview.ts";
-import type { AiDisplayCandidate, AiHearingTemplateCandidate, AiHouseholdCandidate, AiIssueReportCandidate, CustomTextsStatus } from "../engine/host.ts";
+import type { AiConsentInput, AiDisplayCandidate, AiHearingTemplateCandidate, AiHouseholdCandidate, AiIssueReportCandidate, CustomTextsStatus } from "../engine/host.ts";
 import { TEMPLATE_MAX, templateForSave } from "./hearing/selection.ts";
 import { OFFICIAL_EXTENSIONS } from "./extensions/official.ts";
 import { activeExtensions, demoExtValues, extensionChapters, extensionFieldEdit, extensionViews, featureOf, fitsHousehold, hasValues } from "./extensions/run.ts";
@@ -3862,6 +3862,23 @@ export function App() {
                           onSave={edit}
                           customerNo={storedInfo !== null && storedInfo.sample === undefined ? storedInfo.customerNo : null}
                           aiIssued={{ store: aiHearing.store, householdId: openedId, readOnly: storedInfo?.readOnly === true, onOpen: openHearingPanel }}
+                          {...(storedInfo !== null && storedInfo.sample === undefined && !storedInfo.readOnly
+                            ? {
+                                // 外部AIへの提供に「同意しない」と答えた取り込みを承認した: 保存してから、正式の同意の記録に書く（0274）。
+                                // 書けなくても、本体の判定は取り込んだ答えを見て渡さない（AI との共有の画面で記録し直せる）
+                                onConsentRefused: (input: AiConsentInput) => {
+                                  const id = storedInfo.id;
+                                  void (async () => {
+                                    try {
+                                      if (!(await saveNow())) throw new Error("E_AI_NOT_SAVED");
+                                      setAiView(await host.ai.recordConsent(id, input));
+                                    } catch {
+                                      say("外部AIへの提供に「同意しない」と答えたことを、同意の記録に書けませんでした。この世帯は AI に渡しません。AI との共有の画面の「同意しなかったことを記録する」で記録してください");
+                                    }
+                                  })();
+                                },
+                              }
+                            : {})}
                           {...(host.hearingWeb !== undefined
                             ? {
                                 webProps: {

@@ -15,7 +15,7 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { CloseX, useEscClose } from "../../presentation/CloseX.tsx";
 import { version as APP_VERSION } from "../../../package.json";
-import type { HearingWebHost, SaveOutcome, SheetHost } from "../../engine/host.ts";
+import type { AiConsentInput, HearingWebHost, SaveOutcome, SheetHost } from "../../engine/host.ts";
 import type { WorkingHousehold } from "../input/household.ts";
 import { today } from "../report/assemble.ts";
 import { docRequests, docRequestTitles } from "../input/docRequests.ts";
@@ -24,7 +24,7 @@ import { WebRequests } from "./WebRequests.tsx";
 import { HEARING_EXCEL_SHOWN } from "./excelSwitch.ts";
 import type { OfficeHearing } from "./aiHearing.ts";
 import { markImported, onArrivals, pendingCount, sentAtText, type HearingTemplate } from "./web.ts";
-import { applyImport, approvalTime, CUSTOMER_NO_PATTERN, defaultSelection, defaultWorkModes, exportSheet, importSheet, randomBytes, sheetFor, SHEET_KINDS, withRequest, workChangeTexts, type CandidateView, type FieldView, type ImportView, type Issue, type SheetKind, type WorkChangeMode } from "./sheet.ts";
+import { applyImport, approvalTime, CUSTOMER_NO_PATTERN, externalAiRefusal, defaultSelection, defaultWorkModes, exportSheet, importSheet, randomBytes, sheetFor, SHEET_KINDS, withRequest, workChangeTexts, type CandidateView, type FieldView, type ImportView, type Issue, type SheetKind, type WorkChangeMode } from "./sheet.ts";
 
 interface Props {
   wh: WorkingHousehold;
@@ -269,7 +269,7 @@ function QuietFields({ list, fresh }: { list: readonly FieldView[]; fresh: boole
   );
 }
 
-export function ReviewPanel({ wh, view, onSave, onClose, heading, sentAt, received }: { wh: WorkingHousehold; view: ImportView; onSave: (w: WorkingHousehold) => void; onClose: (msg: string | null) => void; heading?: string; sentAt?: string; received?: string }) {
+export function ReviewPanel({ wh, view, onSave, onClose, heading, sentAt, received, onConsentRefused }: { wh: WorkingHousehold; view: ImportView; onSave: (w: WorkingHousehold) => void; onClose: (msg: string | null) => void; heading?: string; sentAt?: string; received?: string; onConsentRefused?: (input: AiConsentInput) => void }) {
   // 確かめている途中は Esc で閉じない（選んだ物を消さない。下の「事前ヒアリング・取り込む」にも Esc を渡さない）。やめるときは「キャンセル」
   useEscClose(null);
   const [sel, setSel] = useState<Set<string>>(() => defaultSelection(view));
@@ -286,6 +286,9 @@ export function ReviewPanel({ wh, view, onSave, onClose, heading, sentAt, receiv
   const approve = () => {
     const r = applyImport(wh, view, sel, approvalTime(), modes);
     onSave(r.wh);
+    // 外部AIへの提供に「同意しない」と答えていたら、正式の同意の記録に書く（下書きだけでは、事務所の設定で渡せてしまうため。0274）
+    const refusal = externalAiRefusal(view, sentAt ?? null);
+    if (refusal !== null) onConsentRefused?.(refusal);
     onClose(r.added + r.replaced === 0 && sel.size === 0 ? "取り込み済みにしました（入れた値はありません）" : `${r.added + r.replaced}件を現状に入れました（新規 ${r.added}件・変更 ${r.replaced}件）${r.skipped.length > 0 ? `。入れなかったもの: ${r.skipped.join("、")}` : ""}`);
   };
   const shown = view.candidates.filter((c) => c.kind !== "noAnswer");
@@ -461,6 +464,11 @@ export function ReviewPanel({ wh, view, onSave, onClose, heading, sentAt, receiv
           {view.consents.some((c) => c.kind === "externalAi") ? "" : "・外部AIへの提供は回答なし"}（承認すると同意の記録の下書きに入ります）
         </p>
       ) : null}
+      {externalAiRefusal(view, null) !== null ? (
+        <p class="rp-note warn" data-hearing-ai-refused>
+          お客さまは外部AIへの提供に「同意しない」と答えています。承認すると、同意しなかったことを同意の記録に書きます（取り方は「ヒアリングシートの同意欄」）。この世帯は、事務所の設定にかかわらず AI に渡せなくなります。
+        </p>
+      ) : null}
       {shown.length === 0 ? (
         <p class="rp-note" data-hearing-nothing>
           入れる値はありません（どれも回答が無いか、今の値と同じです）。「取り込み済みにする」で、メモ・同意の記録と、取り込んだことだけを残します。
@@ -488,7 +496,13 @@ export function HearingTools({
   aiIssued,
   customerNo = null,
   excel = HEARING_EXCEL_SHOWN,
+  onConsentRefused,
 }: Props & {
+  /**
+   * 取り込みを承認したとき、お客さまが外部AIへの提供に「同意しない」と答えていたら呼ぶ（正式の同意の記録に書く。0274）。
+   * 本体の同意の記録を書ける画面（保存した世帯）でだけ渡す
+   */
+  onConsentRefused?: (input: AiConsentInput) => void;
   webProps?: WebProps;
   /**
    * AI が発行した URL（AI からの発行を受けられる画面だけ。Web のヒアリングを使える画面でだけ使う。0222 の追記 2026-11-20）: 事務所データ・
@@ -614,6 +628,7 @@ export function HearingTools({
           wh={wh}
           view={view}
           onSave={(w) => onSave(webImport !== null ? markImported(w, webImport.id, approvalTime()) : w)}
+          {...(onConsentRefused !== undefined ? { onConsentRefused } : {})}
           {...(webImport !== null ? { heading: `事前ヒアリングの取り込み（URL の回答・${webImport.id}）` } : {})}
           {...(webImport?.sentAt != null ? { sentAt: webImport.sentAt } : {})}
           {...(webImport?.received != null ? { received: webImport.received } : {})}

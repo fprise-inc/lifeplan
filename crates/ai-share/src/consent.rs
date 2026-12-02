@@ -229,6 +229,164 @@ pub fn current_external_ai(records: &[ConsentRecord]) -> Option<ConsentRef> {
         })
 }
 
+/// ヒアリング（URL・Excel）の外部AIへの提供の同意欄の答え（世帯ファイルの本文の `hearing` 区画。画面が書く下書き。0274）
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HearingAnswer {
+    /// `given` か `refused`
+    pub decision: ConsentDecision,
+    /// 取り込みを承認した日時（取り込んだ答え）か、受け取った日時（受け取っただけの答え）。時差つきの ISO 8601
+    pub at: String,
+    /// 依頼番号（R-XXXXXX。分かれば）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<String>,
+    /// 受け取っただけで、まだ取り込んでいない答えか
+    pub pending: bool,
+    #[serde(skip)]
+    at_ms: i64,
+}
+
+/// ヒアリングの同意欄の、外部AIへの提供の問いの鍵（`hearing/src/web/packet.ts` の `AI_CONSENT_KEY`）
+pub const HEARING_EXTERNAL_AI_KEY: &str = "hs.consent.externalAi";
+
+/// 読む行の上限（世帯ファイルの本文は画面が書くので、大きすぎても読みすぎない）
+const MAX_HEARING_ROWS: usize = 1000;
+
+fn hearing_decision(s: Option<&str>) -> Option<ConsentDecision> {
+    match s? {
+        "given" => Some(ConsentDecision::Given),
+        "refused" => Some(ConsentDecision::Refused),
+        _ => None,
+    }
+}
+
+/// ヒアリングの外部AIへの提供の答えのうち、いちばん新しいもの（0274）。読むのは次の2つ:
+/// - 取り込んだ答え: `hearing.consents`（`kind: externalAi`。取り込みを承認した日時 `at`）
+/// - 受け取っただけの答え: `hearing.web[].received.answers` の `hs.consent.externalAi`（受け取った日時 `received.at`）
+///
+/// 日時が読めない答えはいちばん古いとみる。同じ日時なら「同意しない」を新しいとみる（止める向き）
+pub fn latest_hearing_external_ai(
+    body: &serde_json::Map<String, serde_json::Value>,
+) -> Option<HearingAnswer> {
+    use serde_json::Value;
+    let hearing = body.get("hearing")?;
+    let str_of = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(str::to_owned);
+    let mut out: Vec<HearingAnswer> = Vec::new();
+    for c in hearing
+        .get("consents")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .take(MAX_HEARING_ROWS)
+    {
+        if c.get("kind").and_then(Value::as_str) != Some("externalAi") {
+            continue;
+        }
+        let (Some(decision), Some(at)) = (
+            hearing_decision(c.get("decision").and_then(Value::as_str)),
+            str_of(c, "at"),
+        ) else {
+            continue;
+        };
+        // 日時の読めない答えは、いちばん古いとみる（捨てない。断りを日時の形で落とさないため）
+        let at_ms = crate::clock::parse_iso8601_ms(&at).unwrap_or(i64::MIN);
+        out.push(HearingAnswer {
+            decision,
+            at,
+            request_id: c.get("hearingRef").and_then(|r| str_of(r, "requestId")),
+            pending: false,
+            at_ms,
+        });
+    }
+    for e in hearing
+        .get("web")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .take(MAX_HEARING_ROWS)
+    {
+        let Some(received) = e.get("received") else {
+            continue;
+        };
+        let answer = received
+            .get("answers")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .take(MAX_HEARING_ROWS)
+            .find(|a| {
+                a.get("key").and_then(Value::as_str) == Some(HEARING_EXTERNAL_AI_KEY)
+                    && a.get("index").is_none_or(Value::is_null)
+            });
+        let Some(a) = answer.filter(|a| a.get("status").and_then(Value::as_str) == Some("value"))
+        else {
+            continue;
+        };
+        let (Some(decision), Some(at)) = (
+            hearing_decision(
+                a.get("raw")
+                    .and_then(|r| r.get("text"))
+                    .and_then(Value::as_str),
+            ),
+            str_of(received, "at"),
+        ) else {
+            continue;
+        };
+        // 日時の読めない答えは、いちばん古いとみる（捨てない。断りを日時の形で落とさないため）
+        let at_ms = crate::clock::parse_iso8601_ms(&at).unwrap_or(i64::MIN);
+        out.push(HearingAnswer {
+            decision,
+            at,
+            request_id: e.get("record").and_then(|r| str_of(r, "requestId")),
+            pending: e.get("state").and_then(Value::as_str) != Some("imported"),
+            at_ms,
+        });
+    }
+    out.into_iter()
+        .max_by_key(|h| (h.at_ms, h.decision == ConsentDecision::Refused))
+}
+
+/// ヒアリングで「同意しない」と答えたことが、今の状態を決めるか（0274）: ヒアリングのいちばん新しい外部AIへの提供の答えが「同意しない」で、
+/// その後に、この事務所で正式の「同意あり」を記録していない。正式の記録の日時が読めないときは、後に記録したとみない（止める向き）
+pub fn hearing_refusal(
+    records: &[ConsentRecord],
+    body: &serde_json::Map<String, serde_json::Value>,
+) -> Option<HearingAnswer> {
+    let h = latest_hearing_external_ai(body).filter(|h| h.decision == ConsentDecision::Refused)?;
+    let given_after = records.iter().any(|r| {
+        r.kind == ConsentKind::ExternalAi
+            && r.origin == ConsentOrigin::ThisOffice
+            && r.decision == ConsentDecision::Given
+            && crate::clock::parse_iso8601_ms(&r.recorded_at).is_some_and(|t| t > h.at_ms)
+    });
+    (!given_after).then_some(h)
+}
+
+/// 外部AIへの提供の同意の今の状態に、ヒアリングで「同意しない」と答えたことを重ねたもの（0274）。
+/// 正式の記録（`consents`）の今の状態を土台に、ヒアリングで断った後に正式の「同意あり」が無ければ「同意しない」とみる（止める向きだけ。
+/// 正式の記録が「同意しない」「撤回」なら、そのまま）。画面の共有・まとめて渡す・接続口の判定は、すべてこの状態で決める
+pub fn effective_external_ai(
+    records: &[ConsentRecord],
+    body: &serde_json::Map<String, serde_json::Value>,
+) -> Option<ConsentRef> {
+    let formal = current_external_ai(records);
+    match hearing_refusal(records, body) {
+        Some(h)
+            if formal
+                .as_ref()
+                .is_none_or(|c| c.decision == ConsentDecision::Given) =>
+        {
+            Some(ConsentRef {
+                decision: ConsentDecision::Refused,
+                record_id: format!("hearing:{}", h.request_id.as_deref().unwrap_or("")),
+                documents: false,
+                notes: false,
+            })
+        }
+        _ => formal,
+    }
+}
+
 /// `YYYY-MM-DD` として正しいか（暦として成り立つか）
 pub fn is_date(s: &str) -> bool {
     let b = s.as_bytes();
@@ -271,6 +429,16 @@ pub fn new_external_ai_record(
     today: &str,
     now: &str,
 ) -> Result<ConsentRecord, &'static str> {
+    new_external_ai_record_from(current_external_ai(existing), input, today, now)
+}
+
+/// `new_external_ai_record` と同じ。`current` は今の状態（帳面は、ヒアリングで「同意しない」と答えたことを含めた状態を渡す。0274）
+pub fn new_external_ai_record_from(
+    current: Option<ConsentRef>,
+    input: &ExternalAiConsentInput,
+    today: &str,
+    now: &str,
+) -> Result<ConsentRecord, &'static str> {
     if !is_date(&input.obtained_on) {
         return Err("E_AI_CONSENT_DATE");
     }
@@ -281,7 +449,6 @@ pub fn new_external_ai_record(
     if !input.fp_confirmed {
         return Err("E_AI_CONSENT_FP_CONFIRM");
     }
-    let current = current_external_ai(existing);
     let current_decision = current.as_ref().map(|c| c.decision);
     let external_ai = match input.decision {
         ConsentDecision::Given => {
