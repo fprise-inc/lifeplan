@@ -114,7 +114,8 @@ function controlOf(it: MovableItem, now: ItemValue): Record<string, unknown> {
   }
 }
 
-const fromFields = (it: MovableItem): boolean => it.key.startsWith("field:");
+/** 入力の欄から作った項目か（対策の「物価の上昇率」は前提条件の欄と同じキーだが、対策の項目として既定の一覧に出す。0271） */
+const fromFields = (it: MovableItem): boolean => it.control.kind === "field";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 

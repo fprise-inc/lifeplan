@@ -6,4 +6,6 @@ useDefault = true
 description = "試験用の見本（鍵は架空の文字列から作った試験用の値で、秘密ではない。各見本の keys.txt を参照）"
 paths = [
   '''^crates/household-store/tests/fixtures/shared-format/''',
+  # この PC のデータフォルダの見本（試験用の親鍵は keychain.txt。中身は架空。0266）
+  '''^crates/household-store/tests/fixtures/data-folder/''',
 ]

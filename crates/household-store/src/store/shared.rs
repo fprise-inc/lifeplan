@@ -451,6 +451,21 @@ impl Shared {
         self.write_statement_dict_of(me, &next)
     }
 
+    /// 完全削除する世帯で覚えた行を、共有フォルダの全員（外したメンバーを含む）の明細の辞書のファイルから外す（0268）。
+    /// ほかのメンバーのファイルも書く（メンバーを外すときと同じく、今の親鍵で書く）。同じころにそのメンバーが自分のファイルを書いて
+    /// 行が戻っても、世帯がもう無いので、読むときに使わない（[`super::Store`] の statement_merged）
+    pub(super) fn forget_household_in_dicts(&self, id: &str) -> Result<(), StoreError> {
+        for owner in self.dict_owners() {
+            let Some(mut v) = self.read_statement_dict_of(&owner) else {
+                continue;
+            };
+            if crate::statement_dict::forget_households(&mut v, |h| h == id) {
+                self.write_statement_dict_of(&owner, &v)?;
+            }
+        }
+        Ok(())
+    }
+
     /// 入れ替えの後も前の時代の親鍵のまま残った世帯の札・明細の辞書を、今の親鍵で書き直す。
     /// 前の親鍵は30日で名簿から消すので、その前に今の時代へ移さないと、札（一覧に出ない）・辞書（覚えた行）が開けなくなる。
     /// `only_dict_of` を渡すと、そのメンバーの明細の辞書だけ（自分のファイルを自分で書き直す。ふだんはこちら）。

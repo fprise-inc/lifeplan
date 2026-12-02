@@ -73,6 +73,7 @@ fn entry(key: &str, category: &str, at: &str) -> DictionaryEntry {
         at: at.into(),
         by: Some("呼んだ側の値は使わない".into()),
         removed: false,
+        from: vec![],
     }
 }
 

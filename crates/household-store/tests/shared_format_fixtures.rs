@@ -535,6 +535,8 @@ fn regenerate_shared_fixture() {
             at: "2026-10-21T11:00:00Z".into(),
             by: Some(MEMBER_A.into()),
             removed: false,
+            // 覚えた世帯（0.4 から。0268）
+            from: vec![HOUSEHOLD.into()],
         }],
         formats: vec![LearnedFormat {
             fingerprint: "0".repeat(64),

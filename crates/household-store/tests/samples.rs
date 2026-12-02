@@ -1713,7 +1713,7 @@ fn office_data_0_3_opens_and_is_written_as_0_4_with_groups() {
     );
     assert_eq!(shelf(&s)[&own.id].0, "前からの見本");
     assert_eq!(shelf(&s)[&e.id].0, "ひとり親と子2人・30代");
-    // 次に書くとき（見本を作る）に 0.4 で書き、一覧の欄にグループの欄が入る
+    // 次に書くとき（見本を作る）に今の版（0.4 以降）で書き、一覧の欄にグループの欄が入る
     let g = make(
         &s,
         SampleRequest {
@@ -1725,7 +1725,7 @@ fn office_data_0_3_opens_and_is_written_as_0_4_with_groups() {
         s.office_version_for_test().unwrap(),
         household_store::OFFICE_FORMAT_VERSION
     );
-    assert_eq!(household_store::OFFICE_FORMAT_VERSION, "0.4");
+    assert!(household_store::OFFICE_KNOWN.contains(&"0.4"));
     let office = s.office_json_for_test().unwrap();
     assert_eq!(office["households"][&g.id]["sample"]["group"], "セミナー用");
     assert!(office["households"][&own.id]["sample"]
