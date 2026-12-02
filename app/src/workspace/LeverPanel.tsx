@@ -20,7 +20,7 @@ export interface AgeSlider {
   stepText: (v: number) => string;
 }
 
-/** 金額: 1万円の刻みのスライダー（値＝円）と、横の数値の欄（万円） */
+/** 金額: 刻み（月額は5,000円。0272）のスライダー（値＝円）と、横の数値の欄（万円。0.1万円＝1,000円単位） */
 export interface AmountSlider {
   kind: "amount";
   min: number;
@@ -347,7 +347,6 @@ export function LeverCard(p: LeverCardProps) {
                   />
                   <div class="range-scale">
                     <span>{sl.tick(sl.min)}</span>
-                    <span class="amt-step">1万円ずつ</span>
                     <span>{sl.tick(sl.max)}</span>
                   </div>
                 </>

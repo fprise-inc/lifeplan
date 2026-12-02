@@ -445,7 +445,6 @@ function Levers(p: LeversProps) {
               ) : (
                 <div class="range-scale">
                   <span>{tickText(it.key, min)}</span>
-                  <span class="amt-step">1万円ずつ</span>
                   <span>{tickText(it.key, max)}</span>
                 </div>
               )}

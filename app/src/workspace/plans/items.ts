@@ -68,13 +68,37 @@ export type ItemValue = number | string | boolean | MixPart[] | RateShift | Rate
 /** 差分の向き先（0008 の5）: 物・構成員・プランの前提 */
 export type DiffTarget = { object: string } | { member: string } | { plan: "assumptions" };
 
-/** 金額のスライダーの刻み（1万円。月額は月1万円、年額は年1万円） */
+/**
+ * 金額のスライダーの範囲の端をそろえる単位で、年額・一時の額のスライダーの刻み（1万円）。範囲の端は月額でも1万円の倍数にそろえる
+ * （端の数字を「月20万」のように出すため）
+ */
 export const AMOUNT_STEP = 10_000;
+/**
+ * 月額のスライダーの細かい刻み（5,000円。0272）。毎月の生活費は1万円では粗すぎ（FP の声）、1,000円では目盛りが多すぎて動かしにくい。
+ * 端は1万円の倍数なので、刻みの位置は5,000円の倍数になる。1,000円単位の額は横の数値の欄で入れる
+ */
+export const MONTHLY_AMOUNT_STEP = 5_000;
+/** 月額のスライダーを5,000円の刻みにする幅の上限（20万円＝40目盛り。これより広い幅は1万円の刻みにして、目盛りを増やしすぎない。0272） */
+export const MONTHLY_FINE_SPAN = 200_000;
+/**
+ * 金額のスライダーの刻み（0272）: 月額で幅が20万円までなら5,000円、それ以外（幅の広い月額・年額・一時の額）は1万円。
+ * 1目盛りがその項目のふつうの値の5%ほどに収まり、端から端までの目盛りがおよそ40までになるように
+ */
+export const amountStepOf = (per: "月" | "年" | "" | undefined, span: number): number => (per === "月" && span <= MONTHLY_FINE_SPAN ? MONTHLY_AMOUNT_STEP : AMOUNT_STEP);
+/** 住宅ローンの借入額・繰上返済のスライダーの刻み（10万円。0272。1万円では2,000〜3,000目盛りになり、狙った額に止められない。細かい額は数値の欄で） */
+export const LOAN_AMOUNT_STEP = 100_000;
+/**
+ * 配偶者の年収のスライダーの刻み（5万円。0272。1万円では600〜1,600目盛りになる。5万円なら120〜320目盛りで、1目盛りはパートの年収100万円の5%。
+ * 130万円・150万円・160万円の壁はスライダーで止まれ、106万円・123万円は数値の欄で入れる）
+ */
+export const WORK_ANNUAL_STEP = 50_000;
+/** NISA の積立額のスライダーの上の端の下限（月10万円＝つみたて投資枠の上限。0272。見本の目盛りが5万円までの世帯でも、ここまで動かせる） */
+export const NISA_MONTHLY_REACH = 100_000;
 
 export type Control =
   /** 年齢のスライダー（対策の固定の項目のうち、働く最後の年齢・年金の受け取り開始）。1歳ずつ動き、目盛りの数字は ticks だけ出す */
   | { kind: "age"; min: number; max: number; ticks: number[]; tick: (v: number) => string }
-  /** 円などの数のスライダー（金額は1万円の刻み。per は月額・年額の別） */
+  /** 円などの数のスライダー（刻みは amountStepOf〔月額で幅20万円まで5,000円、ほか1万円〕、借入額・繰上返済は10万円。per は月額・年額の別） */
   | { kind: "range"; min: number; max: number; step: number; ticks: number[]; tick: (v: number) => string; per?: "月" | "年" | "" }
   /** 率のスライダー（10進の文字列）。limit は入れてよい範囲（パーセント。AI の候補などスライダーの外から来た値を確かめる。0098） */
   | { kind: "rate"; min: string; max: string; step: string; limit?: PctRange }
@@ -93,9 +117,9 @@ export type Control =
    * （入力で段階ごとに選んだ物。そのまま）
    */
   | { kind: "choice"; options: { value: string; label: string }[] }
-  /** 働き方の種類（選ぶ）と年収（1万円の刻みのスライダーと数値の欄）。estimate は種類を選び直したときの年収の目安 */
-  | { kind: "work"; options: Option[]; max: number; estimate: (type: string) => number }
-  /** 入力の欄と同じ形の数値の欄（金額の欄は、1万円の刻みのスライダーも付ける） */
+  /** 働き方の種類（選ぶ）と年収（step〔5万円〕の刻みのスライダーと、1,000円単位の数値の欄）。estimate は種類を選び直したときの年収の目安 */
+  | { kind: "work"; options: Option[]; max: number; step: number; estimate: (type: string) => number }
+  /** 入力の欄と同じ形の数値の欄（金額の欄は、月額5,000円・年額と一時の額1万円の刻みのスライダーも付ける） */
   | { kind: "field"; field: FieldDef; slider?: { min: number; max: number; step: number; per: "月" | "年" | "" } };
 
 export interface MovableItem {
@@ -140,7 +164,9 @@ export interface Catalog {
 }
 
 const jsonSame = (a: ItemValue, b: ItemValue) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
-const manText = (n: number) => `${group(Math.round(n / 10000))}万円`;
+/** 金額の文（万円。1万円未満の端数は万円の小数1桁〔amountText〕。数値の欄で1,000円単位に入れた額を丸めて見せないように。0272） */
+const manText = (n: number) => amountText(Math.round(n));
+// 率の項目の値の文は % の小数3桁まで（数値の欄で 0.475% と入れた値を 0.48% と見せない。余分な0は付けない。0272）
 const ymText = (ym: string) => `${Number(ym.slice(0, 4))}年${Number(ym.slice(5))}月`;
 const MAN = 10000;
 
@@ -156,6 +182,13 @@ export function amountRange(min: number, max: number, ...include: (number | null
 export function fieldAmountRange(basis: "monthly" | "annual" | "once", now: number | null): { min: number; max: number } {
   const floor = basis === "monthly" ? 100_000 : 1_000_000;
   return amountRange(0, Math.max(floor, (now ?? 0) * 2));
+}
+
+/** 金額の欄のスライダー（範囲・刻み・月額か年額か）。刻みは amountStepOf（月額で幅が20万円までなら5,000円。0272） */
+export function fieldSlider(basis: "monthly" | "annual" | "once", now: number | null): { min: number; max: number; step: number; per: "月" | "年" | "" } {
+  const r = fieldAmountRange(basis, now);
+  const per = basis === "monthly" ? "月" : basis === "annual" ? "年" : "";
+  return { ...r, step: amountStepOf(per, r.max - r.min), per };
 }
 
 // ---- 対策の固定の項目（今までの主画面のスライダー）----
@@ -339,7 +372,7 @@ function leverItems(wh: WorkingHousehold, selfId: string, demo: DemoHousehold | 
     }
     return { member: selfId };
   };
-  // 年齢は1歳ずつ、金額（NISA・生活費）は1万円の刻みのスライダー。範囲は目盛りの最小から最大まで（今の考え方のまま）
+  // 年齢は1歳ずつ、金額（NISA・生活費。月額）は幅が20万円までなら5,000円の刻みのスライダー（0272）。範囲は目盛りの最小から最大まで（今の考え方のまま）
   const controlOf = (k: LeverKey): Control => {
     const tick = (v: number) => leverTick(k, v);
     if (k === "retireAge") {
@@ -350,8 +383,9 @@ function leverItems(wh: WorkingHousehold, selfId: string, demo: DemoHousehold | 
       const self = h.members.find((m) => m.id === selfId) ?? null;
       return pensionAgeControl(steps[k], tick, self, wh.request.input.baseMonth, self !== null && pensionStarted(wh.request, selfId), base.pensionAge ?? 65);
     }
-    const r = amountRange(Math.min(...steps[k]), Math.max(...steps[k]));
-    return { kind: "range", min: r.min, max: r.max, step: AMOUNT_STEP, ticks: steps[k], tick, per: "月" };
+    // NISA は見本の目盛りによらず、月10万円（つみたて投資枠の上限）まで動かせる（0272）
+    const r = amountRange(Math.min(...steps[k]), Math.max(...steps[k], k === "nisaMonthly" ? NISA_MONTHLY_REACH : 0));
+    return { kind: "range", min: r.min, max: r.max, step: amountStepOf("月", r.max - r.min), ticks: steps[k], tick, per: "月" };
   };
   return LEVER_KEYS.filter((k) => base[k] !== undefined).map((k) => ({
     key: `lever:${k}`,
@@ -504,7 +538,7 @@ function spouseWorkItem(wh: WorkingHousehold): MovableItem[] {
       group: "対策",
       builtin: false,
       phase: "field",
-      control: { kind: "work", options, max: amountRange(0, Math.max(6_000_000, now.annual * 2)).max, estimate },
+      control: { kind: "work", options, max: Math.ceil(Math.max(6_000_000, now.annual * 2) / WORK_ANNUAL_STEP) * WORK_ANNUAL_STEP, step: WORK_ANNUAL_STEP, estimate },
       read: (w) => spouseWorkNow(w, m.id),
       apply: (w, v) => (v !== null && typeof v === "object" && !Array.isArray(v) && "annual" in v ? applySpouseWork(w, m, v as WorkValue) : w),
       text: workText,
@@ -566,7 +600,7 @@ function inflationItem(wh: WorkingHousehold, stages: StageDef[]): MovableItem[] 
       control: { kind: "rate", min: lo, max: hi, step: INFLATION_SLIDER.step, limit: GROWTH_RANGE },
       read,
       apply: (w, v) => (typeof v !== "string" || sameRate(v, read(w)) ? w : f.set(w, v)),
-      text: (v) => (typeof v === "string" ? `年${pctText(v, 1)}` : "—"),
+      text: (v) => (typeof v === "string" ? `年${pctText(v, 3)}` : "—"),
       same: (a, b) => (typeof a === "string" && typeof b === "string" ? sameRate(a, b) : a === b),
       note: (_v, o) => inflationNote(o?.view ?? wh),
     },
@@ -712,7 +746,7 @@ function investItems(wh: WorkingHousehold): MovableItem[] {
         else delete a.returnShifts;
         return { ...w, request };
       },
-      text: (v) => (typeof v === "string" ? `年${pctText(v, 1)}` : "—"),
+      text: (v) => (typeof v === "string" ? `年${pctText(v, 3)}` : "—"),
       same: (a, b) => (typeof a === "string" && typeof b === "string" ? sameRate(a, b) : a === b),
       note: () => "運用する口座の利回りを、どの口座も同じ幅だけ動かします",
     },
@@ -796,7 +830,7 @@ function investItems(wh: WorkingHousehold): MovableItem[] {
         if (cmpRate(v, "0") <= 0) return d.method === "rate" ? mutate(w, (_h, r) => setDrawdown(r, { ...d, method: "none" })) : w;
         return mutate(w, (_h, r) => setDrawdown(r, { ...d, method: "rate", rate: v, startAge: d.method === "none" ? drawdownStartDefault(w.request) : d.startAge }));
       },
-      text: (v) => (typeof v === "string" ? (cmpRate(v, "0") <= 0 ? "予定なし" : `年${pctText(v, 1)}`) : "—"),
+      text: (v) => (typeof v === "string" ? (cmpRate(v, "0") <= 0 ? "予定なし" : `年${pctText(v, 3)}`) : "—"),
       same: (a, b) => (typeof a === "string" && typeof b === "string" ? sameRate(a, b) : a === b),
       note: () => "その年の初めの金融資産に対する率",
     },
@@ -827,7 +861,7 @@ function surplusItems(wh: WorkingHousehold): MovableItem[] {
         if (typeof v !== "string" || sameRate(v, ratioNow(w))) return w;
         return { ...w, request: setSurplusRatio(w.request, cmpRate(v, "1") >= 0 ? null : v) };
       },
-      text: (v) => (typeof v !== "string" ? "—" : cmpRate(v, "1") >= 0 ? "100%（全部貯まる）" : pctText(v, 0)),
+      text: (v) => (typeof v !== "string" ? "—" : cmpRate(v, "1") >= 0 ? "100%（全部貯まる）" : pctText(v, 3)),
       same: (a, b) => (typeof a === "string" && typeof b === "string" ? sameRate(a, b) : a === b),
       note: () => "黒字の年だけ、貯まらない分を「ゆとりの支出」として支出に入れます（赤字の年・退職金などの一時金・取り崩しの計画がある年は対象外）",
     },
@@ -869,7 +903,7 @@ function loanItems(wh: WorkingHousehold): MovableItem[] {
         group: "よく使う",
         builtin: false,
         phase: "field",
-        control: { kind: "range", min, max, step: AMOUNT_STEP, ticks: [min, p, max], tick: (v) => `${group(v / MAN)}万`, per: "" },
+        control: { kind: "range", min, max, step: LOAN_AMOUNT_STEP, ticks: [min, p, max], tick: (v) => `${group(v / MAN)}万`, per: "" },
         read: (w) => find(w, d.id)?.principal ?? null,
         apply: (w, v) =>
           typeof v !== "number"
@@ -895,7 +929,7 @@ function loanItems(wh: WorkingHousehold): MovableItem[] {
         group: "よく使う",
         builtin: false,
         phase: "field",
-        control: { kind: "range", min: 0, max, step: AMOUNT_STEP, ticks: [0, max], tick: (v) => `${group(v / MAN)}万`, per: "" },
+        control: { kind: "range", min: 0, max, step: LOAN_AMOUNT_STEP, ticks: [0, max], tick: (v) => `${group(v / MAN)}万`, per: "" },
         read: () => 0,
         apply: (w, v) =>
           typeof v !== "number" || v <= 0
@@ -913,7 +947,7 @@ function loanItems(wh: WorkingHousehold): MovableItem[] {
     if (outlook !== null) out.push(outlook);
     const r0 = d.rateSchedule[0]?.rate;
     if (r0 !== undefined) {
-      const later = d.rateSchedule.slice(1).map((s) => `${(resolveTimepoint(h, s.from) ?? "").slice(0, 4)}年から${pctText(s.rate)}`);
+      const later = d.rateSchedule.slice(1).map((s) => `${(resolveTimepoint(h, s.from) ?? "").slice(0, 4)}年から${pctText(s.rate, 3)}`);
       out.push({
         key: `loan:${d.id}:rate`,
         item: "debt.rateSchedule",
@@ -935,13 +969,13 @@ function loanItems(wh: WorkingHousehold): MovableItem[] {
             if (x !== undefined) for (const s of x.rateSchedule) s.rate = nonNegative(addRate(s.rate, delta));
           });
         },
-        text: (v) => (typeof v === "string" ? `当初${pctText(v)}` : "—"),
+        text: (v) => (typeof v === "string" ? `当初${pctText(v, 3)}` : "—"),
         same: (a, b) => typeof a === "string" && typeof b === "string" ? sameRate(a, b) : a === b,
         note: (v) => {
           if (later.length === 0) return d.rateSchedule[0]?.type === "variable" ? "変動金利" : null;
           if (typeof v !== "string" || sameRate(v, r0)) return `金利の段階: ${later.join("・")}`;
           const delta = subRate(v, r0);
-          const moved = d.rateSchedule.slice(1).map((s) => `${(resolveTimepoint(h, s.from) ?? "").slice(0, 4)}年から${pctText(nonNegative(addRate(s.rate, delta)))}`);
+          const moved = d.rateSchedule.slice(1).map((s) => `${(resolveTimepoint(h, s.from) ?? "").slice(0, 4)}年から${pctText(nonNegative(addRate(s.rate, delta)), 3)}`);
           return `金利の段階も同じ幅で動かします: ${moved.join("・")}`;
         },
       });
@@ -1221,7 +1255,7 @@ function fieldItems(wh: WorkingHousehold, stages: StageDef[], skip: Set<string>)
             group: stageLabel,
             builtin: false,
             phase: "field",
-            control: { kind: "field", field: f, ...(f.kind === "yen" ? { slider: { ...fieldAmountRange(f.basis, numberOr(f.get(wh).value)), step: AMOUNT_STEP, per: f.basis === "monthly" ? ("月" as const) : f.basis === "annual" ? ("年" as const) : ("" as const) } } : {}) },
+            control: { kind: "field", field: f, ...(f.kind === "yen" ? { slider: fieldSlider(f.basis, numberOr(f.get(wh).value)) } : {}) },
             read: (w) => f.get(w).value as ItemValue,
             apply: (w, v) => f.set(w, v as number | string | null),
             text: (v) => fieldText(f, v),

@@ -14,7 +14,7 @@ import { fromRequest, type WorkingHousehold } from "../src/workspace/input/house
 import { LeverCard, type LeverRow } from "../src/workspace/LeverPanel.tsx";
 import { bandModel, CURRENT, planLetters } from "../src/workspace/plans/band.ts";
 import { ItemRow, manInputText, parseManInput } from "../src/workspace/plans/ItemControls.tsx";
-import { AMOUNT_STEP, amountRange, buildCatalog, fieldAmountRange, leverSteps, type Catalog } from "../src/workspace/plans/items.ts";
+import { AMOUNT_STEP, amountRange, amountStepOf, buildCatalog, fieldAmountRange, leverSteps, MONTHLY_AMOUNT_STEP, type Catalog } from "../src/workspace/plans/items.ts";
 import { applyValues, savePlan, type Values } from "../src/workspace/plans/plans.ts";
 import { toPresentation } from "../src/workspace/present.ts";
 import { readLevers } from "../src/workspace/levers.ts";
@@ -169,17 +169,18 @@ describe("グラフの年: カーソルで○と表示、クリックで固定",
   });
 });
 
-describe("金額のスライダーは1万円の刻み", () => {
-  it("NISAの積立額・生活費は月1万円の刻み。範囲は目盛りの最小から最大まで（今の考え方のまま）", () => {
+describe("金額のスライダーの刻み（月額で幅が20万円までは5,000円、ほかは1万円。0272）", () => {
+  it("NISAの積立額・生活費は月5,000円の刻み。範囲は目盛りの最小から最大まで（今の考え方のまま。端は1万円の倍数）", () => {
     const steps = leverSteps(demoHousehold("salariedCoupleTwoKids")!, readLevers(demo.wh.request, demo.selfId));
     for (const k of ["nisaMonthly", "livingMonthly"] as const) {
       const c = demo.cat.byKey.get(`lever:${k}`)!.control;
       expect(c.kind).toBe("range");
       if (c.kind !== "range") continue;
-      expect(c.step).toBe(10_000);
+      expect(c.step).toBe(5_000);
       expect(c.per).toBe("月");
       expect(c.min).toBe(Math.floor(Math.min(...steps[k]) / 10_000) * 10_000);
-      expect(c.max).toBe(Math.ceil(Math.max(...steps[k]) / 10_000) * 10_000);
+      // NISA は見本の目盛りによらず月10万円まで（0272）
+      expect(c.max).toBe(Math.max(Math.ceil(Math.max(...steps[k]) / 10_000) * 10_000, k === "nisaMonthly" ? 100_000 : 0));
     }
   });
 
@@ -196,7 +197,7 @@ describe("金額のスライダーは1万円の刻み", () => {
     }
   });
 
-  it("どのモデル世帯でも、金額のスライダー（借入額・繰上返済・金額の欄）は1万円の刻み。割合・年はそのまま", () => {
+  it("どのモデル世帯でも、金額のスライダーは月額で幅が20万円までなら5,000円、ほか（幅の広い月額・借入額・繰上返済・年額の欄）は1万円の刻みで、端は1万円の倍数。割合・年はそのまま", () => {
     const ids = readdirSync(join(REPO_DIR, "data", "modelHouseholds")).filter((f) => f.endsWith(".json")).map((f) => f.replace(/\.json$/, ""));
     let ranges = 0;
     let yenFields = 0;
@@ -209,13 +210,16 @@ describe("金額のスライダーは1万円の刻み", () => {
         const c = it.control;
         if (c.kind === "range") {
           ranges++;
-          expect(c.step, it.key).toBe(AMOUNT_STEP);
+          // 住宅ローンの借入額・繰上返済は10万円（0272）
+          const loan = /^loan:.+:(principal|prepay)$/.test(it.key);
+          expect(c.step, it.key).toBe(loan ? 100_000 : c.per === "月" && c.max - c.min <= 200_000 ? MONTHLY_AMOUNT_STEP : AMOUNT_STEP);
+          if (!loan) expect(c.step, it.key).toBe(amountStepOf(c.per, c.max - c.min));
           expect(c.min % AMOUNT_STEP, it.key).toBe(0);
           expect(c.max % AMOUNT_STEP, it.key).toBe(0);
         }
         if (c.kind === "field" && c.field.kind === "yen") {
           yenFields++;
-          expect(c.slider?.step, it.key).toBe(AMOUNT_STEP);
+          expect(c.slider?.step, it.key).toBe(c.field.basis === "monthly" && c.slider!.max - c.slider!.min <= 200_000 ? MONTHLY_AMOUNT_STEP : AMOUNT_STEP);
           expect(c.slider?.per, it.key).toBe(c.field.basis === "monthly" ? "月" : c.field.basis === "annual" ? "年" : "");
         }
         if (c.kind === "field" && c.field.kind !== "yen") expect(c.slider, it.key).toBeUndefined();
@@ -236,12 +240,19 @@ describe("金額のスライダーは1万円の刻み", () => {
     expect(fieldAmountRange("once", 300_000)).toEqual({ min: 0, max: 1_000_000 });
   });
 
-  it("数値の欄: 万円で入れ、1万円単位に丸める（全角・カンマも可。マイナス・文字は読まない）", () => {
+  it("数値の欄: 万円で入れ、0.1万円＝1,000円単位に丸める（全角・カンマも可。マイナス・文字は読まない。0272）", () => {
     expect(parseManInput("28")).toBe(280_000);
     expect(parseManInput("２８")).toBe(280_000);
     expect(parseManInput("1,200")).toBe(12_000_000);
-    expect(parseManInput("3.4")).toBe(30_000);
-    expect(parseManInput("3.5")).toBe(40_000);
+    expect(parseManInput("3.4")).toBe(34_000);
+    expect(parseManInput("3.5")).toBe(35_000);
+    expect(parseManInput("25.5")).toBe(255_000);
+    expect(parseManInput("２５．５")).toBe(255_000);
+    // 1,000円未満は四捨五入（浮動小数点を使わない: 25.35 は 253,500円 → 254,000円）
+    expect(parseManInput("25.35")).toBe(254_000);
+    expect(parseManInput("25.349")).toBe(253_000);
+    expect(parseManInput("0.1")).toBe(1_000);
+    expect(parseManInput("0.04")).toBe(0);
     expect(parseManInput("-3")).toBeNull();
     expect(parseManInput("abc")).toBeNull();
     expect(parseManInput("")).toBeNull();
@@ -249,13 +260,16 @@ describe("金額のスライダーは1万円の刻み", () => {
     expect(manInputText(253_000)).toBe("25.3");
   });
 
-  it("対策の欄: 金額はスライダー（step=10000）と横の数値の欄、年齢は1歳ずつのスライダーと値の位置の目盛り", () => {
+  it("対策の欄: 金額はスライダー（月額は step=5000。0272）と横の数値の欄、年齢は1歳ずつのスライダーと値の位置の目盛り", () => {
     const rows: LeverRow[] = [
       { key: "retireAge", label: "ご本人が働く最後の年齢", slider: { kind: "age", min: 60, max: 70, value: 63, base: 60, ticks: [60, 65, 70], stepText: String }, valueText: "63歳まで", baseText: "60歳まで", note: null },
-      { key: "nisaMonthly", label: "NISAの積立額（月）", slider: { kind: "amount", min: 0, max: 50_000, step: 10_000, value: 30_000, base: 10_000, per: "月", tick: (v) => `${v / 10000}万` }, valueText: "月3万円", baseText: "月1万円", note: null },
+      { key: "nisaMonthly", label: "NISAの積立額（月）", slider: { kind: "amount", min: 0, max: 50_000, step: 5_000, value: 30_000, base: 10_000, per: "月", tick: (v) => `${v / 10000}万` }, valueText: "月3万円", baseText: "月1万円", note: null },
     ];
     const html = renderToString(h(LeverCard, { selected: "プランB", baseLetter: "A", locked: null, modified: false, levers: rows, fee: null, onSlide: noop, onRelease: noop, onReset: noop, onOverwrite: null, onSaveNew: noop, suggested: "", changes: [], onAck: null, onDrop: null }));
-    expect(html).toMatch(/<input id="lv-nisaMonthly" type="range" min="0" max="50000" step="10000" value="30000"/);
+    expect(html).toMatch(/<input id="lv-nisaMonthly" type="range" min="0" max="50000" step="5000" value="30000"/);
+    // 刻みの文（「5,000円ずつ」）は出さない（0272）
+    expect(html).not.toContain("円ずつ");
+    expect(html).toContain("0.1万円＝1,000円単位");
     expect(html).toContain("data-amount-input");
     expect(html).toContain('value="3"');
     expect(html).toMatch(/<input id="lv-retireAge" type="range" min="60" max="70" step="1" value="63"/);
@@ -267,11 +281,11 @@ describe("金額のスライダーは1万円の刻み", () => {
     expect(html).toContain("基準（A）: 月1万円");
   });
 
-  it("足した金額の項目（借入額・繰上返済・金額の欄）にも、1万円の刻みのスライダーと数値の欄", () => {
+  it("足した金額の項目（借入額・繰上返済は10万円、金額の欄は1万円の刻み）にも、スライダーと数値の欄", () => {
     const loan = demo.cat.items.find((x) => /^loan:.*:(principal|prepay)$/.test(x.key));
     expect(loan).toBeDefined();
     const html = renderToString(h(ItemRow, { item: loan!, value: loan!.read(demo.wh), base: loan!.read(demo.wh), wh: demo.wh, onSlide: noop, onRelease: noop, onRemove: noop }));
-    expect(html).toMatch(/type="range"[^>]*step="10000"/);
+    expect(html).toMatch(/type="range"[^>]*step="100000"/);
     expect(html).toContain("data-amount-input");
     const fee = demo.cat.items.find((x) => x.control.kind === "field" && x.control.field.kind === "yen")!;
     const fh = renderToString(h(ItemRow, { item: fee, value: fee.read(demo.wh), base: fee.read(demo.wh), wh: demo.wh, onSlide: noop, onRelease: noop, onRemove: noop }));
