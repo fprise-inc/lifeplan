@@ -161,13 +161,19 @@ export function AiSharePanel(p: AiSharePanelProps) {
                 この世帯は、AIの候補から作った架空の世帯です（お客さまの情報を含みません）。同意の記録が無くても AI に渡せます。期限・取り消し・共有の記録・渡すのは計算に要る項目だけ（縮約版）は、お客さまの世帯と同じです。お客さまの世帯にしたら（世帯の一覧の「お客さまの世帯にする」）、同意を記録するまで渡せません。
               </p>
             ) : null}
+            {!fictional && v.hearingRefused != null ? (
+              <p class="hh-warn" data-ai-consent-hearing-refused={v.hearingRefused.pending ? "pending" : "imported"}>
+                ヒアリングで、外部AIへの提供に「同意しない」と答えています（{v.hearingRefused.pending ? "受け取った回答（まだ取り込んでいません）" : "取り込んだ回答"}・{proseDateWritten(todayText(new Date(v.hearingRefused.at)))}
+                {v.hearingRefused.requestId !== undefined && v.hearingRefused.requestId !== "" ? `・依頼番号 ${v.hearingRefused.requestId}` : ""}）。事務所の設定にかかわらず、この世帯は AI に渡せません。お客さまから改めて同意をいただいたときは、下で同意を記録してください。
+              </p>
+            ) : null}
             {fictional ? null : latest !== undefined ? (
               <p class="ai-latest" data-ai-consent-latest={latest.decision}>
                 いまの記録: <b>{DECISION_LABELS[latest.decision]}</b>（{proseDateWritten(latest.obtainedOn)}・{methodLabel(latest.method)}
                 {providerText(latest.externalAi) !== null ? `・提供先 ${providerText(latest.externalAi)}` : ""}
                 {latest.decision === "given" ? documentsLabel(latest.documents, latest.method) : ""}）
               </p>
-            ) : use === "officePolicy" ? (
+            ) : v.hearingRefused != null ? null : use === "officePolicy" ? (
               <p class="in-note" data-ai-consent-office>
                 まだ記録がありません。事務所の設定で事務所のプライバシーポリシーを確認しているので、事務所のプライバシーポリシーに沿って AI に渡せます。お客さまが「同意しない」と答えたら、下の「同意しなかったことを記録する」で記録してください（記録すると、事務所の設定にかかわらず渡せなくなります）。
               </p>

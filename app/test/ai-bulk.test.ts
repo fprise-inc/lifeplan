@@ -135,6 +135,23 @@ describe("まとめて渡す画面", () => {
     expect(html).toContain("渡さなかった世帯: <b>2件</b>");
     expect(renderToString(h(BulkOutcomeView, { o: outcome(), done: true }))).toContain("渡した世帯はありません");
   });
+  it("合算BS の会社の数字も渡る世帯は、渡す前に件数と顧客番号を出す（0274）。渡した後は、渡した時に読めた世帯を出す", () => {
+    const check = outcome({
+      ready: [
+        { id: "id-A0001", customerNo: "A0001", basis: "consent", alias: null, combinedBs: true },
+        { id: "id-A0002", customerNo: "A0002", basis: "officePolicy", alias: null, combinedBs: false },
+        { id: "id-A0003", customerNo: "A0003", basis: "consent", alias: null, combinedBs: true },
+      ],
+    });
+    const html = renderToString(h(BulkOutcomeView, { o: check, done: false }));
+    expect(html).toContain('data-ai-bulk-combined="2"');
+    expect(html).toContain("会社の数字も渡す世帯: 2件（A0001、A0003）");
+    expect(html).toContain("渡し直すまで読めません");
+    const done = renderToString(h(BulkOutcomeView, { o: { ...check, ready: check.ready.map((r) => ({ ...r, alias: "共有中の世帯A" })) }, done: true }));
+    expect(done).toContain("会社の数字も渡した世帯: 2件（A0001、A0003）");
+    // 会社の数字を渡す世帯が無ければ出さない（無い本体も同じ）
+    expect(renderToString(h(BulkOutcomeView, { o: mixed, done: false }))).not.toContain("data-ai-bulk-combined");
+  });
 });
 
 describe("世帯の一覧への置き方", () => {

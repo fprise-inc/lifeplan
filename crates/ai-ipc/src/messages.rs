@@ -44,7 +44,7 @@ pub enum Request {
     /// 合算BS（経営者個人と会社のバランスシート）のための読み取り（get_combined_bs。0264）。アプリ本体が出す条件（機能を有効にするコード・
     /// 事務所の設定の印・役員として働く人のいる世帯・会社の数字）を画面と同じ順で確認し、満たすときは `GetShare` の計算に使う読み取りと同じ形に
     /// `combinedBs: { state: "available", company }`（会社の数字。数・真偽・短い英数字の文字だけ）を添えて返し、「AIに渡した記録」に残す。
-    /// 満たさないときは世帯の中身を返さず（記録にも残さない）、`combinedBs: { state }`（notUsed・officeOff・noExecutive・noCompany）だけを返す。
+    /// 満たさないときは世帯の中身を返さず（記録にも残さない）、`combinedBs: { state }`（notUsed・officeOff・noExecutive・noCompany・changedAfterShare〔渡した時には満たしていなかった。0274〕）だけを返す。
     /// 接続口とアプリは同じ版でしかつながらないので、足しても `IPC_VERSION` は変えない
     GetShareCombinedBs { share_id: String, tool: String },
     /// AIのプランの候補を「AIからの候補」に承認待ちで入れる（世帯は変えない。0015 の7）
