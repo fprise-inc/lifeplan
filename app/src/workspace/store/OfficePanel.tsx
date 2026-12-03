@@ -451,7 +451,7 @@ export function OfficePanel(p: OfficePanelProps) {
                     外す（鍵を入れ替える）
                   </button>
                   <button type="button" class="link-btn" onClick={() => setRemoving(null)}>
-                    キャンセル
+                    やめる
                   </button>
                 </div>
               </div>
@@ -505,7 +505,7 @@ export function OfficePanel(p: OfficePanelProps) {
             ) : (
               <div class="of-remove" role="alert" data-office-end-confirm>
                 <p>
-                  <b>事務所の共有をやめると</b>、共有フォルダの世帯をすべてこのPCの中へ移し（このPCの鍵で暗号化し直します）、開けることを確認してから、共有フォルダの世帯ファイル・鍵の札を消します。共有フォルダの事務所には「終えた」印が残り、復元キーでも加われなくなります。
+                  <b>事務所の共有をやめると</b>、共有フォルダの世帯をすべてこのPCの中へ移し（このPCの鍵で暗号化し直します）、開けることを確認してから、共有フォルダの世帯ファイル・鍵のファイルを消します。共有フォルダの事務所には「終えた」印が残り、復元キーでも加われなくなります。
                 </p>
                 <p class="pl-sub">
                   これからは、このPCの中の事務所の復元キー（共有を始める前のもの）を使います。同期サービスの版の履歴には、暗号化された古い写しが残ります。
