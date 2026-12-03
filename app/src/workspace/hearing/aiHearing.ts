@@ -181,6 +181,8 @@ export interface IssueContext {
   opened: { id: string; wh: WorkingHousehold; readOnly: boolean } | null;
   now: Date;
   random?: Uint8Array;
+  /** 本体に、仕事を受け取ったと知らせる（受け付けのサーバーに問いを置く直前）。false なら時間切れか AI接続口がオフで、発行しない（0280） */
+  claim?: () => Promise<boolean>;
 }
 
 /** 発行の答え（本体を通って AI に届く。ok でなければ message を AI に見せる） */
@@ -260,6 +262,8 @@ export async function runIssueJob(job: IssueJob, ctx: IssueContext, office: Offi
     return no("E_HEARING_WEB_NO_RELAY", relayMessage(e instanceof Error ? e.message : String(e)));
   }
   if (cfg.pageUrl.trim() === "") return no("E_HEARING_WEB_NO_RELAY", relayMessage("E_HEARING_WEB_NO_RELAY"));
+  // 本体がまだ待っているかを確認してから置く（時間切れ・オフの後に発行して、AI には「発行していません」と答えた URL を作らない。0280）
+  if (ctx.claim !== undefined && !(await ctx.claim().catch(() => false))) return no("E_JOB_GONE", "時間切れか、AI接続口がオフになったので、URL は発行していません。");
   const face = officeFace({ name: ctx.office.name, color: ctx.office.color, purpose: purposeRaw?.text ?? DEFAULT_PURPOSE, privacyContact: ctx.privacyContact });
   let record;
   try {
@@ -304,6 +308,95 @@ export async function runIssueJob(job: IssueJob, ctx: IssueContext, office: Offi
         message: `${head}URL と案内文は、FP がお客さまにメールなどで送るためだけに使ってください（アプリはメールを送りません。案内文の「〇〇様」は FP が直します）。`,
       };
   return { answer, entry, place, log };
+}
+
+/** 事務所データの依頼の置き場所（本体の office_hearing_get・office_hearing_put） */
+export interface OfficeHearingIo {
+  read: () => Promise<unknown>;
+  write: (value: Record<string, unknown>) => Promise<void>;
+}
+
+/**
+ * 事務所データの依頼の置き場所の読み書き（0280）。書き込みは1つずつ（serial）、いつも事務所データを読み直した最新の値にかけて書く。
+ * 画面が覚えている値にかけて書くと、読み込みの前（空）に書いたとき、事務所データにある依頼（鍵）と AI が発行した記録を消してしまう。
+ * 読めないときは書かない（投げる）。shown は読み直した・書いた値が変わったときだけ呼ぶ（画面の表示）
+ */
+export function officeHearingQueue(io: () => OfficeHearingIo | null, shown: (s: OfficeHearing) => void, now: () => Date = () => new Date()) {
+  let tail: Promise<unknown> = Promise.resolve();
+  let last = "";
+  const show = (s: OfficeHearing) => {
+    const j = JSON.stringify(s);
+    if (j === last) return;
+    last = j;
+    shown(s);
+  };
+  const host = (): OfficeHearingIo => {
+    const o = io();
+    if (o === null) throw new Error("E_HOST_NO_OFFICE_HEARING");
+    return o;
+  };
+  /** 1つずつ（前の書き込みが終わってから） */
+  const serial = <T>(f: () => Promise<T>): Promise<T> => {
+    const next = tail.then(f, f);
+    tail = next.catch(() => undefined);
+    return next;
+  };
+  /** 事務所データを読み直す（serial の中で使う） */
+  const latest = async (): Promise<OfficeHearing> => {
+    const s = pruned(readOfficeHearing(await host().read()), now());
+    show(s);
+    return s;
+  };
+  /** 書く（serial の中で、latest で読んだ値から作った物を） */
+  const put = async (next: OfficeHearing): Promise<void> => {
+    await host().write(next as unknown as Record<string, unknown>);
+    show(next);
+  };
+  return {
+    serial,
+    latest,
+    put,
+    /** 読み込み（事務所の鍵が使えるようになったとき） */
+    load: () => serial(latest),
+    /** 読み直した最新の値にかけて書く */
+    change: (f: (s: OfficeHearing) => OfficeHearing) =>
+      serial(async () => {
+        const next = f(await latest());
+        await put(next);
+        return next;
+      }),
+  };
+}
+
+export type OfficeHearingQueue = ReturnType<typeof officeHearingQueue>;
+
+/**
+ * 本体から届いた発行の仕事を1件行い、置き場所に書いてから答えを返す（q.serial の中で呼ぶ）。
+ * 上限を数えるのも書き足すのも、読み直した事務所データ（読めなければ発行しない）。開いている世帯の依頼は saveOpened が世帯に書いて保存する
+ * （保存できなければ事務所データへ）。置き場所に書けなかったら、サーバーから消してから「発行できなかった」と答える（鍵を失った依頼を残さない）
+ */
+export async function issueAndPlace(job: IssueJob, ctx: IssueContext, q: Pick<OfficeHearingQueue, "latest" | "put">, saveOpened: (entry: WebLogEntry) => Promise<boolean>): Promise<IssueAnswer> {
+  let cur: OfficeHearing;
+  try {
+    cur = await q.latest();
+  } catch {
+    return { ok: false, code: "E_STORE", message: "事務所データの依頼を読めなかったので、URL は発行していません（事務所の鍵が使えるかを確認してください）。" };
+  }
+  const out = await runIssueJob(job, ctx, cur);
+  if (!out.answer.ok || out.entry === null) return out.answer;
+  const entry = out.entry;
+  try {
+    if (out.place === "open" && (await saveOpened(entry))) {
+      await q.put(withIssued(await q.latest(), null, null, null, out.log));
+      return out.answer;
+    }
+    // 開いていない世帯の依頼・世帯の決まっていない依頼（開いている世帯に書けなかったときも、鍵を失わないようにここへ）
+    await q.put(withIssued(await q.latest(), entry, job.householdId, job.customerNumber, out.log));
+    return out.answer;
+  } catch {
+    await cancelIssued(entry, ctx.transport);
+    return { ok: false, code: "E_STORE", message: "発行した依頼の記録を保存できなかったので、サーバーから消しました（URL は使えません）。" };
+  }
 }
 
 /** 置き場所に書けなかったとき: サーバーから消す（鍵を失った依頼を残さない） */

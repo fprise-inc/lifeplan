@@ -133,6 +133,7 @@ impl Forbidden {
 /// 同期フォルダの中か（0020 の6。止めずに知らせる）。次のどれかなら同期の対象とみる（0274）:
 /// - Mac の OS が同期のサービスに用意する場所（~/Library/CloudStorage/ と ~/Library/Mobile Documents/）
 /// - Windows の OneDrive のフォルダ（環境変数 OneDrive・OneDriveConsumer・OneDriveCommercial の場所）の下
+/// - Dropbox のフォルダ（ホームの直下の Dropbox・Dropbox (名前)、info.json に書かれた場所）の下（`dropbox_roots`。0280）
 /// - Mac の書類のフォルダが iCloud Drive の対象（「デスクトップと書類」の同期。~/Library/Mobile Documents/com~apple~CloudDocs/Documents が在るか、
 ///   書類のフォルダがそこへのリンク）のとき、書類のフォルダの下（既定の保存先「ファイナンシア書き出し」を含む）
 pub fn is_sync_folder(p: &Path) -> bool {
@@ -149,7 +150,7 @@ pub struct SyncRoots {
 pub const ONEDRIVE_VARS: [&str; 3] = ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"];
 
 impl SyncRoots {
-    /// この PC の同期の対象の場所（OneDrive の環境変数・iCloud Drive の対象の書類のフォルダ）
+    /// この PC の同期の対象の場所（OneDrive の環境変数・iCloud Drive の対象の書類のフォルダ・Dropbox のフォルダ）
     pub fn from_system() -> SyncRoots {
         let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty());
         let mut roots: Vec<PathBuf> = ONEDRIVE_VARS
@@ -162,8 +163,51 @@ impl SyncRoots {
                 roots.extend(icloud_documents(&home, &home.join("Documents")));
             }
         }
+        // Dropbox（0280）: ホーム（Mac は HOME、Windows は USERPROFILE）と、Dropbox のアプリが場所を書く info.json
+        let home = env(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
+        if let Some(home) = home {
+            let mut info = vec![home.join(".dropbox").join("info.json")];
+            for k in ["APPDATA", "LOCALAPPDATA"] {
+                info.extend(env(k).map(|d| PathBuf::from(d).join("Dropbox").join("info.json")));
+            }
+            roots.extend(dropbox_roots(&home, &info));
+        }
         SyncRoots { roots }
     }
+}
+
+/// Dropbox の場所（0280）。~/Library/CloudStorage の外に置く Dropbox は、OS の場所の決まりでは分からないので、ここで足す:
+/// - ホームの直下の `Dropbox`（Mac の古い置き方・Windows の既定の %USERPROFILE%\Dropbox）と、チームの `Dropbox (名前)`
+/// - Dropbox のアプリが書く info.json（Mac は ~/.dropbox/info.json、Windows は %APPDATA%・%LOCALAPPDATA% の Dropbox\info.json）の
+///   `personal`・`business` の `path`（場所を変えた人）。読めない・壊れた info.json は読み飛ばす
+pub fn dropbox_roots(home: &Path, info_files: &[PathBuf]) -> Vec<PathBuf> {
+    let mut roots = vec![home.join("Dropbox")];
+    if let Ok(dir) = std::fs::read_dir(home) {
+        roots.extend(
+            dir.flatten()
+                .filter(|e| e.file_name().to_string_lossy().starts_with("Dropbox ("))
+                .map(|e| e.path()),
+        );
+    }
+    for f in info_files {
+        let Some(v) = std::fs::read_to_string(f)
+            .ok()
+            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        else {
+            continue;
+        };
+        if let Some(m) = v.as_object() {
+            roots.extend(
+                m.values()
+                    .filter_map(|a| a["path"].as_str())
+                    .filter(|p| !p.trim().is_empty())
+                    .map(PathBuf::from),
+            );
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    roots.retain(|r| seen.insert(comparable(r)));
+    roots
 }
 
 /// Mac の書類のフォルダが iCloud Drive の対象なら、その書類のフォルダ（「デスクトップと書類」の同期。0274）
@@ -725,6 +769,71 @@ mod tests {
             Path::new("C:\\Users\\a\\OneDrive - 会社\\a.pdf"),
             &SyncRoots::default()
         ));
+    }
+
+    /// Dropbox（0280）: Mac のホームの直下の ~/Dropbox（古い置き方。~/Library/CloudStorage の外）と、Windows の既定の
+    /// %USERPROFILE%\Dropbox・チームの「Dropbox (名前)」、info.json の path に書かれた場所（場所を変えた人）の下は同期フォルダ
+    #[test]
+    fn dropbox_folders_are_noticed() {
+        let base = std::env::temp_dir().join(format!("financia-dropbox-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let home = base.join("home");
+        std::fs::create_dir_all(home.join("Dropbox").join("書き出し")).unwrap();
+        std::fs::create_dir_all(home.join("Dropbox (会社)")).unwrap();
+        std::fs::create_dir_all(home.join("DropboxX")).unwrap();
+        // 場所を変えた人の info.json（personal と business）
+        let info = base.join("info.json");
+        std::fs::write(
+            &info,
+            r#"{"personal":{"path":"/Volumes/外付け/Dropbox","host":1,"is_team":false},"business":{"path":"D:\\Dropbox (会社)","host":2}}"#,
+        )
+        .unwrap();
+        let roots = SyncRoots {
+            roots: dropbox_roots(&home, &[info.clone(), base.join("無い.json")]),
+        };
+        assert!(is_sync_folder_in(
+            &home.join("Dropbox").join("書き出し").join("a.pdf"),
+            &roots
+        ));
+        assert!(is_sync_folder_in(
+            &home.join("Dropbox (会社)").join("a.pdf"),
+            &roots
+        ));
+        assert!(is_sync_folder_in(
+            Path::new("/Volumes/外付け/Dropbox/ファイナンシア/a.pdf"),
+            &roots
+        ));
+        assert!(is_sync_folder_in(
+            Path::new("D:\\Dropbox (会社)\\データ"),
+            &roots
+        ));
+        assert!(!is_sync_folder_in(
+            &home.join("DropboxX").join("a.pdf"),
+            &roots
+        ));
+        assert!(!is_sync_folder_in(
+            &home.join("Documents").join("a.pdf"),
+            &roots
+        ));
+        // Windows の既定（%USERPROFILE%\Dropbox。info.json が読めなくても）
+        let win = SyncRoots {
+            roots: dropbox_roots(Path::new("C:\\Users\\a"), &[]),
+        };
+        assert!(is_sync_folder_in(
+            Path::new("C:\\Users\\a\\Dropbox\\ファイナンシア"),
+            &win
+        ));
+        assert!(!is_sync_folder_in(
+            Path::new("C:\\Users\\a\\Documents\\ファイナンシア書き出し"),
+            &win
+        ));
+        // 壊れた info.json は読み飛ばす
+        std::fs::write(&info, "{").unwrap();
+        assert_eq!(
+            dropbox_roots(&base.join("空"), &[info]),
+            vec![base.join("空").join("Dropbox")]
+        );
+        std::fs::remove_dir_all(&base).ok();
     }
 
     #[test]

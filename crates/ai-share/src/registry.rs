@@ -83,6 +83,8 @@ pub enum GrantError {
     /// メモと面談の履歴を渡す理由が無い（前の版の説明の同意で、事務所のプライバシーポリシーの「面談の記録やメモ」の確かめも無い・
     /// 断った・撤回した。0249）。`state` は `ai_notes_use` の名前
     NotesNotAllowed { state: String },
+    /// AI接続口がオフ（FP がオフにした後。オフにする前に確認を済ませた呼び出しでも作らない。0280）
+    ConnectorOff,
 }
 
 /// 共有を作った結果（画面に出す）
@@ -154,6 +156,8 @@ pub struct FeatureCodeCandidate {
 #[derive(Default)]
 struct State {
     shares: HashMap<String, Share>,
+    /// AI接続口がオフ（`close_connector` から `open_connector` まで。共有を作らない。0280）
+    connector_off: bool,
     /// 事務所の設定で、FP が「事務所のプライバシーポリシーに AI の利用を書いている」ことを確かめているか（0226。アプリ本体が入れる）
     office_policy: bool,
     /// 事務所のプライバシーポリシーの確かめに加えて「面談の記録やメモを AI で扱うことも書いている」の確かめもあるか（0249。アプリ本体が入れる）
@@ -416,6 +420,10 @@ impl ShareRegistry {
         let reduced = reduce::reduce(&masked(&source, &mask), &scope, &mut pseudonyms);
         let share_id = format!("s-{}", ai_ipc::random_hex(16));
         let mut st = self.lock();
+        // オフにした後は作らない（取り消しと同じロックの中で見る。オフの取り消しの後に共有が残らないように。0280）
+        if st.connector_off {
+            return Err(GrantError::ConnectorOff);
+        }
         let alias = format!("共有中の世帯{}", alias_letters(st.issued));
         st.issued += 1;
         // メモと面談の履歴を渡すとき: 前にこの世帯でメモを止めた共有があり、その後にメモを渡した共有が無ければ、渡し直したことを記録する（0249 の 11）
@@ -624,6 +632,17 @@ impl ShareRegistry {
     /// すべての共有を取り消す（FPがAI接続口をオフにしたとき）
     pub fn revoke_all(&self) -> usize {
         self.end_where(EndReason::Revoked, |_, _| true)
+    }
+
+    /// AI接続口をオフにした: これ以降は共有を作らず（`grant` が `ConnectorOff`）、今の共有をすべて取り消す。取り消した数を返す（0280）
+    pub fn close_connector(&self) -> usize {
+        self.lock().connector_off = true;
+        self.revoke_all()
+    }
+
+    /// AI接続口をオンにした: 共有を作れるようにする（0280）
+    pub fn open_connector(&self) {
+        self.lock().connector_off = false;
     }
 
     /// 取り消す（即時。取り消した直後の呼び出しから REVOKED）
@@ -1141,6 +1160,14 @@ impl ShareRegistry {
         .to_string())
     }
 
+    /// 画面の答えが時間切れになった後（AI接続口をオフにした後を含む）に、画面が発行し終えた URL を記録に入れる（0280）。
+    /// 時間内に答えたときと同じく、1時間の数に入れ、渡された世帯の依頼なら「AIと共有した記録」の proposals に `hearing:<依頼番号>` で残す
+    pub fn note_late_hearing_issued(&self, household: Option<&JobHousehold>, request_id: &str) {
+        let done = self.now();
+        let mut st = self.lock();
+        issued_into(&mut st, household, Some(request_id), done);
+    }
+
     /// Web のヒアリングの URL の発行を画面に頼む（0222）。`share_id` があれば渡された世帯の依頼（共有の決まりは世帯の読み取りと同じで、
     /// 発行したことを「AIと共有した記録」の `proposals` に `hearing:<依頼番号>` で残す）、無ければ世帯の決まっていない依頼。
     /// 1時間に `HOURLY_LIMIT` 件まで（発行できたものと待っているものを数える）。画面の答えを `ISSUE_WAIT` まで待つので、受け口の糸を止めない所で呼ぶ
@@ -1208,19 +1235,7 @@ impl ShareRegistry {
             return Err((ErrorCode::Invalid, msg));
         }
         let done = self.now();
-        st.hearing_issued.push(done);
-        if let (Some(h), Some(rid)) = (&household, v["requestId"].as_str()) {
-            let index = st.shares.get(&h.share_id).map(|s| s.record_index);
-            if let Some(r) =
-                index.and_then(|i| st.logs.get_mut(&h.household_id).and_then(|l| l.get_mut(i)))
-            {
-                r.proposals.push(ProposalEntry {
-                    candidate_id: format!("hearing:{rid}"),
-                    at: iso8601(done),
-                });
-            }
-            st.revision += 1;
-        }
+        issued_into(&mut st, household.as_ref(), v["requestId"].as_str(), done);
         let mut out = v;
         if let Value::Object(m) = &mut out {
             m.remove("ok");
@@ -2199,6 +2214,28 @@ fn alias_letters(mut n: u32) -> String {
         n = n / 26 - 1;
     }
     out.iter().rev().collect()
+}
+
+/// 発行できた URL を数え、渡された世帯の依頼なら、その共有の記録に `hearing:<依頼番号>` で残す（時間内の答えと時間切れの後の答えで同じ。0222・0280）
+fn issued_into(
+    st: &mut State,
+    household: Option<&JobHousehold>,
+    request_id: Option<&str>,
+    done: u64,
+) {
+    st.hearing_issued.push(done);
+    if let (Some(h), Some(rid)) = (household, request_id) {
+        let index = st.shares.get(&h.share_id).map(|s| s.record_index);
+        if let Some(r) =
+            index.and_then(|i| st.logs.get_mut(&h.household_id).and_then(|l| l.get_mut(i)))
+        {
+            r.proposals.push(ProposalEntry {
+                candidate_id: format!("hearing:{rid}"),
+                at: iso8601(done),
+            });
+        }
+        st.revision += 1;
+    }
 }
 
 #[cfg(test)]

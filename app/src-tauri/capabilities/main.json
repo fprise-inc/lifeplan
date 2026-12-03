@@ -73,6 +73,7 @@
     "allow-ai-display-candidates",
     "allow-ai-display-change-take",
     "allow-ai-hearing-jobs",
+    "allow-ai-hearing-job-claim",
     "allow-ai-hearing-job-done",
     "allow-ai-hearing-template-candidates",
     "allow-ai-hearing-template-take",
