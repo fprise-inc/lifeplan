@@ -100,7 +100,7 @@ entries:
     replacedBy: null
   - id: hs.consent.externalAi
     status: active
-    label: "（任意）担当の FP が、AI を使ってお答えを整理することがあります（お名前は渡しません）。このことに同意します"
+    label: "（任意）担当の FP が、AI を使ってお答えを整理することがあります（お名前は AI と共有しません）。このことに同意します"
     since: draft
     aliases: []
     replacedBy: null

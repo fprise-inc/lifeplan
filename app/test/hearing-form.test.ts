@@ -87,10 +87,11 @@ describe("お客さまの画面", () => {
     expect(screens(p, { ...d, gates: { spouse: 0, child: 0 } }).some((s) => s.kind === "item" && s.key === "hs.family.child.birthYearMonth")).toBe(false);
   });
 
-  it("同意の画面: AI の文は、担当の FP が整理すること（お名前は渡さない）", async () => {
+  it("同意の画面: AI の文は、担当の FP が整理すること（お名前は AI と共有しない）", async () => {
     const p = await packet();
     const html = renderToString(h(HearingForm, { packet: p, mode: "preview", initial: initialDraft(p), startAt: "consent", now: () => NOW }));
-    expect(html).toContain("担当の FP が、AI を使って回答を整理することがあります（お名前は渡しません）");
+    expect(html).toContain("担当の FP が、AI を使って回答を整理することがあります（お名前は AI と共有しません）");
+    expect(html).not.toContain("お名前は渡しません");
     expect(html).not.toContain("外部のAIサービス");
   });
 

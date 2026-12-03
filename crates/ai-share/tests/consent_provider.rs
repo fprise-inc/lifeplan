@@ -9,6 +9,7 @@ use ai_share::book::HouseholdBook;
 use ai_share::consent::{
     explanation_ref, ConsentRecord, ExternalAiConsentInput, EXTERNAL_AI_EXPLANATION,
     EXTERNAL_AI_EXPLANATION_V1, HEARING_SHEET_EXTERNAL_AI_TEXT,
+    HEARING_SHEET_EXTERNAL_AI_TEXT_PREVIOUS,
 };
 use ai_share::ConsentDecision;
 use serde_json::{json, Value};
@@ -156,7 +157,8 @@ fn a_refusal_on_the_hearing_sheet_points_at_the_sheet_text() {
     assert!(!r.documents);
 }
 
-/// シートの同意欄の文は、ヒアリングの項目の登録と、今のシート（基本・くわしい）の文と同じ
+/// シートの同意欄の文は、ヒアリングの項目の登録と、今のシート（基本の版3・くわしいの版5）の文と同じ。
+/// 配った前の版のシート（基本の版2・くわしいの版2〜4）は、配ったときの文（お名前は渡しません）のまま（2026-12-03）
 #[test]
 fn the_sheet_text_is_the_text_on_the_current_sheets() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -165,11 +167,21 @@ fn the_sheet_text_is_the_text_on_the_current_sheets() {
         registry.contains(&format!("label: \"{HEARING_SHEET_EXTERNAL_AI_TEXT}\"")),
         "registry/hearing.yaml の hs.consent.externalAi と違う"
     );
-    for sheet in ["basic/2.json", "full/4.json"] {
+    assert!(!HEARING_SHEET_EXTERNAL_AI_TEXT.contains('渡'));
+    for sheet in ["basic/3.json", "full/5.json"] {
         let s = std::fs::read_to_string(root.join("hearing/sheets").join(sheet)).unwrap();
         assert!(
             s.contains(&format!("\"label\": \"{HEARING_SHEET_EXTERNAL_AI_TEXT}\"")),
             "{sheet} の同意欄の文と違う"
+        );
+    }
+    for sheet in ["basic/2.json", "full/2.json", "full/3.json", "full/4.json"] {
+        let s = std::fs::read_to_string(root.join("hearing/sheets").join(sheet)).unwrap();
+        assert!(
+            s.contains(&format!(
+                "\"label\": \"{HEARING_SHEET_EXTERNAL_AI_TEXT_PREVIOUS}\""
+            )),
+            "{sheet} は配ったときの文のまま"
         );
     }
 }
