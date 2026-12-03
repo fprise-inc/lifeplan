@@ -14,6 +14,8 @@
 //   贈与（子への援助）の税は子が払うので載せず、要約（summary.gifts）にだけ出す。相続のときの持ち戻し・相続税は作らない（知らせ）
 // - 約束の版 1.1（0039）: その年の精算課税の贈与の贈与者ごとの額（非課税と基礎控除の後）と贈与税を settlementByGiver に出す。
 //   相続税の目安（inheritance.estimate）が、贈与者が亡くなったときに課税価格に足し、払った贈与税を引く
+// - 改訂4（0278）: 住宅取得等資金の非課税は直系尊属からの贈与だけにした（前は配偶者の親など直系尊属でない人からの贈与にもかけた）。
+//   受け取る人の合計所得金額の判定に、分離課税の退職所得・譲渡所得を足す
 import {
   ageMonth,
   bracketFor,
@@ -65,7 +67,7 @@ export default defineComponent<{ member: string; year: number }, GiftTaxOutput>(
   id: "gift.tax",
   title: "贈与税（暦年課税・相続時精算課税・住宅取得等資金の非課税）",
   contract: "1.1",
-  revision: 3,
+  revision: 4,
   requires: { "gift.received": ">=1 <2", "tax.totalIncome": ">=1 <2" },
   params: Object.values(P),
   reads: [],
@@ -110,13 +112,16 @@ export default defineComponent<{ member: string; year: number }, GiftTaxOutput>(
       let incomeOk: boolean | null = null;
       for (const g of gifts) {
         let rest: number = g.amount;
-        if (g.housing !== null && adult) {
+        // 住宅取得等資金の非課税は直系尊属（父母・祖父母）からの贈与だけ（租税特別措置法70条の2。改訂4）
+        if (g.housing !== null && adult && DIRECT.has(g.giver)) {
           const gm = ctx.at(parseYm(g.ym));
           const limit = gm.paramYen(g.housing === "energySaving" ? P.housingSaving : P.housingOther);
           if (limit !== null) {
             if (incomeOk === null) {
               const cap = gm.paramYen(P.housingIncome);
-              incomeOk = cap === null || ctx.call<TotalIncomeOutput>("tax.totalIncome", { member, year: y }).total <= cap;
+              // 合計所得金額（所得税法2条1項30号。分離課税の退職所得・譲渡所得〔特別控除の前〕を含む。改訂4）
+              const inc = ctx.call<TotalIncomeOutput>("tax.totalIncome", { member, year: y });
+              incomeOk = cap === null || inc.total + (inc.retirement ?? 0) + (inc.separate ?? 0) <= cap;
             }
             if (incomeOk) {
               const room = Math.max(0, limit - housingUsed);

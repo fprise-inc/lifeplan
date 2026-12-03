@@ -237,6 +237,12 @@ describe("世帯の一覧の画面", () => {
     onRecovery: () => undefined,
     onClose: () => undefined,
   };
+  it("新しく作る: 空の世帯を作るボタンの文は「新規作成」（前の「空から作る」は使わない）。横の「見本から作る」はそのまま", () => {
+    const html = renderToString(h(HouseholdPanel, base));
+    expect(html).toMatch(/data-create-blank[^>]*>\s*新規作成\s*</);
+    expect(html).not.toContain("空から作る");
+    expect(html).toContain("見本から作る");
+  });
   it("顧客の一覧: 区分の列・番号で探す・区分の絞り込み・自由な番号の印。見本は混ぜない", () => {
     const html = renderToString(h(HouseholdPanel, base));
     expect(html).toContain("data-household-search");
@@ -288,13 +294,11 @@ describe("世帯の一覧の画面", () => {
     expect(heads(renderToString(h(HouseholdPanel, { ...base, initialTab: "samples", officeState: "member", usage: "office" })))).toEqual(["ファイナンシアの見本", "事務所で作った見本"]);
     expect(heads(renderToString(h(HouseholdPanel, { ...base, initialTab: "samples", officeState: "member", usage: "personal" })))).toEqual(["ファイナンシアの見本", "自分で作った見本"]);
   });
-  it("見本の完全削除の確かめは見本の名前。見本に登録の文に番号の話を書かない。名前と項目を直すで家族の形・年代も直せる", () => {
+  it("見本の削除は名前を打たせない（押した見本の名前を画面が渡す）。見本に登録の文に番号の話を書かない。名前と項目を直すで家族の形・年代も直せる", () => {
     const panel = readFileSync(new URL("../src/workspace/store/HouseholdPanel.tsx", import.meta.url), "utf8");
-    // 同じ出どころの2つ目の版（「（別の版）」を名前に足して出す）は、本体の名前を入れる（0247 の5）
-    expect(panel).toContain("確認のため見本の名前（{s.baseName ?? s.name}）を入れてください");
-    // 入力欄で字数を切らない（maxLength は UTF-16 の数で、名前の上限〔40字〕と数え方が違う。合うまで押せないので足りる。0247）
-    expect(panel).toContain('<input value={sampleDelete.value} aria-label="確認の見本の名前"');
-    expect(panel).toContain('disabled={busy || sampleDelete.value.trim() === "" || sampleNameKey(sampleDelete.value) !== sampleNameKey(s.baseName ?? s.name)}');
+    expect(panel).not.toContain("確認のため");
+    expect(panel).not.toContain('aria-label="確認の見本の名前"');
+    expect(panel).toContain("p.onDelete(s.id, sampleDeleteName(s))");
     expect(panel).not.toContain("見本番号");
     expect(panel).not.toContain("shapeFixed />");
     expect(panel).toContain("p.onUpdateSample(s.id, name, sampleEdit.traits, sampleEdit.family, sampleEdit.age)");

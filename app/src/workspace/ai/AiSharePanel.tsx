@@ -425,7 +425,7 @@ export function AiRecords({ view }: { view: AiHouseholdView }) {
   const withProvider = view.consents.some((c) => providerText(c.externalAi) !== null);
   return (
     <div class="ai-records" data-ai-records>
-      <p class="in-note">接続先は FP の申告、呼び出し元は観測できた範囲の参考情報で、どちらも認証ではありません。記録は追記だけで、書き換え・削除はできません（世帯の完全削除のときだけ消えます）。</p>
+      <p class="in-note">接続先は FP の申告、呼び出し元は観測できた範囲の参考情報で、どちらも認証ではありません。記録は追記だけで、書き換え・削除はできません（世帯の削除のときだけ消えます）。</p>
       <h3>AIに渡した記録（{view.records.length}件）</h3>
       {records.length === 0 ? <p class="in-note">まだありません。</p> : null}
       {records.map((r) => (

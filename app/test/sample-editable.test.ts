@@ -14,7 +14,7 @@ import { SAMPLE_SETS, shownSampleSets } from "../src/workspace/samples/sets.ts";
 import { DEFAULT_BALANCE_SETTINGS, DEFAULT_DISPLAY_SETTINGS } from "../src/workspace/settings.ts";
 import { Autosaver, saveBeforeLeave, type SaveState, type Timers } from "../src/workspace/store/autosave.ts";
 import { bodyOf, EMPTY_CARRY, type BodyState } from "../src/workspace/store/body.ts";
-import { HouseholdPanel, copyRequest, STORE_MESSAGES, type HouseholdPanelProps } from "../src/workspace/store/HouseholdPanel.tsx";
+import { HouseholdPanel, copyRequest, sampleDeleteName, STORE_MESSAGES, type HouseholdPanelProps } from "../src/workspace/store/HouseholdPanel.tsx";
 import { LeaveDialog } from "../src/workspace/store/LeaveDialog.tsx";
 import { editedCountsOf, shelfItemOf, shelfItems, type ShelfSet } from "../src/workspace/store/numbering.ts";
 import { SAMPLE_BAND_SAVED, SAMPLE_CHANGED_MARK, SAMPLE_EDITABLE_NOTICE, SAMPLE_RESET_TEXT, SAMPLE_STALE_TEXT, SampleExistsDialog, SampleResetDialog } from "../src/workspace/store/SampleDialogs.tsx";
@@ -135,7 +135,7 @@ describe("世帯の一覧の見本の行と説明（0247 の4・6）", () => {
     expect(i, id).toBeGreaterThan(-1);
     return html.slice(i, html.indexOf("</tr>", i));
   };
-  it("直した行には「変えた内容あり」と「最初の状態に戻す」。直していない行・最初の状態から変わっていない自分で作った見本には出さない。完全削除は自分で作った見本だけ", () => {
+  it("直した行には「変えた内容あり」と「最初の状態に戻す」。直していない行・最初の状態から変わっていない自分で作った見本には出さない。削除は自分で作った見本だけ", () => {
     const html = renderToString(h(HouseholdPanel, base));
     const edited = rowOf(html, first.id);
     expect(edited).toContain(`data-sample-edited="e1"`);
@@ -172,10 +172,12 @@ describe("世帯の一覧の見本の行と説明（0247 の4・6）", () => {
     expect(APP).toContain("const sampleEditableNotice = noticeLocalLoaded && storeStatus?.state === \"ready\" && !firstRun && noticeLocal.read[SAMPLE_EDITABLE_NOTICE_KEY] === undefined;");
     expect(APP).toContain("if (noticeLocalLoaded && firstRun && noticeLocalRef.current.read[SAMPLE_EDITABLE_NOTICE_KEY] === undefined) updateLocal(");
   });
-  it("別の版の完全削除の確かめは、本体の名前（「（別の版）」を付けない名前）を入れる", () => {
+  it("別の版の削除で本体へ渡す確かめは、本体の名前（「（別の版）」を付けない名前）", () => {
     const shelf = shelfItems(SHOWN, [stored("a", first.title, { set: "official.basic", id: first.id }), stored("b", first.title, { set: "official.basic", id: first.id }, "2026-11-22T00:00:00Z")], SAMPLE_SETS);
-    expect(PANEL).toContain("確認のため見本の名前（{s.baseName ?? s.name}）を入れてください");
-    expect(PANEL).toContain("sampleNameKey(sampleDelete.value) !== sampleNameKey(s.baseName ?? s.name)");
+    expect(PANEL).toContain("p.onDelete(s.id, sampleDeleteName(s))");
+    const b = shelf.find((i) => i.id === "b");
+    expect(b?.name).not.toBe(first.title);
+    expect(sampleDeleteName(b!)).toBe(first.title);
     expect(shelf.find((i) => i.id === "b")?.baseName).toBe(first.title);
   });
 });

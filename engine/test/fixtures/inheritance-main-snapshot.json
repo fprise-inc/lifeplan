@@ -235,12 +235,12 @@
     "point": "bothAfter",
     "decedent": "b8db3bf3-9e29-4c9f-ae21-cd1e702137d1",
     "status": "ok",
-    "taxablePrice": 153507000,
-    "totalTax": 30002800,
+    "taxablePrice": 153713000,
+    "totalTax": 30085200,
     "spouseReduction": 0,
-    "payable": 30002800,
+    "payable": 30085200,
     "byHeir": [
-     30002800
+     30085200
     ],
     "cautions": [
      "smallLandSpecial"
@@ -295,12 +295,12 @@
     "point": "bothAfter",
     "decedent": "b8db3bf3-9e29-4c9f-ae21-cd1e702137d1",
     "status": "ok",
-    "taxablePrice": 153507000,
-    "totalTax": 30002800,
+    "taxablePrice": 153713000,
+    "totalTax": 30085200,
     "spouseReduction": 0,
-    "payable": 30002800,
+    "payable": 30085200,
     "byHeir": [
-     30002800
+     30085200
     ],
     "cautions": [
      "smallLandSpecial"
@@ -355,12 +355,12 @@
     "point": "bothAfter",
     "decedent": "b8db3bf3-9e29-4c9f-ae21-cd1e702137d1",
     "status": "ok",
-    "taxablePrice": 148132000,
-    "totalTax": 27852800,
+    "taxablePrice": 148338000,
+    "totalTax": 27935200,
     "spouseReduction": 0,
-    "payable": 27852800,
+    "payable": 27935200,
     "byHeir": [
-     27852800
+     27935200
     ],
     "cautions": [
      "smallLandSpecial"
@@ -417,13 +417,13 @@
     "point": "bothAfter",
     "decedent": "e6983e83-e3f0-41eb-ace3-db4c54919c0a",
     "status": "ok",
-    "taxablePrice": 123309000,
-    "totalTax": 12261600,
+    "taxablePrice": 124686000,
+    "totalTax": 12537200,
     "spouseReduction": 0,
-    "payable": 12261600,
+    "payable": 12537200,
     "byHeir": [
-     6130800,
-     6130800
+     6268600,
+     6268600
     ],
     "cautions": [
      "smallLandSpecial"
@@ -480,13 +480,13 @@
     "point": "bothAfter",
     "decedent": "e6983e83-e3f0-41eb-ace3-db4c54919c0a",
     "status": "ok",
-    "taxablePrice": 123309000,
-    "totalTax": 12261600,
+    "taxablePrice": 124686000,
+    "totalTax": 12537200,
     "spouseReduction": 0,
-    "payable": 12261600,
+    "payable": 12537200,
     "byHeir": [
-     6130800,
-     6130800
+     6268600,
+     6268600
     ],
     "cautions": [
      "smallLandSpecial"
@@ -543,13 +543,13 @@
     "point": "bothAfter",
     "decedent": "e6983e83-e3f0-41eb-ace3-db4c54919c0a",
     "status": "ok",
-    "taxablePrice": 115031000,
-    "totalTax": 10606000,
+    "taxablePrice": 116408000,
+    "totalTax": 10881600,
     "spouseReduction": 0,
-    "payable": 10606000,
+    "payable": 10881600,
     "byHeir": [
-     5303000,
-     5303000
+     5440800,
+     5440800
     ],
     "cautions": [
      "smallLandSpecial"
@@ -791,12 +791,12 @@
     "point": "bothAfter",
     "decedent": "1bfa37c5-4f61-41de-b79f-3499d75cb6fa",
     "status": "ok",
-    "taxablePrice": 1151094000,
-    "totalTax": 541301700,
+    "taxablePrice": 1153649000,
+    "totalTax": 542706900,
     "spouseReduction": 0,
-    "payable": 541301700,
+    "payable": 542706900,
     "byHeir": [
-     541301700
+     542706900
     ],
     "cautions": [
      "smallLandSpecial"
@@ -849,12 +849,12 @@
     "point": "bothAfter",
     "decedent": "1bfa37c5-4f61-41de-b79f-3499d75cb6fa",
     "status": "ok",
-    "taxablePrice": 1151094000,
-    "totalTax": 541301700,
+    "taxablePrice": 1153649000,
+    "totalTax": 542706900,
     "spouseReduction": 0,
-    "payable": 541301700,
+    "payable": 542706900,
     "byHeir": [
-     541301700
+     542706900
     ],
     "cautions": [
      "smallLandSpecial"
@@ -907,12 +907,12 @@
     "point": "bothAfter",
     "decedent": "1bfa37c5-4f61-41de-b79f-3499d75cb6fa",
     "status": "ok",
-    "taxablePrice": 1145231000,
-    "totalTax": 538077000,
+    "taxablePrice": 1147786000,
+    "totalTax": 539482300,
     "spouseReduction": 0,
-    "payable": 538077000,
+    "payable": 539482300,
     "byHeir": [
-     538077000
+     539482300
     ],
     "cautions": [
      "smallLandSpecial"
