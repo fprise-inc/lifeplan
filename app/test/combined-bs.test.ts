@@ -9,7 +9,7 @@ import { balanceTabModel, bsPlan, defaultGuideBasis, DEFAULT_BS_GUIDE, DEFAULT_B
 import { manTextToYen, yenToManText } from "../src/workspace/extensions/fields.ts";
 import { OFFICIAL_EXTENSIONS } from "../src/workspace/extensions/official.ts";
 import { extensionFieldEdit, extensionViews } from "../src/workspace/extensions/run.ts";
-import { readCombinedInput, type CombinedBsInput } from "../../sdk/examples/extensions/combined-bs/parts/combinedBs.ts";
+import { monthsGuideShort, monthsGuideText, readCombinedInput, type CombinedBsInput } from "../../sdk/examples/extensions/combined-bs/parts/combinedBs.ts";
 import type { BsYearModel } from "../src/presentation/model.ts";
 import { DEFAULT_OFFICE_SETTINGS, isDefaultSettings, readOfficeSettings } from "../src/workspace/office/settings.ts";
 import { executiveMembers } from "../src/workspace/input/officer.ts";
@@ -147,6 +147,62 @@ describe("資産と負債のタブの見るもの（合算BS）", () => {
     const html = renderToString(h(BalanceTab, { model: model([v]), band: null, onPrev: noop, onGuide: noop, onColumns: noop, onPointDefaults: noop, initial: { open: "combined" } }));
     expect(html).toContain("照合の結果");
     expect(html).toContain("目安との比較");
+  });
+
+  describe("合算BS の見せ方（2026-12-03。文と数字は変えず、並びと印だけ）", () => {
+    it("目安との比較の短い評価は、長い文と同じ境目（12・6・3か月分）。6か月分に届けば落ち着いた印、届かなければ注意の印", () => {
+      expect(monthsGuideShort(null)).toBeNull();
+      expect(monthsGuideShort(12)).toEqual({ text: "12か月分以上", mark: "ok" });
+      expect(monthsGuideShort(11.99)).toEqual({ text: "6か月分以上", mark: "ok" });
+      expect(monthsGuideShort(6)).toEqual({ text: "6か月分以上", mark: "ok" });
+      expect(monthsGuideShort(5.9)).toEqual({ text: "6か月分未満", mark: "warn" });
+      expect(monthsGuideShort(3)).toEqual({ text: "6か月分未満", mark: "warn" });
+      expect(monthsGuideShort(2.9)).toEqual({ text: "3か月分未満", mark: "warn" });
+      for (const m of [0, 2.9, 3, 5.9, 6, 11.9, 12, 40]) expect(monthsGuideText(m).startsWith("目安の6か月分より少なめ")).toBe(monthsGuideShort(m)?.mark === "warn");
+    });
+
+    it("金額の列は右寄せ。科目の名前は金額の上に小さく、照合の結果は状態の印（文字も残す）", () => {
+      const v = combinedBsView({ ...company, amounts: { ...company.amounts, loanFromOwner: 900 * M } }, home);
+      const pairs = v.sections?.find((x) => x.key === "pairs")?.table;
+      expect(pairs?.align).toEqual(["left", "right", "right", "left"]);
+      const loan = pairs?.rows[1];
+      expect(loan?.cells.slice(1)).toEqual(["800万円", "900万円", "差 100万円"]);
+      expect(loan?.subs?.slice(1, 3)).toEqual(["会社への貸付金", "経営者からの借入金"]);
+      expect(pairs?.rows.map((r) => r.marks?.[3])).toEqual(["ok", "warn", "none", "none"]);
+      expect(v.sections?.find((x) => x.key === "net")?.table?.align).toEqual(["left", "right"]);
+      const html = renderToString(h(BalanceTab, { model: model([v]), band: null, onPrev: noop, onGuide: noop, onColumns: noop, onPointDefaults: noop, initial: { open: "combined" } }));
+      expect(html).toContain('<span class="p-st ok">合っています</span>');
+      expect(html).toContain('<span class="p-st warn">差 100万円</span>');
+      expect(html).toContain('<span class="p-st wait">なし</span>');
+      expect(html).toContain('<small class="bs-csub">会社への貸付金</small>800万円');
+      expect(html).toMatch(/<td class="r">[\d,]+万円<\/td>/);
+    });
+
+    it("目安との比較は表では短い評価にし、長い文は表の下に（同じ文の対象はまとめる）", () => {
+      const v = combinedBsView(company, home);
+      const months = v.sections?.find((x) => x.key === "months");
+      const cells = months?.table?.rows.map((r) => r.cells[4]);
+      for (const c of cells ?? []) expect(c === "—" || /^\d+か月分(以上|未満)$/.test(c ?? "")).toBe(true);
+      expect(months?.table?.align?.slice(1, 4)).toEqual(["right", "right", "right"]);
+      const lines = months?.lines ?? [];
+      expect(lines.length).toBeGreaterThan(0);
+      expect(lines.join("\n")).toContain("目安の6か月分");
+      expect(lines.every((l) => /^(総合（合算）|個人（家計）|会社)(・(個人（家計）|会社))*: /.test(l))).toBe(true);
+    });
+
+    it("直した額の欄の左に帳簿の額（会社が保証している債務は帳簿の額が無いので出さず、欄の位置だけそろえる）", () => {
+      const v = combinedBsView(company, home);
+      const g = v.form?.groups.find((x) => x.title.startsWith("実力に直す"));
+      const by = (id: string) => g?.fields.find((f) => f.id === id);
+      expect(by("restated:inventory")?.beside).toBe("帳簿の額 800万円");
+      expect(by("restated:land")?.beside).toBe("帳簿の額 1,500万円");
+      expect(by("restated:guaranteed")?.beside).toBeUndefined();
+      expect(v.form?.groups.find((x) => x.title === "会社の資産")?.fields.some((f) => f.beside !== undefined)).toBe(false);
+      const html = renderToString(h(BalanceTab, { model: model([v]), band: null, onPrev: noop, onGuide: noop, onColumns: noop, onPointDefaults: noop, initial: { open: "combined" } }));
+      expect(html).toContain('<span class="bs-cbeside">帳簿の額 800万円</span>');
+      expect(html).toContain('<fieldset class="bs-cgroup beside">');
+      expect(html).toContain('<span class="bs-cbeside" aria-hidden="true"></span>');
+    });
   });
 });
 

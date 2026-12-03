@@ -3,8 +3,10 @@
 // - 値を作るのは combinedBs.ts の部品（提案書の章 chapter.ts と同じ）。ここは見せる形にするだけ
 // - 入力欄の文字の読み方（万円・年月）はアプリが宣言から行う。ここは入力欄の値を受け取るだけ
 // - 表の列にはどれも見出しを付ける（相殺した4つの組の4列目は、両側の額を照合した結果なので「照合の結果」）
+// - 見せ方（2026-12-03）: 金額・数の列は右寄せ（align）。科目の名前は金額の上に小さく（subs）。照合の結果と目安との比較は状態の印（marks）。
+//   目安との比較は表では短い評価にし、長い文は表の下に出す（同じ文の行はまとめる）。直した額の欄の横に帳簿の額を出す（hints の beside）
 import { man, type BalanceView, type ExtColumn, type ExtInput, type ExtSection } from "@lifeplan/sdk";
-import { COMBINED_KEY, combinedBs, EMPTY_COMBINED_INPUT, hasCompanyAmounts, readCombinedInput, type CombinedColumn } from "./combinedBs.ts";
+import { COMBINED_KEY, combinedBs, EMPTY_COMBINED_INPUT, hasCompanyAmounts, monthsGuideShort, readCombinedInput, RESTATE_KEYS, type CombinedBsInput, type CombinedColumn } from "./combinedBs.ts";
 
 const mn = (v: number) => `${man(v)}万円`;
 
@@ -34,9 +36,22 @@ const GROUPS: BalanceView["groups"] = {
   debt: { name: "借入金など", short: "借入金など" },
 };
 
-/** 入力欄の差し込みの文（経営者の毎月の固定の支出を空欄にしたときに使う額） */
-function hints(monthly: number): NonNullable<BalanceView["form"]>["hints"] {
-  return { ownerMonthly: { placeholder: manText(monthly), help: `空欄は生活費＋ローン返済（月${mn(monthly)}）で見ます` } };
+/** 入力欄の差し込みの文（経営者の毎月の固定の支出を空欄にしたときに使う額・直した額の欄の横の帳簿の額） */
+function hints(monthly: number, c: CombinedBsInput): NonNullable<BalanceView["form"]>["hints"] {
+  const out: NonNullable<NonNullable<BalanceView["form"]>["hints"]> = { ownerMonthly: { placeholder: manText(monthly), help: `空欄は生活費＋ローン返済（月${mn(monthly)}）で見ます` } };
+  for (const k of RESTATE_KEYS) if (k !== "guaranteed") out[`restated:${k}`] = { beside: `帳簿の額 ${mn(c.amounts[k] ?? 0)}` };
+  return out;
+}
+
+/** 目安との比較の長い文（表の下に出す。同じ文の対象は「・」でまとめる。例: 「総合（合算）・個人（家計）: 目安の6か月分を満たし…」） */
+function guideLines(xs: readonly { label: string; text: string }[]): string[] {
+  const out: { labels: string[]; text: string }[] = [];
+  for (const x of xs) {
+    const same = out.find((o) => o.text === x.text);
+    if (same !== undefined) same.labels.push(x.label);
+    else out.push({ labels: [x.label], text: x.text });
+  }
+  return out.map((o) => `${o.labels.join("・")}: ${o.text}`);
 }
 
 /**
@@ -47,7 +62,7 @@ export function balanceView(input: ExtInput): BalanceView {
   const h = input.balance?.now;
   if (h === undefined) return { lead: LEAD, groups: GROUPS, columns: [], note: "", empty: "家計のバランスシートを作れていないため、合算できません。" };
   if (!hasCompanyAmounts(c)) {
-    return { lead: LEAD, groups: GROUPS, columns: [], note: "", empty: "会社のバランスシートの数字（試算表の主な科目）を入れると、2枚を並べて合算します。", form: { open: true, hints: hints(h.monthly) } };
+    return { lead: LEAD, groups: GROUPS, columns: [], note: "", empty: "会社のバランスシートの数字（試算表の主な科目）を入れると、2枚を並べて合算します。", form: { open: true, hints: hints(h.monthly, c) } };
   }
   const r = combinedBs(c, h);
   const asOf = r.asOfLabel ?? "基準日の入力なし";
@@ -65,7 +80,13 @@ export function balanceView(input: ExtInput): BalanceView {
     note: "両側の額が合わないときは、会社の側の額に合わせて見ています（経営者の側の書き漏れとして直す考え方）。",
     table: {
       head: ["組", "経営者の側", "会社の側", "照合の結果"],
-      rows: r.pairs.map((p) => ({ cells: [p.label, `${p.ownerLabel} ${mn(p.owner)}`, `${p.companyLabel} ${mn(p.company)}`, Math.round(p.owner / 10000) === Math.round(p.company / 10000) ? (p.owner === 0 ? "なし" : "合っています") : `差 ${mn(Math.abs(p.owner - p.company))}`], ...(p.owner === 0 && p.company === 0 ? { tone: "muted" as const } : {}) })),
+      align: ["left", "right", "right", "left"],
+      rows: r.pairs.map((p) => {
+        const same = Math.round(p.owner / 10000) === Math.round(p.company / 10000);
+        const result = same ? (p.owner === 0 ? "なし" : "合っています") : `差 ${mn(Math.abs(p.owner - p.company))}`;
+        const mark = same ? (p.owner === 0 ? ("none" as const) : ("ok" as const)) : ("warn" as const);
+        return { cells: [p.label, mn(p.owner), mn(p.company), result], subs: [null, p.ownerLabel, p.companyLabel, null], marks: [null, null, null, mark], ...(p.owner === 0 && p.company === 0 ? { tone: "muted" as const } : {}) };
+      }),
     },
   });
   sections.push({
@@ -73,6 +94,7 @@ export function balanceView(input: ExtInput): BalanceView {
     title: "合算の純資産の内訳",
     table: {
       head: ["内訳", "金額"],
+      align: ["left", "right"],
       rows: [
         { cells: ["会社の財産（剰余金）", mn(r.netWorth.company)] },
         ...(r.netWorth.others !== 0 ? [{ cells: ["ほかの株主の出資", mn(r.netWorth.others)] }] : []),
@@ -88,8 +110,13 @@ export function balanceView(input: ExtInput): BalanceView {
     note: "目安は6か月分、できれば12か月分。会社の固定の支出は固定費（仕入は含めない）＋借入の返済、個人は生活費＋ローン返済（家賃収入で返す不動産のローンは除く）です。",
     table: {
       head: ["対象", "現預金", "毎月の固定の支出", "何か月分", "目安との比較"],
-      rows: r.indicators.map((x) => ({ cells: [x.label, mn(x.cash), x.monthly === null ? "—" : mn(x.monthly), x.months === null ? "—" : `${x.months.toFixed(1)}か月分`, x.text], ...(x.key === "total" ? { tone: "total" as const } : {}) })),
+      align: ["left", "right", "right", "right", "left"],
+      rows: r.indicators.map((x) => {
+        const g = monthsGuideShort(x.months);
+        return { cells: [x.label, mn(x.cash), x.monthly === null ? "—" : mn(x.monthly), x.months === null ? "—" : `${x.months.toFixed(1)}か月分`, g?.text ?? "—"], marks: [null, null, null, null, g?.mark ?? null], ...(x.key === "total" ? { tone: "total" as const } : {}) };
+      }),
     },
+    lines: guideLines(r.indicators),
   });
   sections.push({
     key: "stage",
@@ -101,7 +128,7 @@ export function balanceView(input: ExtInput): BalanceView {
     sections.push({
       key: "restated",
       title: r.restated.used ? "実力に直した額（この額で並べています）" : "実力に直した額（入力の欄の「直した額で並べる」で使います）",
-      table: { head: ["科目", "帳簿の額", "直した額"], rows: r.restated.rows.map((x) => ({ cells: [x.label, x.book === null ? "—" : mn(x.book), mn(x.adjusted)] })) },
+      table: { head: ["科目", "帳簿の額", "直した額"], align: ["left", "right", "right"], rows: r.restated.rows.map((x) => ({ cells: [x.label, x.book === null ? "—" : mn(x.book), mn(x.adjusted)] })) },
       note: "直した額は FP が入れた額です。計算では直しません。",
     });
   }
@@ -114,6 +141,6 @@ export function balanceView(input: ExtInput): BalanceView {
     scale: r.scale,
     notices: r.notices,
     sections,
-    form: { open: false, hints: hints(h.monthly) },
+    form: { open: false, hints: hints(h.monthly, c) },
   };
 }

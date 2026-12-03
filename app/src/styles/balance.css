@@ -466,28 +466,52 @@ html.dark {
 .bs-cnotice li + li { margin-top: 2px; }
 .bs-cempty { border: 1.5px dashed var(--line); border-radius: 8px; padding: 14px; color: var(--ink-2); margin: 0; }
 .bs-cparts { margin: 2px 0 0; font-size: 0.82rem; color: var(--ink-2); }
-.bs-csec { border-top: 1px solid var(--card-line); padding-top: 8px; }
-.bs-csec h3 { font-size: 0.98rem; margin: 0 0 6px; }
-.bs-cline { margin: 4px 0; }
-.bs-ctable-wrap { overflow-x: auto; }
-.bs-ctable { border-collapse: collapse; font-size: 0.88rem; min-width: 100%; }
-.bs-ctable th, .bs-ctable td { border-bottom: 1px solid var(--card-line); padding: 4px 8px; text-align: left; vertical-align: top; }
-.bs-ctable th { font-size: 0.8rem; color: var(--ink-2); font-weight: 700; }
-.bs-ctable tr.total td { font-weight: 700; }
+/* 図の下の区画（2026-12-03 見直し）: 見出しは区画の見出し（段2・左の線）、表は中身の幅に合わせ、金額の列は右寄せ・等幅の数字。
+   合計の行は太字と薄い塗り。照合の結果・目安との比較は状態の印（.p-st。色だけに頼らず文字も出す）。説明の文は表の下に小さく（段5） */
+.bs-csec { border-top: 1px solid var(--card-line); padding-top: 14px; margin-top: 4px; }
+.bs-csec h3 { font-size: var(--type-2); margin: 0 0 8px; border-left: 4px solid var(--prop); padding-left: 8px; line-height: 1.35; }
+.bs-csec > .bs-subline { font-size: var(--type-5); margin: 6px 0 0; }
+.bs-cline { margin: 6px 0 0; font-size: var(--type-4); line-height: 1.6; border-left: 3px solid var(--card-line); padding-left: 10px; }
+.bs-ctable-wrap { overflow-x: auto; max-width: 100%; }
+.bs-ctable { border-collapse: collapse; font-size: var(--type-4); width: auto; }
+.bs-ctable th, .bs-ctable td { border-bottom: 1px solid var(--line-2); padding: 6px 12px; text-align: left; vertical-align: middle; }
+.bs-ctable thead th { font-size: var(--type-5); color: var(--ink-2); font-weight: 700; background: var(--wash, #f6f7f9); border-bottom: 1.5px solid var(--line); white-space: nowrap; }
+.bs-ctable td:first-child { min-width: 7em; }
+.bs-ctable .r { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; padding-left: 24px; }
+.bs-ctable tr.total td { font-weight: 700; background: var(--wash, #f6f7f9); }
+.bs-ctable tbody tr.total:not(:first-child) td { border-top: 1.5px solid var(--line); }
 .bs-ctable tr.muted td { color: var(--ink-2); }
-.bs-cform { border: 1px solid var(--card-line); border-radius: 10px; padding: 8px 12px; background: var(--wash, #fcfcfb); }
-.bs-cform summary { font-weight: 700; cursor: pointer; }
-.bs-cgroup { border: 0; padding: 0; margin: 10px 0 0; min-width: 0; }
-.bs-cgroup legend { font-weight: 700; font-size: 0.9rem; padding: 0; }
-.bs-cfields { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px 14px; margin-top: 4px; }
-.bs-cfield { display: flex; flex-direction: column; gap: 2px; font-size: 0.86rem; }
-.bs-cfield > span:first-child { font-weight: 700; }
-.bs-cfield .in { display: flex; align-items: center; gap: 4px; }
-.bs-cfield .in input { width: 9em; text-align: right; }
-.bs-cfield small { color: var(--ink-2); font-size: 0.74rem; }
+.bs-csub { display: block; font-size: var(--type-5); font-weight: 400; color: var(--ink-2); line-height: 1.35; }
+.bs-ctable .p-st { font-size: var(--type-mark); }
+/* 入力欄（会社の数字を入れる）: まとまりごとに枠と見出し（入力のパネルのまとまりと同じ形）。欄の名前・欄・説明の文の3段を
+   同じ行の欄でそろえる（subgrid）。欄は4列まで。直した額の欄は、左に帳簿の額を並べる */
+.bs-cform { border: 1px solid var(--card-line); border-radius: 10px; padding: 10px 14px 14px; background: var(--wash, #fcfcfb); }
+.bs-cform summary { font-weight: 700; font-size: var(--type-2); cursor: pointer; }
+.bs-cform > .bs-subline { margin: 6px 0 2px; }
+.bs-cgroup { border: 1px solid var(--card-line); border-radius: 9px; background: var(--card); padding: 10px 14px 14px; margin: 12px 0 0; min-width: 0; }
+.bs-cgroup legend { float: left; width: 100%; box-sizing: border-box; margin: 0 0 10px; padding: 0 0 0 8px; border-left: 4px solid var(--prop); font-weight: 700; font-size: var(--type-3); line-height: 1.35; }
+.bs-cgroup > .bs-subline { clear: both; margin: 0 0 12px; font-size: var(--type-5); }
+.bs-cfields { clear: both; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15em), 1fr)); gap: 14px 20px; max-width: 72em; }
+.bs-cgroup.beside .bs-cfields { grid-template-columns: repeat(auto-fill, minmax(min(100%, 21em), 1fr)); }
+.bs-cfield { display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 3px; align-content: start; min-width: 0; font-size: var(--type-4); }
+.bs-cfield > span:first-child { align-self: end; font-weight: 700; font-size: 0.86rem; color: var(--ink-2); }
+.bs-cfield .in { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.bs-cfield .in input { width: 9em; min-width: 4.5em; text-align: right; font-variant-numeric: tabular-nums; }
+.bs-cfield select { border: 1.5px solid var(--line); border-radius: 6px; padding: 5px 8px; background: var(--card); color: var(--ink); max-width: 100%; }
+.bs-cfield small { color: var(--ink-2); font-size: var(--type-5); line-height: 1.45; }
 .bs-cfield small.bad { color: var(--base-ink); font-weight: 700; }
-.bs-cfield.check { flex-direction: row; align-items: center; gap: 6px; }
+.bs-cbeside { flex: none; min-width: 9.5em; font-size: var(--type-5); color: var(--ink-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bs-cfield.check { grid-column: 1 / -1; grid-row: auto; display: flex; flex-direction: row; align-items: center; gap: 6px; }
+.bs-cfield.check > span:first-child { align-self: auto; }
 .bs-csec .bs-cfield { max-width: 260px; margin-bottom: 4px; }
+/* 狭い幅（文字「大」も）: 表の見出し・科目の名前は折り返し、余白を詰めて、横にはみ出さない（金額と印は折り返さない） */
+@media (max-width: 760px) {
+  .bs-ctable th, .bs-ctable td { padding: 5px 6px; }
+  .bs-ctable thead th { white-space: normal; vertical-align: bottom; }
+  .bs-ctable .r { padding-left: 10px; }
+  .bs-ctable .r .bs-csub { white-space: normal; }
+  .bs-ctable td:first-child { min-width: 5em; }
+}
 .bs-guarantee.compact { margin-top: 6px; padding: 4px 8px; }
 .bs-guarantee.compact small { display: none; }
 /* 3枚を並べるときは、右の合算の1枚を少し広く（純資産の内訳の箱に名前と金額が入るように） */
