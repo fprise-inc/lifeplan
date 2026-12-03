@@ -38,13 +38,14 @@ const json = (v: unknown): unknown => JSON.parse(JSON.stringify(v)) as unknown;
 // ---- 事務所データ ----
 
 /** 事務所の既定値の、任意の欄（どれも見本に入れる。足したら下の fullOfficeSettings と見本の作り直しで足す） */
-const OPTIONAL_KEYS = ["realEstateValuation", "assetReturns", "assetMix", "endAge", "living", "estimates", "hearingTemplates", "hearingTopics", "displayHistory", "display", "openLast"] as const;
+const OPTIONAL_KEYS = ["realEstateValuation", "assetReturns", "assetMix", "endAge", "living", "estimates", "hearingTemplates", "hearingTopics", "displayHistory", "display", "openLast", "removedSamples"] as const;
 
 /**
  * 事務所の既定値の形の版を上げたときに足した任意の欄と、その版（見本の版がこれより前なら、見本に欄は無く、読んでも無いまま＝既定）。
  * openLast（0270）: 起動したときに最後に開いた世帯を開く。無ければ開かない
+ * removedSamples（0247 の 2026-12-03 の追記）: 削除したアプリの見本。無ければ何も削除していない（全部出す）
  */
-const ADDED_IN: Readonly<Partial<Record<(typeof OPTIONAL_KEYS)[number], number>>> = { openLast: 6 };
+const ADDED_IN: Readonly<Partial<Record<(typeof OPTIONAL_KEYS)[number], number>>> = { openLast: 6, removedSamples: 7 };
 
 /** 見本の事務所の既定値: どの欄も提供元の既定と違う値（読み落とし・既定の値への戻りが分かるように） */
 function fullOfficeSettings(): OfficeSettings {
@@ -73,6 +74,8 @@ function fullOfficeSettings(): OfficeSettings {
     changedOn: "2026-12-01",
     // 起動したときに最後に開いた世帯を開く（0270。既定は開かないので、見本は開く）
     openLast: true,
+    // 削除したアプリの見本（0247 の 2026-12-03 の追記。既定は何も削除していないので、見本は1件削除）
+    removedSamples: [{ set: "official.basic", id: "sampleCoupleNoKids" }],
   };
   s = withLivingLayout(s, {
     rows: [
@@ -160,6 +163,8 @@ describe("前の版が書いた事務所データを、今の画面で読む（0
       }
       // 形の版 6 より前の事務所の既定値には「起動したときに、最後に開いた世帯を開く」の印が無い＝開かない（0270）
       if (written.version < 6) expect(opensLast(s)).toBe(false);
+      // 形の版 7 より前の事務所の既定値は、アプリの見本を何も削除していない（0247 の 2026-12-03 の追記）
+      if (written.version < 7) expect(s.removedSamples).toBeUndefined();
       expect(s.features.combinedBs).toBe(true);
       // 新しい世帯に写して計算できる（入れ直した後に作る世帯）
       const wh = applyOfficeDefaults(blankHousehold("2027-01"), s);

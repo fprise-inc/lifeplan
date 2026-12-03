@@ -415,17 +415,18 @@ describe.skipIf(!RUN)("通しの入力（画面のキー入力で世帯を入れ
       expect(names).toHaveLength(13);
       expect(afterWalk).toEqual([]);
       expect(afterOpenAll).toEqual([]);
-      expect(bandBefore).toContain("数字を変えると、変えた内容はこの見本に残ります。元の内容に戻したいときは「最初の状態に戻す」を押してください。");
-      expect(bandBefore).not.toContain("最初の状態に戻す\n");
+      // 帯の1行目は見本の名前の文だけ、2行目は保存の文。直していない見本には「最初の状態に戻す」のリンクを出さない（0247 の 2026-12-03 の追記）
+      expect(bandBefore).toContain("を開いています。\n変更した内容は、この見本に保存されます。");
+      expect(bandBefore).not.toContain("最初の状態に戻す");
     });
-    it("入力のパネルで変えて保存すると、その見本を直した版ができ、帯に「最初の状態に戻す」が出る", () => {
+    it("入力のパネルで変えて保存すると、その見本を直した版ができ、帯の文に「最初の状態に戻す」のリンクが出る", () => {
       expect(afterChange).toEqual([{ name: target, origin: "sampleDualAssetsInvest" }]);
-      expect(bandAfter).toMatch(/最初の状態に戻す\s*$/);
+      expect(bandAfter).toContain("変更した内容は、この見本に保存されます。元に戻したいときは、最初の状態に戻すを押してください（世帯の一覧の「見本」のタブの「ほかの操作」にもあります）。");
     });
-    it("「最初の状態に戻す」で直した版が消え、アプリの中の見本が開く（帯のボタンも消える）", () => {
+    it("「最初の状態に戻す」で直した版が消え、アプリの中の見本が開く（帯のリンクも消える）", () => {
       expect(afterReset).toEqual([]);
       expect(bandReset).toContain(`見本「${target}」`);
-      expect(bandReset).not.toMatch(/最初の状態に戻す\s*$/);
+      expect(bandReset).not.toContain("最初の状態に戻す");
     });
   });
 
