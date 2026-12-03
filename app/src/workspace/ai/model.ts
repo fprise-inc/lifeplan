@@ -129,6 +129,10 @@ export const combinedBsShared = (active: readonly LoadedExtension[], values: Ext
 export const COMBINED_SHARE_NOTE =
   "合算BS: この世帯は会社の数字が入っているので、接続した AI は合算BS（会社の数字と、家計と合わせた3つの段・相殺した組・純資産の内訳・何か月分）も読めます。家計の側は現状のプランの今の年だけです。読まれると、共有の記録に「会社の数字（合算BS）」と残ります。";
 
+/** まとめて渡す画面の「会社の数字も渡す世帯」に添える文（0274。1件ずつの COMBINED_SHARE_NOTE と同じ中身を短く） */
+export const COMBINED_BULK_NOTE =
+  "合算BS（法人経営者向けの機能）を使っていて、会社の数字を入れた世帯です。接続した AI は、計算に要る項目に加えて、合算BS（会社の数字と、家計と合わせたもの）も読めます。読まれると、共有の記録に「会社の数字（合算BS）」と残ります。渡した後に会社の数字を入れた世帯は、渡し直すまで読めません。";
+
 /** AI に渡す中身の確認画面の世帯ごとの1文（合算BS の会社の数字も AI が読める世帯だけ。0264） */
 export const COMBINED_PREVIEW_NOTE = "合算BS の会社の数字も渡します（接続した AI が、この世帯の合算BS を読めます）。";
 

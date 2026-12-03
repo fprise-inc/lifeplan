@@ -130,11 +130,80 @@ impl Forbidden {
     }
 }
 
-/// 同期フォルダの中か（0020 の6。止めずに知らせる）。いまは Mac の OS が同期のサービスに用意する場所
-/// （~/Library/CloudStorage/ と ~/Library/Mobile Documents/）だけを見る。Windows での見分け方は 0020 の未確定のまま
+/// 同期フォルダの中か（0020 の6。止めずに知らせる）。次のどれかなら同期の対象とみる（0274）:
+/// - Mac の OS が同期のサービスに用意する場所（~/Library/CloudStorage/ と ~/Library/Mobile Documents/）
+/// - Windows の OneDrive のフォルダ（環境変数 OneDrive・OneDriveConsumer・OneDriveCommercial の場所）の下
+/// - Mac の書類のフォルダが iCloud Drive の対象（「デスクトップと書類」の同期。~/Library/Mobile Documents/com~apple~CloudDocs/Documents が在るか、
+///   書類のフォルダがそこへのリンク）のとき、書類のフォルダの下（既定の保存先「ファイナンシア書き出し」を含む）
 pub fn is_sync_folder(p: &Path) -> bool {
+    is_sync_folder_in(p, &SyncRoots::from_system())
+}
+
+/// 同期の対象の場所（OS の場所の決まりのほかに見るもの。テストで差し替える）
+#[derive(Debug, Clone, Default)]
+pub struct SyncRoots {
+    pub roots: Vec<PathBuf>,
+}
+
+/// OneDrive の場所を入れる環境変数（Windows。個人用・職場用・どちらか）
+pub const ONEDRIVE_VARS: [&str; 3] = ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"];
+
+impl SyncRoots {
+    /// この PC の同期の対象の場所（OneDrive の環境変数・iCloud Drive の対象の書類のフォルダ）
+    pub fn from_system() -> SyncRoots {
+        let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty());
+        let mut roots: Vec<PathBuf> = ONEDRIVE_VARS
+            .iter()
+            .filter_map(|k| env(k))
+            .map(PathBuf::from)
+            .collect();
+        if cfg!(target_os = "macos") {
+            if let Some(home) = env("HOME").map(PathBuf::from) {
+                roots.extend(icloud_documents(&home, &home.join("Documents")));
+            }
+        }
+        SyncRoots { roots }
+    }
+}
+
+/// Mac の書類のフォルダが iCloud Drive の対象なら、その書類のフォルダ（「デスクトップと書類」の同期。0274）
+pub fn icloud_documents(home: &Path, documents: &Path) -> Option<PathBuf> {
+    let cloud = home.join("Library/Mobile Documents/com~apple~CloudDocs/Documents");
+    let linked = std::fs::canonicalize(documents)
+        .ok()
+        .zip(std::fs::canonicalize(&cloud).ok())
+        .is_some_and(|(d, c)| d == c);
+    (cloud.is_dir() || linked).then(|| documents.to_path_buf())
+}
+
+/// 比べる形（区切りを / に、大文字と小文字を区別しない。Windows と Mac の既定のファイルシステムは区別しない）
+fn comparable(p: &Path) -> String {
+    let s = p.to_string_lossy().replace('\\', "/").to_lowercase();
+    s.trim_end_matches('/').to_owned()
+}
+
+/// p が root の下（root そのものを含む）か。名前が前に一致するだけのフォルダ（OneDriveX）は含めない
+fn is_under(p: &Path, root: &Path) -> bool {
+    let (p, r) = (comparable(p), comparable(root));
+    !r.is_empty() && (p == r || p.strip_prefix(&r).is_some_and(|rest| rest.starts_with('/')))
+}
+
+/// `is_sync_folder` の本体（同期の対象の場所を渡す）
+pub fn is_sync_folder_in(p: &Path, roots: &SyncRoots) -> bool {
     let s = p.to_string_lossy().replace('\\', "/");
-    s.contains("/Library/Mobile Documents/") || s.contains("/Library/CloudStorage/")
+    if s.contains("/Library/Mobile Documents/") || s.contains("/Library/CloudStorage/") {
+        return true;
+    }
+    // リンクを辿った先も見る（書類のフォルダが iCloud Drive へのリンクのとき、辿った先が Mobile Documents になる）
+    let real = normalized(p);
+    let rs = real.to_string_lossy().replace('\\', "/");
+    if rs.contains("/Library/Mobile Documents/") || rs.contains("/Library/CloudStorage/") {
+        return true;
+    }
+    roots
+        .roots
+        .iter()
+        .any(|r| is_under(p, r) || is_under(&real, r) || is_under(&real, &normalized(r)))
 }
 
 /// 既定の名前に使える文字だけか（画面から来る顧客番号・日付を、パスとして解釈させない）
@@ -627,6 +696,82 @@ mod tests {
         assert!(!is_sync_folder(Path::new(
             "/Users/a/Library/CloudStorageX/a.pdf"
         )));
+    }
+
+    #[test]
+    fn onedrive_folders_are_noticed() {
+        // Windows の OneDrive（環境変数の場所の下。大文字と小文字・区切りの違いは同じとみる）
+        let roots = SyncRoots {
+            roots: vec![PathBuf::from("C:\\Users\\a\\OneDrive - 会社")],
+        };
+        assert!(is_sync_folder_in(
+            Path::new("C:\\Users\\a\\OneDrive - 会社\\Documents\\ファイナンシア書き出し\\a.pdf"),
+            &roots
+        ));
+        assert!(is_sync_folder_in(
+            Path::new("c:/users/a/onedrive - 会社/a.pdf"),
+            &roots
+        ));
+        assert!(!is_sync_folder_in(
+            Path::new("C:\\Users\\a\\OneDrive - 会社X\\a.pdf"),
+            &roots
+        ));
+        assert!(!is_sync_folder_in(
+            Path::new("C:\\Users\\a\\Documents\\ファイナンシア書き出し\\a.pdf"),
+            &roots
+        ));
+        // 環境変数が無ければ、今までどおり Mac の場所だけ
+        assert!(!is_sync_folder_in(
+            Path::new("C:\\Users\\a\\OneDrive - 会社\\a.pdf"),
+            &SyncRoots::default()
+        ));
+    }
+
+    #[test]
+    fn documents_synced_by_icloud_drive_are_noticed() {
+        let base = std::env::temp_dir().join(format!("financia-icloud-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        // 書類のフォルダが iCloud Drive の対象でない: 既定の保存先は同期フォルダでない
+        let plain = base.join("plain");
+        std::fs::create_dir_all(plain.join("Documents").join(EXPORT_DIR_NAME)).unwrap();
+        assert_eq!(icloud_documents(&plain, &plain.join("Documents")), None);
+        // iCloud Drive の書類の場所が在る（「デスクトップと書類」の同期）: 書類のフォルダの下は同期フォルダ
+        let synced = base.join("synced");
+        std::fs::create_dir_all(synced.join("Documents").join(EXPORT_DIR_NAME)).unwrap();
+        std::fs::create_dir_all(
+            synced.join("Library/Mobile Documents/com~apple~CloudDocs/Documents"),
+        )
+        .unwrap();
+        let roots = SyncRoots {
+            roots: icloud_documents(&synced, &synced.join("Documents"))
+                .into_iter()
+                .collect(),
+        };
+        assert!(is_sync_folder_in(
+            &synced.join("Documents").join(EXPORT_DIR_NAME).join("a.pdf"),
+            &roots
+        ));
+        assert!(!is_sync_folder_in(
+            &synced.join("Desktop").join("a.pdf"),
+            &roots
+        ));
+        // 書類のフォルダが iCloud Drive へのリンク: 辿った先で分かる
+        #[cfg(unix)]
+        {
+            let linked = base.join("linked");
+            let cloud = linked.join("Library/Mobile Documents/com~apple~CloudDocs/Documents");
+            std::fs::create_dir_all(cloud.join(EXPORT_DIR_NAME)).unwrap();
+            std::os::unix::fs::symlink(&cloud, linked.join("Documents")).unwrap();
+            assert_eq!(
+                icloud_documents(&linked, &linked.join("Documents")),
+                Some(linked.join("Documents"))
+            );
+            assert!(is_sync_folder_in(
+                &linked.join("Documents").join(EXPORT_DIR_NAME).join("a.pdf"),
+                &SyncRoots::default()
+            ));
+        }
+        std::fs::remove_dir_all(&base).ok();
     }
 
     #[test]

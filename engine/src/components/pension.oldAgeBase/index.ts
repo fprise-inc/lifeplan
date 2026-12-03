@@ -28,6 +28,12 @@
 // - 振替加算は、本人が65歳になった月の翌月（N）と、配偶者が厚生年金240月以上の老齢厚生年金の受給権を持ち65歳に達した月の翌月
 //   （加給年金を受けられるようになった月）の遅い方から（昭和60年改正法附則14条1項・2項。日本年金機構「加給年金額と振替加算」の加算開始事由）。
 //   配偶者はその月に配偶者である人。前は本人の65歳から付けていたので、本人が年上のとき配偶者が65歳になる前から付いていた
+// 改訂8（0276）:
+// - 繰上げで受け始めた後も厚生年金に入るときは、請求の月の前の月までの加入の額で受け、請求の後の加入は辞めた月の翌月（退職改定）か65歳で足す
+//   （厚生年金保険法附則7条の3第5項・43条3項。前は65歳になるまでの加入を最初から入れていた。在職定時改定は65歳から）。繰上げの減額は請求の月の
+//   前の月までの加入で計算した額に減額率を掛けた額で、後から足す分は減らさない（厚生年金保険法施行令6条の3）
+// - 加入月数を入れていない見込額だけ・受給中の記録で老齢厚生年金の額がある人は、厚生年金240月以上とみなす（加給年金を付け、振替加算は付けない。
+//   SDK の longTermAssumed。知らせ N_ASSUMED）。前は月数0として加給年金が付かなかった
 import {
   addMonths,
   ageMonth,
@@ -39,7 +45,9 @@ import {
   fiscalYearStart,
   formatYm,
   legalExemptionWindow,
+  longTermAssumed,
   monthIndex,
+  noticeLongTermAssumed,
   monthOf,
   oldAgeClaimMonths,
   claimInput,
@@ -159,7 +167,7 @@ export default defineComponent<{ member: string }, Out>({
   id: "pension.oldAgeBase",
   title: "老齢年金の月ごとの額（障害年金と選ぶ前）",
   contract: "1.1",
-  revision: 7,
+  revision: 8,
   requires: {
     "pension.record": ">=1 <2",
     "pension.revision": ">=1 <2",
@@ -468,6 +476,13 @@ export default defineComponent<{ member: string }, Out>({
         (parentsGiven ? relations.some((r) => r.type === "parentOf" && r.parent === member && r.child === c.id) : me.kind === "self" || me.kind === "spouse"),
     );
     const supMonths = at0.paramCount(P.supMonths) ?? 240;
+    // 加入月数を入れていない見込額だけ・受給中の記録で老齢厚生年金の額がある人は、厚生年金240月以上とみなす（老齢年金の本体で受給資格期間を
+    // 満たすとみなすのとそろえる。SDK の longTermAssumed。0276）
+    const assumedEmployee = longTermAssumed(rec, "employee");
+    const employeeMonthsAt = (cut: MonthIndex | null): number => {
+      const n = employeeMonthsOf(rec, cut, monthCache);
+      return assumedEmployee && n < supMonths ? supMonths : n;
+    };
     // 配偶者の厚生年金の月数（加給年金・振替加算の判定）。配偶者の記録の全体ではなく月数だけを読む
     const otherMonths = (id: string) => ctx.call<{ months: number }>("pension.employeeMonths", { member: id }).months;
     // 配偶者が厚生年金240月以上の老齢厚生年金の受給権を持つ最初の月（その月から配偶者の加給年金を止める。無ければ null）。
@@ -505,7 +520,7 @@ export default defineComponent<{ member: string }, Out>({
       const from = receiving ? S0 : N;
       const b0 = receiving ? addMonths(parseYm(rec.asOf ?? formatYm(S0)), 1) : N;
       for (let m = from; m <= end; m = addMonths(m, 1)) {
-        if (employeeMonthsOf(rec, cutoff(m, b0, true), monthCache) >= supMonths && spouseEligibleAt(m)) {
+        if (employeeMonthsAt(cutoff(m, b0, true)) >= supMonths && spouseEligibleAt(m)) {
           spouseSince = m;
           break;
         }
@@ -514,7 +529,7 @@ export default defineComponent<{ member: string }, Out>({
     };
     /** 加給年金（年額）と、そのうち配偶者の分 */
     const supplementOf = (at: MonthCtx, fy: number, m: MonthIndex, cut: MonthIndex): { total: Yen; spouse: Yen } => {
-      const months = employeeMonthsOf(rec, cut, monthCache);
+      const months = employeeMonthsAt(cut);
       const childOk = months >= childMonthsAt(at);
       if (months < supMonths && !childOk) return { total: yen(0), spouse: yen(0) };
       const r = NA(fy);
@@ -531,6 +546,7 @@ export default defineComponent<{ member: string }, Out>({
         }
       }
       const spouse = yen(total);
+      if (assumedEmployee && employeeMonthsOf(rec, cut, monthCache) < supMonths && total > 0) noticeLongTermAssumed(ctx, member);
       if (childOk) {
         if (childFixedAt === null) childFixedAt = m;
         const n = childrenAt(m, childFixedAt).length;
@@ -561,6 +577,8 @@ export default defineComponent<{ member: string }, Out>({
       if (transferFrom !== undefined) return transferFrom;
       transferFrom = null;
       if (employeeMonthsOf(rec, null, monthCache) >= supMonths) return null;
+      // 加入月数を入れていない記録で老齢厚生年金の額がある人は、厚生年金240月以上とみなすので振替加算は無い（0276）
+      const ownAssumed = assumedEmployee;
       const ids = new Set(relations.flatMap((r) => (r.type === "spouse" && (r.a === member || r.b === member) ? [r.a === member ? r.b : r.a] : [])));
       for (const sp of ids) {
         if (otherMonths(sp) < supMonths) continue;
@@ -572,6 +590,10 @@ export default defineComponent<{ member: string }, Out>({
         if (sp65 > from) from = sp65;
         if (!spouseAt(from).includes(sp)) continue;
         if (transferFrom === null || from < transferFrom) transferFrom = from;
+      }
+      if (ownAssumed && transferFrom !== null) {
+        noticeLongTermAssumed(ctx, member);
+        transferFrom = null;
       }
       return transferFrom;
     };
@@ -639,12 +661,18 @@ export default defineComponent<{ member: string }, Out>({
       // 子の加給年金を厚生年金で受ける月か（受けない子の分は老齢基礎年金の子の加算）
       let childByEmployee = false;
       if (m >= CE) {
-        const cut = cutoff(m, receiving ? addMonths(parseYm(rec.asOf ?? formatYm(S0)), 1) : N, true);
+        // 65歳になる前（繰上げ）は、請求の月より前の加入の額で、働いている間は変えない（在職定時改定は65歳から）。辞めた月の翌月（退職改定）と
+        // 65歳で、請求の後の加入を足す（厚生年金保険法附則7条の3第5項・43条3項。改訂8）
+        const b0 = receiving ? addMonths(parseYm(rec.asOf ?? formatYm(S0)), 1) : m < N ? CE : N;
+        const cut = cutoff(m, b0, m >= N);
         const prop = proportional(at, fy, cut);
         const trans = transitional(at, fy, cut);
         const early = ctx.rate.compare(fe, RATE_ONE) < 0;
-        const propPaid = early ? round1(at, prop, fe) : prop;
-        const transPaid = early ? round1(at, trans, fe) : trans;
+        // 繰上げの減額は、請求の月の前の月までの加入で計算した額に減額率を掛けた額（厚生年金保険法施行令6条の3）。請求の後の加入で足す分は減らさない
+        const propAtClaim = early ? proportional(at, fy, CE) : prop;
+        const transAtClaim = early ? transitional(at, fy, CE) : trans;
+        const propPaid = early ? yen(round1(at, propAtClaim, fe) + prop - propAtClaim) : prop;
+        const transPaid = early ? yen(round1(at, transAtClaim, fe) + trans - transAtClaim) : trans;
         let increase = yen(0);
         if (CE > N) {
           const atN = cutoff(N, N, false);
@@ -656,7 +684,7 @@ export default defineComponent<{ member: string }, Out>({
         const full = stop >= propPaid && propPaid > 0;
         const supplementPaid = !(full || (m < N && !receiving));
         const supplement = supplementPaid ? supplementOf(at, fy, m, cut) : { total: yen(0), spouse: yen(0) };
-        childByEmployee = supplementPaid && employeeMonthsOf(rec, cut, monthCache) >= childMonthsAt(at);
+        childByEmployee = supplementPaid && employeeMonthsAt(cut) >= childMonthsAt(at);
         employee = yen(propPaid - stop + transPaid + increase + supplement.total);
         spouseSupplement = supplement.spouse;
       } else if (SA !== null && m >= SA && m < N) {

@@ -50,6 +50,26 @@ pub use store::{
 #[cfg(feature = "os-keyring")]
 pub use secret::OsSecretStore;
 
+/// データフォルダの印のファイル（0273。中身は空。アプリが開いている間、排他のロックを持つ）
+pub const DATA_FOLDER_LOCK: &str = "in-use.lock";
+
+/// データフォルダを、このプロセスだけで使う印を取る（0273: 同じデータフォルダを2つのアプリで開くと、起動時に読んだ鍵置き場・事務所データを
+/// それぞれが丸ごと書き、片方で作った世帯の鍵が消えるため）。ほかのアプリが持っていれば `Ok(None)`。返したファイルを持っている間だけ有効で、
+/// プロセスが終われば（落ちても）OS が外す。ロックの仕組みの無いファイルシステムなど、印を作れないときは `Err`（呼ぶ側は止めない）
+pub fn lock_data_folder(root: &std::path::Path) -> std::io::Result<Option<std::fs::File>> {
+    std::fs::create_dir_all(root)?;
+    let f = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(root.join(DATA_FOLDER_LOCK))?;
+    match f.try_lock() {
+        Ok(()) => Ok(Some(f)),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+        Err(std::fs::TryLockError::Error(e)) => Err(e),
+    }
+}
+
 /// 世帯ファイルの形式名（0011 の1。製品名に依存しない名前）
 pub const HOUSEHOLD_FORMAT: &str = "lifeplan.household";
 /// 世帯ファイルの識別の印

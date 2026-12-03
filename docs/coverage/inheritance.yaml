@@ -204,7 +204,7 @@ entries:
       - "「相続・贈与」の入力項目の受け取る予定の相続・贈与"
     rows: [cf.income.lumpSum.inheritance]
     components:
-      income.flows: 3
+      income.flows: 4
     related: [inheritance.giftTax]
 
   - id: inheritance.giftTax

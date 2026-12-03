@@ -98,6 +98,54 @@ pub fn office_version_too_new(v: &str) -> bool {
 pub const BACKUP_GENERATIONS: usize = 30;
 /// 鍵置き場の日ごとの世代を持つ日数（0013 の4。31日目には消す）
 pub const KEY_BACKUP_DAYS: i64 = 30;
+
+/// 世帯の本文の Web のヒアリングの依頼の依頼番号（`hearing.web[].record.requestId`）
+fn hearing_request_ids(body: &Value) -> std::collections::HashSet<String> {
+    body.pointer("/hearing/web")
+        .and_then(Value::as_array)
+        .map(|l| {
+            l.iter()
+                .filter_map(|e| e.pointer("/record/requestId").and_then(Value::as_str))
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// 事務所データの、世帯ファイルにまだ入っていない Web のヒアリングの依頼（`hearingRequests`。形は画面の側が決める
+/// `{ v, requests: [{ entry: { record: { requestId } }, householdId, customerNo }], log: [{ requestId, customerNo }] }`）から、
+/// 消す世帯の依頼（顧客番号・URL・鍵と合言葉を含む）と、その依頼・`also`（世帯ファイルにあった依頼）の記録の行を外す（0273）。変えたら true
+fn forget_household_hearing(
+    v: &mut serde_json::Map<String, Value>,
+    id: &str,
+    also: &std::collections::HashSet<String>,
+) -> bool {
+    let mut ids = also.clone();
+    let mut changed = false;
+    if let Some(list) = v.get_mut("requests").and_then(Value::as_array_mut) {
+        list.retain(|r| {
+            if r.get("householdId").and_then(Value::as_str) != Some(id) {
+                return true;
+            }
+            if let Some(rid) = r.pointer("/entry/record/requestId").and_then(Value::as_str) {
+                ids.insert(rid.to_owned());
+            }
+            changed = true;
+            false
+        });
+    }
+    if let Some(log) = v.get_mut("log").and_then(Value::as_array_mut) {
+        let n = log.len();
+        log.retain(|l| {
+            !l.get("requestId")
+                .and_then(Value::as_str)
+                .is_some_and(|r| ids.contains(r))
+        });
+        changed |= log.len() != n;
+    }
+    changed
+}
+
 /// 本文の大きさの上限
 const MAX_BODY: usize = 64 * 1024 * 1024;
 /// 一覧に出す世帯の構成の要約の長さの上限（例: 本人・配偶者・子2人）
@@ -523,6 +571,25 @@ struct Session {
     share_problem: Option<StoreError>,
     /// 事務所データがこのアプリより新しい版で書かれている（読んで使うが書かない。閲覧だけ。0222）
     office_too_new: bool,
+    /// 鍵置き場・事務所データを最後に読んだ・書いたときのディスクの中身（0273。書く前に比較し、ほかの書き手が書いていたら合わせてから書く）
+    vault_seen: Option<Seen>,
+    office_seen: Option<Seen>,
+}
+
+/// 最後に読んだ・書いたときのファイルの指紋と、そのときに入っていた世帯（0273）
+#[derive(Clone)]
+struct Seen {
+    digest: String,
+    ids: std::collections::BTreeSet<String>,
+}
+
+impl Seen {
+    fn of<'a>(bytes: &[u8], ids: impl Iterator<Item = &'a String>) -> Seen {
+        Seen {
+            digest: crypto::digest(bytes),
+            ids: ids.cloned().collect(),
+        }
+    }
 }
 
 /// 本体が保存のたびに書き直す meta の欄（[`Store::with_meta`]）。これ以外の欄は開いた本文から持ち越す
@@ -778,6 +845,8 @@ struct OpenState {
     carry: MetaCarry,
     /// 分岐を見つけたときに残した、こちらの保存の写し（0011 の7・0023 の7）
     conflict: Option<PathBuf>,
+    /// 事務所で共有しているとき、作った世帯の一覧の欄のファイルを書けなかったときの中身（次の保存で書く。0273）
+    card_pending: Option<office::Card>,
 }
 
 /// 改訂の履歴で、同じメンバーの続けての保存を1行にまとめる時間（秒。0023 の6）
@@ -805,6 +874,8 @@ pub struct Store {
     inner: Mutex<Inner>,
     /// 試験用: この PC の中の事務所の鍵の入れ替えを、指定の段階の後で止める（途中で落ちた代わり。0 は止めない）
     rekey_stop: std::sync::atomic::AtomicU8,
+    /// 試験用: 世帯の一覧の欄（事務所データ・共有の一覧の欄のファイル）の書き込みを失敗させる（0273）
+    list_fail: std::sync::atomic::AtomicBool,
 }
 
 /// この PC の中の事務所の鍵を入れ替えている途中の、新しい鍵の保管庫の項目（アカウント名 `<事務所ID>.next`。0024）
@@ -1019,7 +1090,15 @@ impl Store {
             exclude_keys_from_os_backup: false,
             inner: Mutex::new(Inner::default()),
             rekey_stop: std::sync::atomic::AtomicU8::new(0),
+            list_fail: std::sync::atomic::AtomicBool::new(false),
         }
+    }
+
+    /// 試験用: 世帯の一覧の欄（事務所データ・共有の一覧の欄のファイル）の書き込みを失敗させる（書けない同期フォルダ・ディスクの代わり。0273）
+    #[doc(hidden)]
+    pub fn set_list_fail_for_test(&self, fail: bool) {
+        self.list_fail
+            .store(fail, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// 試験用: この PC の中の事務所の鍵の入れ替えを、`step` 段目の後で止める（1: 新しい鍵を保管庫へ、2: 事務所データ、3: 鍵置き場、4: 保管庫の鍵）
@@ -1331,11 +1410,8 @@ impl Store {
         self.secrets.set(&next, &hex)?;
         halt(1)?;
         let vault = s.vault.rekeyed(&s.master, new, &crypto::new_uuid())?;
-        atomic::replace(
-            &self.office_data_path(),
-            &encode_office(&s.data, &s.office_id, new),
-            FailPoint::None,
-        )?;
+        let office_bytes = encode_office(&s.data, &s.office_id, new);
+        atomic::replace(&self.office_data_path(), &office_bytes, FailPoint::None)?;
         // 移行の前の事務所データの写しも新しい鍵で包み直す（中身と形式の版はそのまま。前の版に戻すときに開けるように）
         let before = self.root.join(OFFICE_BEFORE_SAMPLE_MIGRATION);
         if let Ok((body, version)) = fs::read(&before)
@@ -1348,12 +1424,15 @@ impl Store {
             );
         }
         halt(2)?;
-        atomic::replace(&self.vault_path(), &vault.encode(new), FailPoint::None)?;
+        let vault_bytes = vault.encode(new);
+        atomic::replace(&self.vault_path(), &vault_bytes, FailPoint::None)?;
         halt(3)?;
         self.secrets.set(&s.office_id, &hex)?;
         halt(4)?;
         let _ = self.secrets.delete(&next);
         s.master = new.clone();
+        s.office_seen = Some(Seen::of(&office_bytes, s.data.households.keys()));
+        s.vault_seen = Some(Seen::of(&vault_bytes, vault.household_ids()));
         s.vault = vault;
         Ok(())
     }
@@ -1419,13 +1498,11 @@ impl Store {
         )?;
         self.ensure_keys_dir()?;
         let vault = Vault::new(&office_id, &crypto::new_uuid());
-        atomic::replace(&self.vault_path(), &vault.encode(&master), FailPoint::None)?;
+        let vault_bytes = vault.encode(&master);
+        atomic::replace(&self.vault_path(), &vault_bytes, FailPoint::None)?;
         let data = OfficeData::new(device_id);
-        atomic::replace(
-            &self.office_data_path(),
-            &encode_office(&data, &office_id, &master),
-            FailPoint::None,
-        )?;
+        let office_bytes = encode_office(&data, &office_id, &master);
+        atomic::replace(&self.office_data_path(), &office_bytes, FailPoint::None)?;
         // 最後に事務所IDを書く（ここまでで止まったら、次の起動で作り直す）
         write_json(
             &self.root.join(OFFICE_FILE),
@@ -1441,6 +1518,8 @@ impl Store {
             office_id,
             device_id: device_id.to_owned(),
             master,
+            vault_seen: Some(Seen::of(&vault_bytes, vault.household_ids())),
+            office_seen: Some(Seen::of(&office_bytes, data.households.keys())),
             vault,
             data,
             shared: None,
@@ -1462,9 +1541,12 @@ impl Store {
         // 起動時の片付け（鍵置き場・事務所データ）。開けることを確かめてから戻す
         let m = master.clone();
         atomic::recover(&self.vault_path(), |b| Vault::decode(b, &m).ok().map(|_| 0))?;
-        let vault = match fs::read(self.vault_path()) {
+        let (vault, vault_seen) = match fs::read(self.vault_path()) {
             Ok(b) => match Vault::decode(&b, &master) {
-                Ok(v) => v,
+                Ok(v) => {
+                    let seen = Seen::of(&b, v.household_ids());
+                    (v, seen)
+                }
                 Err(StoreError::WRONG_MASTER) => {
                     g.needs_recovery = true;
                     return Ok(());
@@ -1475,8 +1557,10 @@ impl Store {
                 // 鍵置き場が無い: 世帯ファイルも無ければ作り直す。世帯ファイルがあるのに無いなら壊れ（勝手に作り直さない）
                 if self.household_files().is_empty() {
                     let v = Vault::new(&office_id, &crypto::new_uuid());
-                    atomic::replace(&self.vault_path(), &v.encode(&master), FailPoint::None)?;
-                    v
+                    let b = v.encode(&master);
+                    atomic::replace(&self.vault_path(), &b, FailPoint::None)?;
+                    let seen = Seen::of(&b, v.household_ids());
+                    (v, seen)
                 } else {
                     return Err(StoreError::CORRUPT);
                 }
@@ -1486,11 +1570,16 @@ impl Store {
         atomic::recover(&self.office_data_path(), |b| {
             decode_office(b, &m).ok().map(|_| 0)
         })?;
-        let (data, office_version) = match fs::read(self.office_data_path()) {
-            Ok(b) => decode_office_versioned(&b, &master)?,
+        let (data, office_version, office_seen) = match fs::read(self.office_data_path()) {
+            Ok(b) => {
+                let (d, v) = decode_office_versioned(&b, &master)?;
+                let seen = Seen::of(&b, d.households.keys());
+                (d, v, Some(seen))
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => (
                 OfficeData::new(&device_id),
                 OFFICE_FORMAT_VERSION.to_owned(),
+                None,
             ),
             Err(_) => return Err(StoreError::IO),
         };
@@ -1503,6 +1592,8 @@ impl Store {
             shared: None,
             share_problem: None,
             office_too_new: office_version_too_new(&office_version),
+            vault_seen: Some(vault_seen),
+            office_seen,
         };
         // 世帯ファイルの片付け（今のファイルが無く、一時ファイルか .prev だけがある世帯も戻す）
         for id in self.household_files() {
@@ -1543,10 +1634,10 @@ impl Store {
                 self.keep_office_before_migration()?;
             }
             let written = if rebuilt {
-                self.write_office(&s)?;
+                self.write_office(&mut s)?;
                 true
             } else if !migration.migrated.is_empty() {
-                self.write_office(&s).is_ok()
+                self.write_office(&mut s).is_ok()
             } else {
                 false
             };
@@ -1573,7 +1664,7 @@ impl Store {
             if !targets.is_empty()
                 && (written
                     || (self.keep_office_before_migration().is_ok()
-                        && self.write_office(&s).is_ok()))
+                        && self.write_office(&mut s).is_ok()))
             {
                 let now = self.now();
                 for (id, no, label) in targets {
@@ -1647,26 +1738,132 @@ impl Store {
         ids
     }
 
-    fn write_vault(&self, s: &Session) -> Result<(), StoreError> {
-        atomic::replace(
-            &self.vault_path(),
-            &s.vault.encode(&s.master),
-            FailPoint::None,
-        )?;
+    /// 鍵置き場を書く。書く前にディスクの指紋を最後に読んだ・書いたときと比較し、ほかの書き手が書いていたら読み直して合わせる（0273）
+    fn write_vault(&self, s: &mut Session) -> Result<(), StoreError> {
+        let p = self.vault_path();
+        if let Ok(disk) = fs::read(&p) {
+            if s.vault_seen.as_ref().map(|x| x.digest.as_str()) != Some(&crypto::digest(&disk)) {
+                self.merge_vault(s, &disk);
+            }
+        }
+        let bytes = s.vault.encode(&s.master);
+        atomic::replace(&p, &bytes, FailPoint::None)?;
+        s.vault_seen = Some(Seen::of(&bytes, s.vault.household_ids()));
         Ok(())
     }
 
-    fn write_office(&self, s: &Session) -> Result<(), StoreError> {
+    /// 鍵置き場を、ほかの書き手が書いたディスクの中身と合わせる（0273）。
+    /// - ディスクにだけある世帯の鍵: 最後に読んだときに無かった（ほかの書き手が足した）ものを入れる。あった物はこちらで外した物なので入れない
+    /// - こちらにだけある世帯の鍵: 残す（ほかの書き手は知らなかっただけかもしれない）。ディスクの事務所データに削除の記録がある世帯だけ外す
+    ///
+    /// この PC の親鍵で開けないとき（壊れ・入れ替えの途中）は合わせない（今までどおり書く）
+    fn merge_vault(&self, s: &mut Session, disk: &[u8]) {
+        let Ok(theirs) = Vault::decode(disk, &s.master) else {
+            return;
+        };
+        let seen = s
+            .vault_seen
+            .as_ref()
+            .map(|x| x.ids.clone())
+            .unwrap_or_default();
+        let ours: Vec<String> = s.vault.household_ids().cloned().collect();
+        s.vault.take_from(&theirs, |id| !seen.contains(id));
+        if ours.iter().any(|id| !theirs.contains(id)) {
+            let gone = self.deleted_on_disk(s);
+            for id in ours
+                .iter()
+                .filter(|id| !theirs.contains(id) && gone.contains(*id))
+            {
+                s.vault.remove(id);
+            }
+        }
+    }
+
+    /// ディスクの事務所データにある削除の記録（世帯の内部ID）。開けなければ空
+    fn deleted_on_disk(&self, s: &Session) -> std::collections::HashSet<String> {
+        fs::read(self.office_data_path())
+            .ok()
+            .and_then(|b| decode_office(&b, &s.master).ok())
+            .map(|d| d.deletions.into_iter().map(|x| x.household_id).collect())
+            .unwrap_or_default()
+    }
+
+    /// 事務所データを書く。書く前にディスクの指紋を最後に読んだ・書いたときと比較し、ほかの書き手が書いていたら読み直して合わせる（0273）
+    fn write_office(&self, s: &mut Session) -> Result<(), StoreError> {
         // このアプリより新しい版の事務所データは書かない（知らない欄を消さないように。0222）
         if s.office_too_new {
             return Err(StoreError::OFFICE_DATA_TOO_NEW);
         }
-        atomic::replace(
-            &self.office_data_path(),
-            &encode_office(&s.data, &s.office_id, &s.master),
-            FailPoint::None,
-        )?;
+        if self.list_fail.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(StoreError::IO);
+        }
+        let p = self.office_data_path();
+        if let Ok(disk) = fs::read(&p) {
+            if s.office_seen.as_ref().map(|x| x.digest.as_str()) != Some(&crypto::digest(&disk)) {
+                self.merge_office(s, &disk);
+            }
+        }
+        let bytes = encode_office(&s.data, &s.office_id, &s.master);
+        atomic::replace(&p, &bytes, FailPoint::None)?;
+        s.office_seen = Some(Seen::of(&bytes, s.data.households.keys()));
         Ok(())
+    }
+
+    /// 共有の一覧の欄のファイルを書く（試験用の失敗を挟む。0273）
+    fn write_card(
+        &self,
+        sh: &shared::Shared,
+        id: &str,
+        card: &office::Card,
+    ) -> Result<(), StoreError> {
+        if self.list_fail.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(StoreError::IO);
+        }
+        sh.write_card(id, card)
+    }
+
+    /// 事務所データの世帯の一覧・削除の記録・次の番号を、ほかの書き手が書いたディスクの中身と合わせる（0273。決まりは鍵置き場と同じ。
+    /// 両方にある世帯は、新しく直した方の欄を残す）。ほかの設定はこちらの値のまま。開けない・新しい版のときは合わせない
+    fn merge_office(&self, s: &mut Session, disk: &[u8]) {
+        let Ok((theirs, version)) = decode_office_versioned(disk, &s.master) else {
+            return;
+        };
+        if office_version_too_new(&version) {
+            return;
+        }
+        let seen = s
+            .office_seen
+            .as_ref()
+            .map(|x| x.ids.clone())
+            .unwrap_or_default();
+        let d = &mut s.data;
+        for x in &theirs.deletions {
+            if !d.deletions.iter().any(|y| y.household_id == x.household_id) {
+                d.deletions.push(x.clone());
+            }
+        }
+        let gone: std::collections::HashSet<&str> = theirs
+            .deletions
+            .iter()
+            .map(|x| x.household_id.as_str())
+            .collect();
+        d.households
+            .retain(|id, _| theirs.households.contains_key(id) || !gone.contains(id.as_str()));
+        for (id, e) in theirs.households {
+            match d.households.get_mut(&id) {
+                Some(mine) => {
+                    if e.updated_at > mine.updated_at {
+                        *mine = e;
+                    }
+                }
+                None if !seen.contains(&id) && !gone.contains(id.as_str()) => {
+                    d.households.insert(id, e);
+                }
+                None => {}
+            }
+        }
+        d.numbering.next_serial = d.numbering.next_serial.max(theirs.numbering.next_serial);
+        d.customer_no_next = d.customer_no_next.max(theirs.customer_no_next);
     }
 
     fn session(g: &mut Inner) -> Result<&mut Session, StoreError> {
@@ -2068,7 +2265,7 @@ impl Store {
         let mut g = self.lock();
         let fail = g.fail;
         let now = self.now();
-        let (id, customer_no, label, bytes, carry, plain, others) = {
+        let (id, customer_no, label, bytes, carry, plain, others, card_pending) = {
             let s = Self::session(&mut g)?;
             Self::usable(s)?;
             self.refresh_shared(s)?;
@@ -2137,10 +2334,12 @@ impl Store {
             };
             let bytes = container::seal_household(header, &key, &plain);
             atomic::replace(&self.hh_path(s, &id), &bytes, fail)?;
+            // ここから先（一覧の欄）は、書けなくても作ったことにする（世帯ファイルはもうある。0273）。この PC の一覧は次に事務所データを
+            // 書くときに、共有の一覧の欄のファイルは次の保存で書く
+            let mut card_pending = None;
             match &s.shared {
-                Some(sh) => sh.write_card(
-                    &id,
-                    &office::Card {
+                Some(sh) => {
+                    let card = office::Card {
                         customer_no: customer_no.clone(),
                         summary: req.summary.clone(),
                         created_at: saved_at.clone(),
@@ -2149,8 +2348,11 @@ impl Store {
                         generation: 1,
                         label: label.clone(),
                         extra: Default::default(),
-                    },
-                )?,
+                    };
+                    if self.write_card(sh, &id, &card).is_err() {
+                        card_pending = Some(card);
+                    }
+                }
                 None => {
                     data.households.insert(
                         id.clone(),
@@ -2166,12 +2368,21 @@ impl Store {
             }
             data.last_opened = Some(id.clone());
             s.data = data;
-            self.write_office(s)?;
+            let _ = self.write_office(s);
             let others = match &mut s.shared {
                 Some(sh) => sh.enter(&id, now),
                 None => vec![],
             };
-            (id, customer_no, label, bytes, carry, plain, others)
+            (
+                id,
+                customer_no,
+                label,
+                bytes,
+                carry,
+                plain,
+                others,
+                card_pending,
+            )
         };
         g.opened.insert(
             id.clone(),
@@ -2181,6 +2392,7 @@ impl Store {
                 read_only: false,
                 carry,
                 conflict: None,
+                card_pending,
             },
         );
         let saved_by = Self::saved_by_of(&plain);
@@ -2349,6 +2561,7 @@ impl Store {
                     read_only: access == Access::ReadOnly,
                     carry,
                     conflict: None,
+                    card_pending: None,
                 },
             )
         };
@@ -2490,7 +2703,7 @@ impl Store {
         }
         let mut g = self.lock();
         let fail = g.fail;
-        let (parent, generation, mut carry, earlier_aside) = match g.opened.get(id) {
+        let (parent, generation, mut carry, earlier_aside, card_pending) = match g.opened.get(id) {
             None => return Err(StoreError::NOT_OPEN),
             Some(st) if st.read_only => return Err(StoreError::READ_ONLY),
             Some(st) => (
@@ -2498,6 +2711,7 @@ impl Store {
                 st.generation,
                 st.carry.clone(),
                 st.conflict.clone(),
+                st.card_pending.clone(),
             ),
         };
         let now = self.now();
@@ -2509,7 +2723,11 @@ impl Store {
             let author = s.shared.as_ref().map(|sh| sh.me.clone());
             let (customer_no, mut label, card) = match &s.shared {
                 Some(sh) => {
-                    let c = sh.read_card(id)?;
+                    // 作ったときに一覧の欄のファイルを書けなかった世帯は、覚えている中身を使う（0273）
+                    let c = match (sh.read_card(id), &card_pending) {
+                        (Err(StoreError::UNKNOWN_HOUSEHOLD), Some(c)) => c.clone(),
+                        (r, _) => r?,
+                    };
                     (c.customer_no.clone(), c.label.clone(), Some(c))
                 }
                 None => {
@@ -2589,6 +2807,10 @@ impl Store {
                 Err(aside)
             } else {
                 atomic::replace(&path, &bytes, fail)?;
+                // 世帯ファイルを差し替えたので、ここから先（一覧の欄）が書けなくても保存はできたことにする（開いた状態の指紋と世代を進める。
+                // 進めないと、以後の保存が毎回分岐になる。0273）。この PC の一覧はメモリに直してあるので次に事務所データを書くときに、
+                // 共有の一覧の欄のファイルは次の保存で書き直す
+                let mut pending = None;
                 match (&mut s.shared, card) {
                     (Some(sh), Some(mut c)) => {
                         c.updated_at = saved_at.clone();
@@ -2596,7 +2818,9 @@ impl Store {
                         c.summary = summary.to_owned();
                         c.generation = generation + 1;
                         c.label = label;
-                        sh.write_card(id, &c)?;
+                        if self.write_card(sh, id, &c).is_err() && card_pending.is_some() {
+                            pending = Some(c);
+                        }
                         sh.touch(id, now);
                     }
                     _ => {
@@ -2605,11 +2829,16 @@ impl Store {
                             e.summary = summary.to_owned();
                             e.label = label;
                         }
-                        self.write_office(s)?;
+                        let _ = self.write_office(s);
                     }
                 }
                 self.daily_backup(s);
-                Ok((crypto::digest(&bytes), saved_at, sample_changed_now))
+                Ok((
+                    crypto::digest(&bytes),
+                    saved_at,
+                    sample_changed_now,
+                    pending,
+                ))
             }
         };
         match outcome {
@@ -2619,7 +2848,7 @@ impl Store {
                 }
                 Err(StoreError::CONFLICT)
             }
-            Ok((digest, saved_at, sample_changed_now)) => {
+            Ok((digest, saved_at, sample_changed_now, card_pending)) => {
                 g.opened.insert(
                     id.to_owned(),
                     OpenState {
@@ -2628,6 +2857,7 @@ impl Store {
                         read_only: false,
                         carry,
                         conflict: None,
+                        card_pending,
                     },
                 );
                 Ok(Saved {
@@ -2992,9 +3222,10 @@ impl Store {
             };
             let out = container::seal_household(header, &keys.current, &plain);
             atomic::replace(&path, &out, fail)?;
+            // 世帯ファイルを差し替えたので、一覧の欄の世代を書けなくても書いたことにする（開いた状態を進める。0273）
             if let (Some(sh), Some(mut c)) = (&s.shared, card) {
                 c.generation = h.generation + 1;
-                sh.write_card(id, &c)?;
+                let _ = self.write_card(sh, id, &c);
             }
             Ok(Some((
                 parent,
@@ -3291,15 +3522,26 @@ impl Store {
 
     /// 世帯を消す（完全削除と、セットの見本を最初の状態に戻すときの共通の消し方。0013 の5）。確かめは呼ぶ側が済ませる
     fn erase(&self, s: &mut Session, id: &str, now: i64) -> Result<(), StoreError> {
+        // Web のヒアリングの依頼（0273）: 世帯ファイルにある依頼の番号を、消す前に読んでおく（事務所データの依頼の記録の行も外すため）
+        let file_requests = fs::read(self.hh_path(s, id))
+            .ok()
+            .and_then(|b| self.decode_household(s, id, &b).ok())
+            .map(|(_, v, _)| hearing_request_ids(&v))
+            .unwrap_or_default();
         // 0. 明細の取り込みで覚えた辞書から、この世帯だけで覚えた行を消す（振込の相手の名前が店の鍵として覚えられることがあるため。0268）。
         //    世帯を消す前に行う（途中で止まっても、世帯は残り、辞書の行が減るだけ）。共有フォルダの全員の辞書のファイルと、
         //    この PC の事務所データの毎日の写しも書き直す。事務所データ（と直前の世代）は最後に書く
         if let Some(sh) = &s.shared {
             sh.forget_household_in_dicts(id)?;
         }
-        self.forget_in_office_backups(s, id)?;
+        self.forget_in_office_backups(s, id, &file_requests)?;
         let dict_changed =
             crate::statement_dict::forget_households(&mut s.data.statement, |h| h == id);
+        // 事務所データにある、この世帯の Web のヒアリングの依頼（顧客番号・URL・鍵と合言葉）と依頼の記録の行も外す（辞書の行と同じ扱い。0273）
+        let hearing_changed = match s.data.hearing_requests.as_mut() {
+            Some(m) => forget_household_hearing(m, id, &file_requests),
+            None => false,
+        };
         if let Some(sh) = &s.shared {
             sh.delete_household(id)?;
         } else {
@@ -3356,8 +3598,8 @@ impl Store {
             s.data.last_opened = None;
         }
         self.write_office(s)?;
-        if dict_changed {
-            // 書くと前の事務所データが直前の世代（.prev）に残るので、もう1回書いて直前の世代からも消す（0268）
+        if dict_changed || hearing_changed {
+            // 書くと前の事務所データが直前の世代（.prev）に残るので、もう1回書いて直前の世代からも消す（0268・0273）
             self.write_office(s)?;
         }
         // 前に書き終えられなかった事務所データの一時ファイル（強制終了の残り）にも辞書が入っている。書き終えたので消す
@@ -3384,9 +3626,14 @@ impl Store {
         Ok(())
     }
 
-    /// 事務所データの毎日の写し（`backups/<日付>/office.lpod`）の明細の辞書から、消す世帯で覚えた行を外す（0268）。
+    /// 事務所データの毎日の写し（`backups/<日付>/office.lpod`）の明細の辞書から、消す世帯で覚えた行を外す（0268）。Web のヒアリングの依頼も外す（0273）。
     /// 写しの形式の版はそのまま（中身の JSON の辞書の行だけを直して、同じ版で暗号化し直す）。今の親鍵で開けない写しは飛ばす（誰も開けない）
-    fn forget_in_office_backups(&self, s: &Session, id: &str) -> Result<(), StoreError> {
+    fn forget_in_office_backups(
+        &self,
+        s: &Session,
+        id: &str,
+        file_requests: &std::collections::HashSet<String>,
+    ) -> Result<(), StoreError> {
         for dir in backup_dirs(&self.root.join(BACKUPS_DIR)) {
             let p = dir.join(OFFICE_DATA_FILE);
             let Ok(bytes) = fs::read(&p) else {
@@ -3398,7 +3645,13 @@ impl Store {
             let Ok(mut v) = serde_json::from_slice::<Value>(&body) else {
                 continue;
             };
-            if !crate::statement_dict::forget_households_json(&mut v, |h| h == id) {
+            let dict = crate::statement_dict::forget_households_json(&mut v, |h| h == id);
+            // Web のヒアリングの依頼も同じく外す（0273）
+            let hearing = v
+                .get_mut("hearingRequests")
+                .and_then(Value::as_object_mut)
+                .is_some_and(|m| forget_household_hearing(m, id, file_requests));
+            if !dict && !hearing {
                 continue;
             }
             let body = Zeroizing::new(serde_json::to_vec(&v).map_err(|_| StoreError::IO)?);

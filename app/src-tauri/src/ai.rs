@@ -1340,6 +1340,8 @@ pub(crate) fn share_start(
     {
         return Err("E_AI_SAMPLE".into());
     }
+    // 合算BS の事務所の側の条件（帳面のロックを取る前に読む。共有には、渡した時に会社の数字を読めたかを持たせる。0274）
+    let gate = ai.registry.combined_office_gate();
     let mut books = lock(&ai.books);
     let e = books.get(&id).ok_or_else(|| code(StoreError::NOT_OPEN))?;
     if e.book.generation == 0 {
@@ -1376,6 +1378,7 @@ pub(crate) fn share_start(
                 proceed_without_consent: false,
                 notes,
                 mask_words: words,
+                combined_gate: Some(gate),
             },
         )
         .map_err(|e| match e {
@@ -1476,6 +1479,9 @@ pub struct BulkReady {
     notes: AiUse,
     /// 渡した後だけ: メモと面談の履歴も渡したか（0249）
     notes_shared: bool,
+    /// 合算BS の会社の数字も AI が読めるか（0274。確かめ: 今渡すと読める世帯〔コードと事務所の設定の印があり、役員として働く人がいて、
+    /// 会社の数字を入れた世帯。接続口の get_combined_bs と同じ判定〕。渡した後: 渡した時に読めた共有。渡した後に条件を満たしても読めない）
+    combined_bs: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1506,6 +1512,8 @@ enum Eval {
         h: BulkHousehold,
         basis: AiUse,
         notes: AiUse,
+        /// 合算BS の会社の数字も読める世帯か（0274）
+        combined: bool,
         /// 画面で開いていない世帯: 開いた印を変えずに開いた中身（渡すときに帳面にする）
         opened: Option<Box<(Opened, String)>>,
     },
@@ -1555,8 +1563,25 @@ fn bulk_ids(ids: &[String]) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
-/// 選んだ世帯を1件ずつ確かめる（渡す理由の判定は 1件ずつと同じ ai_share::ai_use。0226）。共有は作らない
-fn bulk_evaluate(ai: &AiState, store: &Store, ids: &[String]) -> Result<Vec<Eval>, String> {
+/// 合算BS の会社の数字も読める世帯か（接続口の get_combined_bs と同じ判定。0264・0274）
+fn combined_of(
+    gate: ai_share::combined::CombinedState,
+    source: Option<&ai_share::SharedHouseholdSource>,
+) -> bool {
+    source.is_some_and(|s| {
+        ai_share::combined::state_of(gate, &s.input, s.combined_bs.as_ref())
+            == ai_share::combined::CombinedState::Available
+    })
+}
+
+/// 選んだ世帯を1件ずつ確かめる（渡す理由の判定は 1件ずつと同じ ai_share::ai_use。0226）。共有は作らない。
+/// `gate` は合算BS の事務所の側の条件（帳面のロックを取る前に読んだもの。0274）
+fn bulk_evaluate(
+    ai: &AiState,
+    store: &Store,
+    ids: &[String],
+    gate: ai_share::combined::CombinedState,
+) -> Result<Vec<Eval>, String> {
     let customers = store.list().map_err(code)?;
     let samples = store.list_samples().unwrap_or_default();
     let policy = sync_office_policy(ai, store).is_some();
@@ -1609,14 +1634,16 @@ fn bulk_evaluate(ai: &AiState, store: &Store, ids: &[String]) -> Result<Vec<Eval
             }
         }
         let known = lock(&ai.books).get(id).map(|e| {
+            let source = e.book.source();
             (
                 e.book.generation,
-                e.book.source().is_some(),
+                source.is_some(),
                 ai_use(e.book.consent().as_ref(), policy, e.book.fictional),
                 ai_notes_use(e.book.consent().as_ref(), notes_policy, e.book.fictional),
+                combined_of(gate, source.as_ref()),
             )
         });
-        if let Some((generation, has_source, basis, notes)) = known {
+        if let Some((generation, has_source, basis, notes, combined)) = known {
             out.push(if generation == 0 {
                 Eval::Blocked(BulkBlock::NotSaved, h)
             } else if !has_source {
@@ -1628,6 +1655,7 @@ fn bulk_evaluate(ai: &AiState, store: &Store, ids: &[String]) -> Result<Vec<Eval
                     h,
                     basis,
                     notes,
+                    combined,
                     opened: None,
                 }
             });
@@ -1651,9 +1679,11 @@ fn bulk_evaluate(ai: &AiState, store: &Store, ids: &[String]) -> Result<Vec<Eval
         book.fictional = o.label.fictional;
         let basis = ai_use(book.consent().as_ref(), policy, book.fictional);
         let notes = ai_notes_use(book.consent().as_ref(), notes_policy, book.fictional);
+        let source = book.source();
+        let combined = combined_of(gate, source.as_ref());
         out.push(if book.generation == 0 {
             Eval::Blocked(BulkBlock::NotSaved, h)
-        } else if book.source().is_none() {
+        } else if source.is_none() {
             Eval::Blocked(BulkBlock::Unreadable, h)
         } else if !basis.allowed() {
             Eval::Blocked(BulkBlock::of(basis), h)
@@ -1662,6 +1692,7 @@ fn bulk_evaluate(ai: &AiState, store: &Store, ids: &[String]) -> Result<Vec<Eval
                 h,
                 basis,
                 notes,
+                combined,
                 opened: Some(Box::new((o, entry.summary.clone()))),
             }
         });
@@ -1704,11 +1735,17 @@ pub(crate) fn bulk_check(
 ) -> Result<BulkOutcome, String> {
     let ids = bulk_ids(ids)?;
     let active = active_households(ai);
+    // 合算BS の事務所の側の条件（帳面のロックを取る前に読む。0264）
+    let gate = ai.registry.combined_office_gate();
     let (mut ready, mut already, mut blocked) = (Vec::new(), Vec::new(), Vec::new());
-    for e in bulk_evaluate(ai, store, &ids)? {
+    for e in bulk_evaluate(ai, store, &ids, gate)? {
         match e {
             Eval::Ready {
-                h, basis, notes, ..
+                h,
+                basis,
+                notes,
+                combined,
+                ..
             } => ready.push(BulkReady {
                 id: h.id,
                 customer_no: h.customer_no,
@@ -1716,6 +1753,7 @@ pub(crate) fn bulk_check(
                 alias: None,
                 notes,
                 notes_shared: false,
+                combined_bs: combined,
             }),
             Eval::Already(h) => already.push(h),
             Eval::Blocked(r, h) => blocked.push((r, h)),
@@ -1743,7 +1781,9 @@ pub(crate) fn bulk_grant(
     }
     let ids = bulk_ids(ids)?;
     let active = active_households(ai);
-    let evals = bulk_evaluate(ai, store, &ids)?;
+    // 合算BS の事務所の側の条件（帳面のロックを取る前に読む。共有には、渡した時に会社の数字を読めたかを持たせる。0274）
+    let gate = ai.registry.combined_office_gate();
+    let evals = bulk_evaluate(ai, store, &ids, gate)?;
     let new = evals
         .iter()
         .filter(|e| matches!(e, Eval::Ready { .. }))
@@ -1826,6 +1866,7 @@ pub(crate) fn bulk_grant(
                 proceed_without_consent: false,
                 notes: with_notes,
                 mask_words: notes.words.clone(),
+                combined_gate: Some(gate),
             },
         ) {
             Ok(g) => ready.push(BulkReady {
@@ -1835,6 +1876,7 @@ pub(crate) fn bulk_grant(
                 alias: Some(g.alias),
                 notes: notes_use,
                 notes_shared: with_notes,
+                combined_bs: g.combined_bs,
             }),
             Err(GrantError::ConsentMissing { state }) => {
                 let why = match state.as_str() {

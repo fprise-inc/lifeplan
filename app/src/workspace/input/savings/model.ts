@@ -129,6 +129,28 @@ export function stopMonth(h: Household, age: number | null): string | null {
   return age === null || self === undefined ? null : addMonths(ageReachedMonth(self, age), -1);
 }
 
+/** 前から積み立てている始まりを書く器（掛金が所得控除になる。計算基準月より前のその年の掛金も控除に数える。0277） */
+const PAST_START_KINDS: ReadonlySet<string> = new Set(["ideco", "corporateDc", "smallBusinessMutualAid"]);
+
+/**
+ * 最初の期間の始まりの月（0277）: 計算基準月。ただし、入れてある最初の積立の始まりが計算基準月より前なら、その月のまま（前から積み立てている。
+ * 前は書き戻すたびに計算基準月に変わった）。iDeCo・企業型DC・小規模企業共済で、入れてある始まりが無いか計算基準月からのときは、
+ * 加入の始まり（enrolledSince）が計算基準月より前ならその月（エンジンは計算基準年の2年前の1月からの掛金を所得控除に数え、
+ * 計算基準月より前の掛金はお金の動きにしない）。読むとき（stepsOf）は計算基準月より前の始まりも今の年齢の期間として読むので、今の形と互換
+ */
+function firstFromOf(h: Household, base: string, a: Account, t: Tranche): string {
+  let earliest: string | null = null;
+  for (const c of a.contributions ?? []) {
+    if (!sameTranche(a, c, t)) continue;
+    const f = resolveTimepoint(h, c.from);
+    if (f !== null && (earliest === null || f < earliest)) earliest = f;
+  }
+  if (earliest !== null && earliest < base) return earliest;
+  const since = (a as { enrolledSince?: string }).enrolledSince;
+  if (PAST_START_KINDS.has(a.kind) && since !== undefined && since < base) return since;
+  return base;
+}
+
 /** 期間を積立の予定（contributions）に書き戻す。その枠のほかの予定は残す */
 export function writeSteps(h: Household, base: string, a: Account, t: Tranche, steps: readonly Step[], stopAge: number | null): void {
   const owner = ownerOf(h, a);
@@ -138,8 +160,9 @@ export function writeSteps(h: Household, base: string, a: Account, t: Tranche, s
   const stop = DC_KINDS.has(a.kind) ? null : stopMonth(h, stopAge);
   const payer = a.kind === "corporateDc" ? ((a.contributions ?? []).find((c) => sameTranche(a, c, t))?.payer ?? "employer") : undefined;
   const sorted = [...steps].sort((x, y) => x.fromAge - y.fromAge);
+  const first = firstFromOf(h, base, a, t);
   const made = sorted.map((s, i) => {
-    const from = i === 0 ? base : ageReachedMonth(owner, s.fromAge);
+    const from = i === 0 ? first : ageReachedMonth(owner, s.fromAge);
     const next = sorted[i + 1];
     let to: string | null = next === undefined ? stop : addMonths(ageReachedMonth(owner, next.fromAge), -1);
     if (stop !== null && to !== null && to > stop) to = stop;

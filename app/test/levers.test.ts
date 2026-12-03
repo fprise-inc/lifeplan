@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { addMonths, ageAt, ageReachedMonth, applyLevers, availableLevers, readLevers } from "../src/workspace/levers.ts";
+import { addMonths, ageAt, ageReachedMonth, applyLevers, availableLevers, readLevers, retireOf, retireYearOf } from "../src/workspace/levers.ts";
+import { eventsOf } from "../src/workspace/present.ts";
+import { bsPlan } from "../src/workspace/balanceTab.ts";
+import { buildCatalog } from "../src/workspace/plans/items.ts";
+import { fromRequest } from "../src/workspace/input/household.ts";
 import { demoHousehold } from "../src/workspace/catalog.ts";
 import { roles } from "../src/workspace/roles.ts";
 import type { Member } from "../src/engine/types.ts";
@@ -72,5 +76,49 @@ describe("打ち手", () => {
     const a = preview(base);
     const b = preview(applyLevers(base, self.id, { retireAge: 65, nisaMonthly: 30000, livingMonthly: 280000 }, opts));
     expect(fin(b, 2076)).toBeGreaterThan(fin(a, 2076));
+  });
+});
+
+describe("働く最後を年月で入れた世帯（年度末の退職。0275 の2）", () => {
+  // ご本人は 1986年7月生まれで、2051年3月（64歳の年度末）まで働く
+  const cs = modelHousehold("civilServant");
+  const me = roles(cs).find((r) => r.key === "self")!.member;
+  it("前提: 働く最後の年齢は、最後の月の翌月の満年齢（64歳）。退職の年は 2051年", () => {
+    expect(retireOf(cs, me.id)).toEqual({ age: 64, lastEnd: "2051-03" });
+    expect(retireYearOf(cs, me.id)).toBe(2051);
+    // 年齢で入れた世帯は、その年齢に達する年（今までどおり）
+    expect(retireYearOf(base, self.id)).toBe(Number(ageReachedMonth(self, readLevers(base, self.id).retireAge!).slice(0, 4)));
+  });
+
+  it("グラフの「退」の印は、退職の年（2051年）に出る", () => {
+    const years = Array.from({ length: 26 }, (_, i) => 2027 + i);
+    const evs = eventsOf(cs, [], years).filter((e) => e.icon === "退");
+    expect(evs.find((e) => e.text.startsWith("ご本人"))?.year).toBe(2051);
+  });
+
+  it("資産と負債の「退職」の印と「退職の年」は、退職の年（2051年）", () => {
+    const p = bsPlan({ key: "A", letter: "A", name: "プランA", title: "現状", base: true, req: cs, table: preview(cs).table });
+    const mark = p.marks.find((m) => m.kind === "retire");
+    expect(mark).toBeDefined();
+    expect(p.years[mark!.index]!.year).toBe(2051);
+    expect(p.years[p.jumps.find((j) => j.key === "retire")!.index]!.year).toBe(2051);
+  });
+
+  it("対策の「働く最後の年齢」を動かすと、終わりを退職の月（2051年3月）で入れた NISA の積立も合わせる", () => {
+    const req = structuredClone(cs);
+    const h = req.input.household;
+    h.accounts = [...(h.accounts ?? []).filter((a) => a.kind !== "nisa"), { id: "6a4f0c2e-1b7d-4e3a-9c55-2f1d8e7b6a01", kind: "nisa", owner: me.id, marketValue: { value: 0, state: "confirmed", origin: { kind: "manual" } }, asOf: "2026-09", contributions: [{ from: { at: "2026-10" }, to: { at: "2051-03" }, monthly: 30000 }] } as never];
+    const out = applyLevers(req, me.id, { retireAge: 65 });
+    const nisa = out.input.household.accounts!.find((a) => a.kind === "nisa")!;
+    expect(nisa.contributions![0]!.to).toEqual({ at: addMonths(ageReachedMonth(me, 65), -1) });
+  });
+
+  it("値の文: 年齢の境目でない月まで働く今の値は年月で、境目の値・ほかの値は年齢で出す", () => {
+    const wh = fromRequest(cs);
+    const it = buildCatalog(wh, me.id, null).byKey.get("lever:retireAge")!;
+    expect(it.text(64)).toBe("2051年3月まで");
+    expect(it.text(65)).toBe("65歳まで");
+    const item = buildCatalog(fromRequest(base), self.id, null).byKey.get("lever:retireAge")!;
+    expect(item.text(readLevers(base, self.id).retireAge!)).toBe(`${readLevers(base, self.id).retireAge!}歳まで`);
   });
 });

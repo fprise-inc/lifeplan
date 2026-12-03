@@ -54,6 +54,8 @@ describe("必要保障額: 計算基準月より後に借りる負債（0278）"
     const y = housing("2028-01", joint, cl);
     expect(y[2027]).toBe(36_000_000);
     expect(direct("2028-01", joint, cl)).toBe(0);
+    // 借りる月に亡くなる年も、借りた月の返済の後に団信で消える（debt.schedule。0277）
+    expect(y[2028]).toBe(0);
     expect(y[2029]).toBe(0);
     expect(y[2030]).toBe(0);
   });

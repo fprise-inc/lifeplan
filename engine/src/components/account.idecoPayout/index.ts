@@ -9,6 +9,10 @@
 //   勤続年数（所得税法施行令69条1項2号。掛金を納付した加入者期間）に使う（retirement.receipts）。入れた積立（掛金）の期間を正とし、最初の積立より前は
 //   加入の始まり（enrolledSince）から払っていたとみなす。計算基準月より前の積立が無ければ、加入の始まり〜計算基準月の前の月。
 //   加入の始まりも計算基準月より前の積立も無いときは serviceKnown を false にする（期間は計算基準月から数える）
+// - 改訂4（0277）: 受け取りの始まり（入れた始まり・退職の年の既定・受け取りを始められる月）が計算基準月より前なら、残高はまだ受け取っていない
+//   分とみなす。一時金は計算基準月に受け取る。年金・併用は、計算基準月より前の回（併用の一時金を含む）を受け取り済みとし、残りの回を
+//   年金（start は計算基準月以後の最初の回の月、annuityYears は残りの回数）で受け取る。知らせ N_ASSUMED（ideco.payoutStartBeforeBase）。
+//   前は受け取りの月が計算基準月より前の年を飛ばしたので、一時金は受け取らずに残高が残り、年金は計算基準月から全部の回数を数え直していた
 import { addMonths, bracketFor, defineComponent, formatYm, parseYm, yen, type AccountInput, type MonthIndex } from "../../sdk/index.ts";
 
 const P = { earliest: "ideco.payout.earliestAge", byMonths: "ideco.payout.startAgeByMonths", latest: "ideco.payout.latestAge" };
@@ -47,7 +51,7 @@ export default defineComponent<{ member: string }, { accounts: IdecoPayoutPlan[]
   id: "account.idecoPayout",
   title: "iDeCo・企業型DCの受け取りの始まり",
   contract: "1.1",
-  revision: 3,
+  revision: 4,
   requires: { "account.dcList": ">=1 <2" },
   params: Object.values(P),
   reads: ["account.kind", "account.owner", "account.contributions", "account.enrolledSince", "account.withdrawalLockedUntil", "account.payout"],
@@ -101,14 +105,34 @@ export default defineComponent<{ member: string }, { accounts: IdecoPayoutPlan[]
       let start = wanted < earliest ? earliest : wanted;
       if (start > latest) start = latest;
       const method = a.payout?.method ?? "lumpSum";
+      let planMethod = method;
+      let annuityYears = method === "lumpSum" ? 0 : (a.payout?.annuityYears ?? 10);
+      // 始まりが計算基準月より前（改訂4。0277）: 残高はまだ受け取っていない分とみなす。一時金は計算基準月に受け取り、年金（併用の一時金は
+      // 受け取り済み）は、計算基準月より前の回を受け取り済みとして、残りの回を同じ月に受け取る（残りが無ければ計算基準月に1回で）
+      if (start < base) {
+        if (method === "lumpSum") start = base;
+        else {
+          let done = 0;
+          while (done < annuityYears && addMonths(start, 12 * done) < base) done++;
+          planMethod = "annuity";
+          if (done >= annuityYears) {
+            start = base;
+            annuityYears = 1;
+          } else {
+            start = addMonths(start, 12 * done);
+            annuityYears -= done;
+          }
+        }
+        ctx.notice("N_ASSUMED", ["ideco.payoutStartBeforeBase", a.id]);
+      }
       out.push({
         object: a.id,
         kind: a.kind as "ideco" | "corporateDc",
         start: formatYm(start),
-        method,
-        annuityYears: method === "lumpSum" ? 0 : (a.payout?.annuityYears ?? 10),
+        method: planMethod,
+        annuityYears,
         // 併用の一時金の割合の省略は半分（画面の空欄と同じ。0050・改訂2）
-        lumpShare: method === "mixed" ? (a.payout?.lumpShare ?? "0.5") : null,
+        lumpShare: planMethod === "mixed" ? (a.payout?.lumpShare ?? "0.5") : null,
         enrolledMonths,
         serviceBeforeBase,
         serviceKnown: a.enrolledSince !== undefined || past.length > 0,

@@ -430,3 +430,108 @@ fn a_member_writing_an_old_copy_back_after_the_deletion_does_not_bring_the_name_
     assert!(keys(&a).is_empty());
     assert!(keys(&b).is_empty());
 }
+
+/// Web のヒアリングの依頼1件（事務所データの形。値はすべて架空）
+fn web_request(rid: &str, household: Option<&str>, customer_no: Option<&str>) -> serde_json::Value {
+    serde_json::json!({
+        "entry": {
+            "record": {
+                "requestId": rid,
+                "serverId": format!("srv-{rid}"),
+                "url": format!("https://relay.test/h/#key-{rid}"),
+                "secrets": {"pickupToken": format!("PICKUP-{rid}")},
+                "expiresAt": "2026-12-31T00:00:00Z"
+            },
+            "state": "issued"
+        },
+        "householdId": household,
+        "customerNo": customer_no
+    })
+}
+
+#[test]
+fn full_deletion_also_removes_the_households_web_hearing_requests() {
+    // 0273: 完全削除した世帯に結び付いた Web のヒアリングの依頼（顧客番号・URL・鍵と合言葉）を、事務所データ・直前の世代・毎日の写しから外す。
+    // その世帯の依頼と、世帯ファイルにあった依頼の記録の行も外す。ほかの世帯の依頼・世帯の決まっていない依頼は残す
+    let base = Base::new();
+    let pc = base.pc("a");
+    let s = pc.store();
+    s.status().unwrap();
+    let a = create(&s, 1);
+    let b = create(&s, 2);
+    // 世帯 a のファイルにも、もう移した依頼がある
+    let mut body: serde_json::Value = serde_json::from_str(&s.open(&a.id).unwrap().body).unwrap();
+    body["hearing"] =
+        serde_json::json!({"web": [web_request("R-FILE-A", None, None)["entry"].clone()]});
+    s.save(&a.id, &body.to_string(), "本人").unwrap();
+    s.set_office_hearing_requests(serde_json::json!({
+        "v": 1,
+        "requests": [
+            web_request("R-OFFICE-A", Some(&a.id), Some(&a.customer_no)),
+            web_request("R-OFFICE-B", Some(&b.id), Some(&b.customer_no)),
+            web_request("R-NEW", None, None),
+        ],
+        "log": [
+            {"requestId": "R-OFFICE-A", "at": "2026-12-01T10:00:00Z", "customerNo": a.customer_no, "household": "shared"},
+            {"requestId": "R-FILE-A", "at": "2026-12-01T10:01:00Z", "customerNo": a.customer_no, "household": "shared"},
+            {"requestId": "R-OFFICE-B", "at": "2026-12-01T10:02:00Z", "customerNo": b.customer_no, "household": "shared"},
+            {"requestId": "R-NEW", "at": "2026-12-01T10:03:00Z", "customerNo": null, "household": "new"}
+        ]
+    }))
+    .unwrap();
+    // 何日かに分けて保存し、事務所データの毎日の写しと直前の世代を作る
+    for day in 0..2 {
+        pc.clock.advance_days(1);
+        let t = pc.store();
+        t.status().unwrap();
+        t.open(&b.id).unwrap();
+        t.save(&b.id, &create_body(10 + day), "本人").unwrap();
+    }
+    let s = pc.store();
+    s.status().unwrap();
+    for word in ["PICKUP-R-OFFICE-A", "R-FILE-A"] {
+        let before = files_holding(&s, &pc.root, word);
+        assert!(
+            before
+                .iter()
+                .any(|p| p.starts_with(pc.root.join("backups"))),
+            "{word} は毎日の写しにも入っている {before:?}"
+        );
+    }
+    s.delete(&a.id, &a.customer_no).unwrap();
+    for word in ["PICKUP-R-OFFICE-A", "key-R-OFFICE-A", "R-FILE-A"] {
+        assert_eq!(
+            files_holding(&s, &pc.root, word),
+            Vec::<PathBuf>::new(),
+            "{word} が、データフォルダのどのファイルにも残らない"
+        );
+    }
+    let v = s.office_hearing_requests().unwrap();
+    let rids: Vec<&str> = v["requests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["entry"]["record"]["requestId"].as_str().unwrap())
+        .collect();
+    assert_eq!(rids, vec!["R-OFFICE-B", "R-NEW"]);
+    let logs: Vec<&str> = v["log"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["requestId"].as_str().unwrap())
+        .collect();
+    assert_eq!(logs, vec!["R-OFFICE-B", "R-NEW"]);
+    // 開き直しても同じ。ほかの世帯の依頼は毎日の写しにも残る
+    let again = pc.store();
+    again.status().unwrap();
+    assert_eq!(
+        again.office_hearing_requests().unwrap()["requests"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert!(files_holding(&again, &pc.root, "PICKUP-R-OFFICE-B")
+        .iter()
+        .any(|p| p.starts_with(pc.root.join("backups"))));
+}

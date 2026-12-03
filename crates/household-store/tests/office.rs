@@ -1738,3 +1738,33 @@ fn what_a_removed_member_learned_from_statements_stays_in_the_office() {
     assert!(read_roster(&o, &master_of(&pa, &oid)).previous.is_empty());
     assert!(has(&a3, "架空ノ店"));
 }
+
+#[test]
+fn a_failed_list_card_write_does_not_break_saving_in_a_shared_office() {
+    // 0273: 共有フォルダの一覧の欄のファイルを書けなくても、世帯ファイルを書いたら保存・作成はできたことにし、次の保存で一覧の欄も書く
+    let o = Office::new();
+    let pa = o.pc("a");
+    let pb = o.pc("b");
+    let a = pa.store();
+    let b = pb.store();
+    start_and_join(&o, &a, &b);
+    let h = create(&a, 1);
+    a.set_list_fail_for_test(true);
+    a.save(&h.id, &body(2), "本人・配偶者").unwrap();
+    // 作るときに書けなかった世帯も開いた状態になり、保存できる
+    let fresh = create(&a, 10);
+    a.set_list_fail_for_test(false);
+    a.save(&h.id, &body(3), "本人・配偶者・子1人")
+        .expect("分岐にならない");
+    a.save(&fresh.id, &body(11), "本人")
+        .expect("一覧の欄をここで書く");
+    let lb = b.list().unwrap();
+    let e = lb.iter().find(|e| e.id == h.id).unwrap();
+    assert_eq!(e.summary, "本人・配偶者・子1人");
+    assert!(
+        lb.iter().any(|e| e.id == fresh.id),
+        "ほかのメンバーの一覧にも出る"
+    );
+    assert_eq!(n_of(&b.open(&fresh.id).unwrap().body), 11);
+    assert_eq!(n_of(&b.open(&h.id).unwrap().body), 3);
+}

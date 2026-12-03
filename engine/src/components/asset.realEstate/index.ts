@@ -97,6 +97,8 @@
 //   - 相続税の評価の材料（任意の出力。評価額〔時価〕・税は変えない）: years[].assessed（予定の物件の建物の固定資産税評価額の目安。planned.assessed を
 //     at の年の額とし、評価替えの年ごとに経年減点補正率・再建築費評点補正率で動かす。sdk の assessedBuildingRatio。0181 の式）、years[].rentedShare
 //     （貸している物件の年末の月に貸している割合。予定の無い物件にも出す）、facts.planned（type・ym・払う自己資金）
+// - 改訂13（0277）: 借入の利息に、計算基準月より前の分（debt.schedule の interest の beforeBase。計算基準年の2年前の1月から）も入れる。
+//   前は計算基準月からの利息だけで、計算基準月が12月なら計算基準年の利息が1か月分になり、家賃・減価償却は1年分のまま所得が大きく出ていた
 // 計算基準年の2年前から計算する（前の年の所得で決まる住民税・国民健康保険料のため。お金の動きは計算基準月から）
 import {
   inheritanceOf,
@@ -192,7 +194,7 @@ export default defineComponent<Record<string, never>, RealEstateOutput>({
   id: "asset.realEstate",
   title: "住まい以外の不動産（評価額・家賃収入・経費・不動産所得・売却）",
   contract: "1.7",
-  revision: 12,
+  revision: 13,
   requires: { "debt.schedule": ">=1 <2", "contingency.event": ">=1 <2" },
   params: [HOLDING, ESTIMATED],
   reads: ["account.kind", "account.owner", "account.marketValue", "account.asOf", "account.valueGrowth", "account.property", "debt.property", "debt.principal", "debt.start", "assumptions.inflation", "assumptions.realEstateValuation"],
@@ -613,10 +615,11 @@ export default defineComponent<Record<string, never>, RealEstateOutput>({
           if (d.property !== a.id) continue;
           const out = ctx.call<DebtScheduleOutput>("debt.schedule", { object: d.id });
           const landPart = buildingCost === null || d.principal <= 0 ? 0 : Math.max(0, d.principal - buildingCost);
-          // ローンのある月（利息の付く月。計算基準月から。debt.schedule の interest と同じ範囲）
-          const loanFrom = maxM(parseYm(out.firstPayment), base);
+          // ローンのある月（利息の付く月。計算基準年の2年前の1月から。debt.schedule の interest の amount と beforeBase を合わせた範囲。改訂13）
+          const loanFrom = maxM(parseYm(out.firstPayment), calcStart);
           const loanTo = out.payoff === null ? end : parseYm(out.payoff);
-          for (const x of out.interest ?? []) {
+          for (const x0 of out.interest ?? []) {
+            const x = { year: x0.year, amount: yen(x0.amount + (x0.beforeBase ?? 0)) };
             if (rented(x.year) === 0 || x.amount <= 0 || rFrom === null || rTo === null) continue;
             // その年のローンのある月のうち、貸している月の割合（改訂11。前は貸している月数÷12）
             const loanMonths = monthsIn(x.year, loanFrom, loanTo);

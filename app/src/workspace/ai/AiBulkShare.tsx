@@ -8,7 +8,7 @@ import { useEffect, useState } from "preact/hooks";
 import type { AiBulkOutcome, AiHost, AiStatus, StoredHousehold } from "../../engine/host.ts";
 import { BULK_BLOCK_TEXT, BULK_LIMIT, BULK_MESSAGES, blockedCount, defaultSelection, numbersText, overLimit, sharedAmong } from "./bulk.ts";
 import { NotesOptions } from "./AiNotesOptions.tsx";
-import { aiMessage, aiUseAllowed, codeOf, durationText, maskWords } from "./model.ts";
+import { aiMessage, aiUseAllowed, codeOf, COMBINED_BULK_NOTE, durationText, maskWords } from "./model.ts";
 
 export interface AiBulkShareProps {
   ai: AiHost;
@@ -36,6 +36,8 @@ export function BulkOutcomeView({ o, done, notes = false }: { o: AiBulkOutcome; 
   // メモと面談の履歴（0249）: 渡した後は渡した世帯、確かめでは渡せない世帯（印を付けたときだけ出す）
   const notesShared = o.ready.filter((r) => r.notesShared === true);
   const notesNot = o.ready.filter((r) => r.notes !== undefined && !aiUseAllowed(r.notes) && (!done || r.notesShared !== true));
+  // 合算BS の会社の数字も渡す世帯（0274。1件ずつ渡すときの注意と同じく、渡す前に件数と顧客番号を出す）
+  const combined = o.ready.filter((r) => r.combinedBs === true);
   return (
     <div class="ai-bulk-outcome" data-ai-bulk-outcome={done ? "done" : "check"}>
       {done ? (
@@ -62,6 +64,11 @@ export function BulkOutcomeView({ o, done, notes = false }: { o: AiBulkOutcome; 
           {o.ready.length > 0 ? `（${numbersText(o.ready)}）` : ""}
         </p>
       )}
+      {combined.length > 0 ? (
+        <p class="in-note" data-ai-bulk-combined={combined.length}>
+          {done ? "会社の数字も渡した世帯" : "会社の数字も渡す世帯"}: {combined.length}件（{numbersText(combined)}）。{COMBINED_BULK_NOTE}
+        </p>
+      ) : null}
       {done && notesShared.length > 0 ? (
         <p data-ai-bulk-notes-shared={notesShared.length}>メモと面談の履歴も渡した世帯: {notesShared.length}件（{numbersText(notesShared)}）</p>
       ) : null}
@@ -289,7 +296,7 @@ export function AiBulkShare(p: AiBulkShareProps) {
             </label>
           </div>
           <ul class="ai-limits">
-            <li>1件ずつ渡すときと同じく、渡すのは計算に要る項目だけ（縮約版）です。メモと面談の履歴は、上の印を付けたときだけ、渡せる世帯の分を渡します。</li>
+            <li>1件ずつ渡すときと同じく、渡すのは計算に要る項目だけ（縮約版）です。メモと面談の履歴は、上の印を付けたときだけ、渡せる世帯の分を渡します。合算BS の会社の数字を入れた世帯は、会社の数字も渡します（上に件数と顧客番号を出します）。</li>
             <li>同意が無い・お客さまが断った・撤回した世帯と見本の世帯は渡しません。</li>
             <li>許可は「このPCの AI との接続全体」に出すものです。申告したアプリの名前は確認できません（記録には申告として残ります）。</li>
             <li>取り消しで止まるのは今後の読み取りだけです。すでに送った内容は、AIの会社の側に残ります。</li>
