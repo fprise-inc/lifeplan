@@ -211,12 +211,12 @@ describe("世帯の選択のメニューの頭と、結果の画面の頭", () =
     expect(saveText(true, { kind: "idle" }, message)).toEqual({ label: "自動保存", tone: "ok", text: "自動で保存しています" });
     expect(saveText(true, { kind: "saving" }, message)).toMatchObject({ label: "保存中", tone: "idle" });
     // 閲覧だけで開いている（失敗の符号が閲覧だけの物）は注意の色、ほかの失敗は失敗の色（上の帯の状態の印と同じ分け方）
-    for (const code of ["E_STORE_READ_ONLY", "E_OFFICE_VIEW_ONLY", "E_STORE_OFFICE_DATA_TOO_NEW"]) expect(saveText(true, { kind: "error", code }, message)).toMatchObject({ label: "閲覧だけ", tone: "warn", text: `失敗（${code}）` });
+    for (const code of ["E_STORE_READ_ONLY", "E_OFFICE_VIEW_ONLY", "E_STORE_OFFICE_DATA_TOO_NEW"]) expect(saveText(true, { kind: "error", code }, message)).toMatchObject({ label: "閲覧だけ", tone: "warn", title: `失敗（${code}）` });
     expect(saveText(true, { kind: "saved", at: "x" }, message, true)).toMatchObject({ label: "保存停止中", tone: "warn" });
     // 印が「保存していない」と言うので、文は保存の仕方だけ（同じことを2回書かない）
     expect(saveText(false, { kind: "idle" }, message).text).toBe("見本・新しい世帯は、「この世帯を保存」で保存できます");
     expect(pendingSampleSaveText(null, { kind: "idle" }, message)).toMatchObject({ label: "変えると保存", tone: "idle" });
-    expect(pendingSampleSaveText("E_OFFICE_VIEW_ONLY", { kind: "idle" }, message)).toMatchObject({ label: "保存しない", tone: "warn" });
+    expect(pendingSampleSaveText("E_OFFICE_VIEW_ONLY", { kind: "idle" }, message)).toEqual({ label: "保存しない", tone: "warn", text: "この見本は、変えても保存しません", title: "失敗（E_OFFICE_VIEW_ONLY）" });
     expect(pendingSampleSaveText(null, { kind: "error", code: "E_STORE_IO" }, message)).toMatchObject({ label: "保存できない", tone: "err" });
   });
 
@@ -231,6 +231,29 @@ describe("世帯の選択のメニューの頭と、結果の画面の頭", () =
     expect(aiNowMark("given")).toEqual({ label: "同意あり", tone: "info", text: "いまはAIと共有していません" });
     expect(aiNowMark("sharing").text).toBe("この世帯をAIと共有しています（縮約版・期限つき）");
     expect(aiNowMark("sharing", "残り1時間30分").text).toBe("この世帯をAIと共有しています（縮約版・残り1時間30分）");
+  });
+
+  it("状態の文は短く（幅 1440・文字の大きさ中で、操作のリンクと並んで1行）。詳しい理由はマウスを乗せると出す", () => {
+    // 1行に収まる長さの目安: 34文字まで（値の列は約 740px、文字の大きさ中の1文字は約 14px、印の幅を除く）
+    const states: ShareState[] = ["sharing", "given", "office", "fictional", "refused", "withdrawn", "none", "unsaved", "off"];
+    const texts = [
+      ...states.map((s) => aiNowMark(s, "残り23時間59分").text),
+      ...[{ kind: "idle" as const }, { kind: "saving" as const }, { kind: "saved" as const, at: "2026-10-19T05:03:00.000Z" }].map((st) => saveText(true, st, message).text),
+      ...["E_STORE_READ_ONLY", "E_OFFICE_VIEW_ONLY", "E_STORE_OFFICE_DATA_TOO_NEW"].map((code) => saveText(true, { kind: "error", code }, message).text),
+      saveText(true, { kind: "idle" }, message, true).text,
+      saveText(false, { kind: "idle" }, message).text,
+      pendingSampleSaveText(null, { kind: "idle" }, message).text,
+      pendingSampleSaveText("E_OFFICE_VIEW_ONLY", { kind: "idle" }, message).text,
+    ];
+    for (const t of texts) expect([...t].length, t).toBeLessThanOrEqual(34);
+    expect(aiNowMark("office").text).toBe("事務所のポリシーで共有できます。いまは共有していません");
+    expect(aiNowMark("fictional").text).toBe("架空の世帯なので同意なしで共有できます。いまは共有していません");
+    expect(aiNowMark("none").text).toBe("同意を記録すると、AIと共有できます");
+    expect(aiNowMark("refused").text).toBe("お客さまが「同意しない」と答えました。AIと共有できません");
+    expect(aiNowMark("withdrawn").text).toBe("お客さまが同意を撤回しました。AIと共有できません");
+    // 閲覧だけの詳しい理由は、文にマウスを乗せると出す
+    const html = renderToString(h(HouseholdNow, { title: "顧客番号 C0004", members: null, asOf: null, save: { ...saveText(true, { kind: "error", code: "E_OFFICE_VIEW_ONLY" }, message), state: "error" }, ai: null }));
+    expect(html).toContain('title="失敗（E_OFFICE_VIEW_ONLY）"');
   });
 
   it("開いている世帯の状態の並び: 家族は1人ずつ区切り、印に文字を入れ、操作のリンクは右の列にそろえる", () => {

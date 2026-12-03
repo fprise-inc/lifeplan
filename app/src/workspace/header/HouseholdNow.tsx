@@ -64,7 +64,9 @@ export function HouseholdNow(p: HouseholdNowProps) {
           <dt>保存</dt>
           <dd class="hh-now-val hh-now-state" role="status" data-save-state={p.save.state}>
             <Mark m={p.save} />
-            <span class="hh-now-note">{p.save.text}</span>
+            <span class="hh-now-note" title={p.save.title}>
+              {p.save.text}
+            </span>
           </dd>
         </div>
         {p.ai !== null && ai !== null ? (

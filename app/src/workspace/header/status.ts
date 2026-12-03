@@ -308,14 +308,24 @@ export type NowTone = "ok" | "info" | "warn" | "err" | "stop" | "idle";
 export interface NowMark {
   label: string;
   tone: NowTone;
+  /** 短い文（幅 1440・文字の大きさ中で、操作のリンクと並んで1行に収まる長さ） */
   text: string;
+  /** 文に入りきらない詳しい理由（文にマウスを乗せると出す） */
+  title?: string;
 }
+
+/** 閲覧だけの失敗の符号ごとの短い文（詳しい文は title に出す） */
+const READ_ONLY_SHORT: Readonly<Record<string, string>> = {
+  E_STORE_READ_ONLY: "新しい版のアプリで保存された世帯なので、保存しません",
+  E_OFFICE_VIEW_ONLY: "閲覧だけの役割なので、保存しません",
+  E_STORE_OFFICE_DATA_TOO_NEW: "事務所データが新しい版なので保存しません。アプリを更新してください",
+};
 
 /**
  * 直した版をまだ作っていないセットの見本を開いているときの、保存の状態（0247 の5）。blocked は作れない理由（閲覧だけなど。変えても保存しない）
  */
 export function pendingSampleSaveText(blocked: string | null, st: SaveState, message: (code: string) => string): NowMark {
-  if (blocked !== null) return { label: "保存しない", tone: "warn", text: `${message(blocked)}（見本を変えても保存しません）` };
+  if (blocked !== null) return { label: "保存しない", tone: "warn", text: "この見本は、変えても保存しません", title: message(blocked) };
   if (st.kind === "pending" || st.kind === "saving") return { label: "保存中", tone: "idle", text: "保存しています…" };
   if (st.kind === "error") return { label: "保存できない", tone: "err", text: message(st.code) };
   return { label: "変えると保存", tone: "idle", text: "数字を変えると、変えた内容をこの見本に保存します" };
@@ -326,7 +336,7 @@ export function saveText(stored: boolean, st: SaveState, message: (code: string)
   if (!stored) return { label: "保存していない", tone: "warn", text: "見本・新しい世帯は、「この世帯を保存」で保存できます" };
   if (paused) return { label: "保存停止中", tone: "warn", text: "ほかの人が開いているため、編集を始めるまで保存しません" };
   if (st.kind === "pending" || st.kind === "saving") return { label: "保存中", tone: "idle", text: "保存しています…" };
-  if (st.kind === "error") return READ_ONLY_CODES.has(st.code) ? { label: "閲覧だけ", tone: "warn", text: message(st.code) } : { label: "保存できない", tone: "err", text: message(st.code) };
+  if (st.kind === "error") return READ_ONLY_CODES.has(st.code) ? { label: "閲覧だけ", tone: "warn", text: READ_ONLY_SHORT[st.code] ?? "閲覧だけで開いているので、保存しません", title: message(st.code) } : { label: "保存できない", tone: "err", text: message(st.code) };
   if (st.kind === "saved") {
     const d = new Date(st.at);
     return { label: "保存済み", tone: "ok", text: Number.isNaN(d.getTime()) ? "自動で保存しています" : `自動で保存しています（${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")} に保存）` };
@@ -345,15 +355,15 @@ export function aiNowMark(state: ShareState, remaining: string | null = null): N
     case "given":
       return { label: "同意あり", tone: "info", text: "いまはAIと共有していません" };
     case "office":
-      return { label: "事務所のポリシー", tone: "info", text: "同意の記録はありませんが、事務所のプライバシーポリシーに沿ってAIと共有できます。いまは共有していません" };
+      return { label: "事務所のポリシー", tone: "info", text: "事務所のポリシーで共有できます。いまは共有していません" };
     case "fictional":
-      return { label: "架空の世帯", tone: "info", text: "同意の記録が無くてもAIと共有できます。いまは共有していません" };
+      return { label: "架空の世帯", tone: "info", text: "架空の世帯なので同意なしで共有できます。いまは共有していません" };
     case "refused":
-      return { label: "同意しない", tone: "stop", text: "お客さまが外部AIへの提供に「同意しない」と答えました。AIと共有できません" };
+      return { label: "同意しない", tone: "stop", text: "お客さまが「同意しない」と答えました。AIと共有できません" };
     case "withdrawn":
-      return { label: "同意を撤回", tone: "stop", text: "お客さまが外部AIへの提供の同意を撤回しました。AIと共有できません" };
+      return { label: "同意を撤回", tone: "stop", text: "お客さまが同意を撤回しました。AIと共有できません" };
     case "none":
-      return { label: "同意なし", tone: "idle", text: "同意を記録するか、事務所の設定で事務所のプライバシーポリシーを確認するまで、AIと共有できません" };
+      return { label: "同意なし", tone: "idle", text: "同意を記録すると、AIと共有できます" };
     case "unsaved":
       return { label: "共有できない", tone: "idle", text: "保存していない世帯はAIと共有できません" };
     case "off":
