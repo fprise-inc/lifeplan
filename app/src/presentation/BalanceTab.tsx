@@ -675,7 +675,7 @@ function YearBar({ plan, yi, onYear, play, onPlay, onStop, barRef }: { plan: BsP
           <span class="bs-kind f">今の年</span>
           入力した値から出した年末の見込み
           <span class="bs-kind e">見込み</span>
-          つまみを先に動かした年（図の左上の札で分かります）
+          つまみを先に動かした年（図の左上の印で分かります）
         </div>
       </div>
       <div class="yb-r">

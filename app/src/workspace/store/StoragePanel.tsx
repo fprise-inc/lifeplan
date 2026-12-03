@@ -377,7 +377,7 @@ export function StoragePanel(p: StoragePanelProps) {
                     外す（鍵を入れ替える）
                   </button>
                   <button type="button" class="link-btn" onClick={() => setRemoving(null)}>
-                    キャンセル
+                    やめる
                   </button>
                 </div>
               </div>
@@ -424,7 +424,7 @@ export function StoragePanel(p: StoragePanelProps) {
             ) : (
               <div class="of-remove" role="alert" data-sync-end-confirm>
                 <p>
-                  同期フォルダの世帯をすべてこのPCの中へ移し、開けることを確認してから、同期フォルダの世帯ファイルと鍵の札を消します。
+                  同期フォルダの世帯をすべてこのPCの中へ移し、開けることを確認してから、同期フォルダの世帯ファイルと鍵のファイルを消します。
                   {st.members.length > 1 ? <b>もう1台のPCでは、同期フォルダの世帯を開けなくなります。</b> : null}
                 </p>
                 {st.members.length > 1 ? <p class="pl-sub">先に、もう1台のPCでファイナンシアを閉じ、同期が終わるのを待ってください（もう1台のPCで世帯を開いている間は戻せません）。</p> : null}
@@ -451,7 +451,7 @@ export function StoragePanel(p: StoragePanelProps) {
                     このPCの中へ戻す
                   </button>
                   <button type="button" class="link-btn" onClick={() => setEnding(null)}>
-                    キャンセル
+                    やめる
                   </button>
                 </div>
               </div>
