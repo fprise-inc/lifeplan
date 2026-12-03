@@ -17,8 +17,8 @@ use std::sync::Arc;
 
 use household_store::{
     CategoryEdit, CategorySettings, CreateOptions, CreateRequest, HearingPeek, HouseholdEntry,
-    Opened, OsSecretStore, PreviousGeneration, RenameOutcome, SampleRequest, SampleReset, Saved,
-    SecretStore, Status, Store, StoreError, SystemClock,
+    OfficeBackup, OfficeBackupPreview, Opened, OsSecretStore, PreviousGeneration, RenameOutcome,
+    SampleRequest, SampleReset, Saved, SecretStore, Status, Store, StoreError, SystemClock,
 };
 use tauri::{AppHandle, Manager, Runtime};
 
@@ -469,6 +469,27 @@ pub async fn recovery_key_acknowledge(app: AppHandle) -> Result<Status, String> 
 #[tauri::command]
 pub async fn recovery_key_test(app: AppHandle, key: String) -> Result<Status, String> {
     blocking(app, move |s| s.test_recovery_key(&key)).await
+}
+
+/// 事務所データの毎日のバックアップの一覧（新しい順。事務所データが読めず起動できないときも使える。0279 の2）
+#[tauri::command]
+pub async fn store_office_backups(app: AppHandle) -> Result<Vec<OfficeBackup>, String> {
+    blocking(app, |s| s.office_backups()).await
+}
+
+/// 毎日のバックアップから戻す前の確認画面の材料（何が戻り、何が失われるか。写しは日付などの名前で指す。0279 の2）
+#[tauri::command]
+pub async fn store_office_backup_preview(
+    app: AppHandle,
+    id: String,
+) -> Result<OfficeBackupPreview, String> {
+    blocking(app, move |s| s.office_backup_preview(&id)).await
+}
+
+/// 事務所データを毎日のバックアップから戻す（戻す前の状態も写しに残す。世帯ファイルは戻さない。0279 の2）
+#[tauri::command]
+pub async fn store_office_backup_restore(app: AppHandle, id: String) -> Result<Status, String> {
+    blocking(app, move |s| s.restore_office_backup(&id)).await
 }
 
 /// 保管庫に親鍵が無いとき: 復元キーで入れ直す

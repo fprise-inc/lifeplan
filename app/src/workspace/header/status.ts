@@ -333,7 +333,7 @@ export function pendingSampleSaveText(blocked: string | null, st: SaveState, mes
 
 /** 世帯の選択のメニューに出す保存の状態（印と文） */
 export function saveText(stored: boolean, st: SaveState, message: (code: string) => string, paused = false): NowMark {
-  if (!stored) return { label: "保存していない", tone: "warn", text: "見本・新しい世帯は、「この世帯を保存」で保存できます" };
+  if (!stored) return { label: "保存していない", tone: "warn", text: "見本・新しい世帯は、「この世帯を保存して使う」で保存できます" };
   if (paused) return { label: "保存停止中", tone: "warn", text: "ほかの人が開いているため、編集を始めるまで保存しません" };
   if (st.kind === "pending" || st.kind === "saving") return { label: "保存中", tone: "idle", text: "保存しています…" };
   if (st.kind === "error") return READ_ONLY_CODES.has(st.code) ? { label: "閲覧だけ", tone: "warn", text: READ_ONLY_SHORT[st.code] ?? "閲覧だけで開いているので、保存しません", title: message(st.code) } : { label: "保存できない", tone: "err", text: message(st.code) };

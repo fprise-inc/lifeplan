@@ -46,6 +46,7 @@ import { StatementPanel } from "../src/workspace/statement/StatementPanel.tsx";
 import { ForkPanel } from "../src/workspace/store/ForkPanel.tsx";
 import { HouseholdPanel } from "../src/workspace/store/HouseholdPanel.tsx";
 import { OfficePanel } from "../src/workspace/store/OfficePanel.tsx";
+import { BackupPanel } from "../src/workspace/store/BackupPanel.tsx";
 import { PreviousPanel } from "../src/workspace/store/PreviousPanel.tsx";
 import { RecoveryPanel } from "../src/workspace/store/RecoveryPanel.tsx";
 import { StoragePanel } from "../src/workspace/store/StoragePanel.tsx";
@@ -271,6 +272,7 @@ const SCREENS: Screen[] = [
   { name: "事務所の共有", node: (onClose) => h(OfficePanel, { office: anyHost, status: null, onStatus: noop, onHouseholdsChanged: noop, onRecovery: noop, onClose }), label: "事務所の共有を閉じる（Esc）", foot: true },
   { name: "復元キー", node: (onClose) => h(RecoveryPanel, { mode: "manage", store: anyHost, status: ready, onStatus: noop, onClose }), label: "復元キーを閉じる（Esc）", foot: true },
   { name: "分岐の知らせ（同期サービスの写しだけ）", node: (onClose) => h(ForkPanel, { customerNo: "A0001", info: { savedConflict: false, theirsSavedAt: null, theirsBy: null, theirsGeneration: 1, oursGeneration: 1, syncCopies: 2, personal: false }, busy: false, error: null, onChoose: noop, onSyncCopies: noop, onClose }), label: "分岐の知らせを閉じる（Esc）", foot: true },
+  { name: "毎日のバックアップから戻す", node: (onClose) => h(BackupPanel, { store: anyHost, onRestored: noop, onClose }), label: "毎日のバックアップから戻すを閉じる（Esc）", foot: true },
   { name: "直前の保存で開き直す", node: (onClose) => h(PreviousPanel, { customerNo: "A0001", reason: "", info: { generation: 3, savedAt: null, savedBy: null }, busy: false, error: null, onOpen: noop, onClose }), label: "閉じる（Esc）" },
   { name: "この書類を読む", node: (onClose) => h(DocumentStart, { wh: wh(), start: { title: "保険証券（ご本人）", docType: "insurancePolicy" }, onClose } as never), label: "この書類を読むを閉じる（Esc）", foot: true },
   { name: "書類の読み取りの確認（読んだ書類なし）", node: (onClose) => h(DocumentReview, { wh: wh(), calc: null, onChange: noop, onClose }), label: "書類の読み取りの確認を閉じる（Esc）", foot: true },

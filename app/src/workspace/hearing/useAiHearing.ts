@@ -2,11 +2,13 @@
 // - 本体の状態（3秒ごとの読み直し）の hearingJobs が1件以上なら、仕事を受け取って発行し（aiHearing.ts の runIssueJob）、置き場所に書いてから答える。
 //   置き場所に書けなかったら、サーバーから消してから「発行できなかった」と答える（鍵を失った依頼を残さない）
 // - 開いた世帯の依頼が事務所データにあれば、世帯ファイルへ移す（保存できてから事務所データから外す）
-// - 事務所データへの書き込みは1つずつ（読み直した最新の値に書き足す）
-import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+// - 事務所データへの書き込みは1つずつ、いつも事務所データを読み直した最新の値にかけて書く（officeHearingQueue。読み込みの前に書いても
+//   事務所データの依頼と記録を消さない。読めないときは書かない・発行しない。0280）
+// - 発行の前に本体に受け取ったことを知らせる（hearingJobClaim。時間切れ・オフの後は発行しない。0280）
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { AiHost, AiHearingJob, HearingWebHost, OfficeHost } from "../../engine/host.ts";
 import type { WorkingHousehold } from "../input/household.ts";
-import { assignTo, cancelIssued, EMPTY_OFFICE_HEARING, markSeen, moveInto, pendingFor, pruned, readOfficeHearing, runIssueJob, withIssued, withoutHousehold, withPending, type OfficeHearing, type ServerHandle } from "./aiHearing.ts";
+import { assignTo, EMPTY_OFFICE_HEARING, issueAndPlace, markSeen, moveInto, officeHearingQueue, pendingFor, withoutHousehold, withPending, type OfficeHearing, type ServerHandle } from "./aiHearing.ts";
 import { webLog, withWebEntry, type WebLogEntry } from "./web.ts";
 import { rememberedContact } from "./WebBuilder.tsx";
 
@@ -45,37 +47,33 @@ export function useAiHearing(d: AiHearingDeps): AiHearingState {
   const ref = useRef<OfficeHearing>(EMPTY_OFFICE_HEARING);
   const deps = useRef(d);
   deps.current = d;
-  const queue = useRef<Promise<unknown>>(Promise.resolve());
   const busy = useRef(new Set<string>());
 
-  /** 1つずつ（前の書き込みが終わってから） */
-  const serial = useCallback(<T,>(f: () => Promise<T>): Promise<T> => {
-    const next = queue.current.then(f, f);
-    queue.current = next.catch(() => undefined);
-    return next;
-  }, []);
-
-  const put = useCallback(async (next: OfficeHearing) => {
-    const o = deps.current.office;
-    if (o?.putHearingRequests === undefined) throw new Error("E_HOST_NO_OFFICE_HEARING");
-    await o.putHearingRequests(next as unknown as Record<string, unknown>);
-    ref.current = next;
-    setStore(next);
-  }, []);
+  // 事務所データの読み書き（1つずつ。いつも読み直してから書く。0280）
+  const q = useMemo(
+    () =>
+      officeHearingQueue(
+        () => {
+          const o = deps.current.office;
+          const read = o?.hearingRequests;
+          const write = o?.putHearingRequests;
+          if (o === null || read === undefined || write === undefined) return null;
+          return { read: () => read.call(o), write: (v) => write.call(o, v) };
+        },
+        (s) => {
+          ref.current = s;
+          setStore(s);
+        },
+      ),
+    [],
+  );
+  const serial = q.serial;
 
   // 読み込み（事務所の鍵が使えるようになったとき）
   useEffect(() => {
-    const o = d.office;
-    if (!d.ready || o?.hearingRequests === undefined) return;
-    void o.hearingRequests().then(
-      (v) => {
-        const s = pruned(readOfficeHearing(v), new Date());
-        ref.current = s;
-        setStore(s);
-      },
-      () => undefined,
-    );
-  }, [d.ready, d.office]);
+    if (!d.ready || d.office?.hearingRequests === undefined) return;
+    void q.load().catch(() => undefined);
+  }, [d.ready, d.office, q]);
 
   /** 開いている世帯へ、その世帯の依頼を移す（保存できてから事務所データから外す） */
   const moveOpened = useCallback(
@@ -83,14 +81,16 @@ export function useAiHearing(d: AiHearingDeps): AiHearingState {
       serial(async () => {
         const o = deps.current.opened();
         if (o === null || o.readOnly) return;
-        const { take, rest } = pendingFor(ref.current, o.id);
+        const { take } = pendingFor(await q.latest(), o.id);
         if (take.length === 0) return;
         const ids = webLog(o.wh).map((e) => e.record.requestId);
         deps.current.edit(moveInto(o.wh, take, ids));
         if (!(await deps.current.saveNow())) return;
-        await put(rest);
+        const moved = new Set(take.map((r) => r.entry.record.requestId));
+        const now = await q.latest();
+        await q.put({ ...now, requests: now.requests.filter((r) => !moved.has(r.entry.record.requestId)) });
       }),
-    [serial, put],
+    [serial, q],
   );
   useEffect(() => {
     if (d.openedId !== null && store.requests.some((r) => r.householdId === d.openedId)) void moveOpened().catch(() => undefined);
@@ -123,34 +123,27 @@ export function useAiHearing(d: AiHearingDeps): AiHearingState {
     const issueOne = async (job: AiHearingJob, web: HearingWebHost | null): Promise<unknown> => {
       if (web === null) return { ok: false, code: "E_HOST_NO_HEARING_WEB", message: "このアプリでは Web のヒアリングを使えません。URL は発行していません。" };
       const cur = deps.current;
-      const out = await runIssueJob(job, { transport: web.call, config: () => web.config(), office: cur.look, privacyContact: rememberedContact(), opened: cur.opened(), now: new Date() }, ref.current);
-      if (!out.answer.ok || out.entry === null) return out.answer;
-      const entry = out.entry;
-      try {
-        if (out.place === "open") {
+      const ai = cur.ai;
+      const claimJob = ai?.hearingJobClaim;
+      const claim = ai === null || claimJob === undefined ? undefined : () => claimJob.call(ai, job.jobId);
+      return issueAndPlace(
+        job,
+        { transport: web.call, config: () => web.config(), office: cur.look, privacyContact: rememberedContact(), opened: cur.opened(), now: new Date(), ...(claim !== undefined ? { claim } : {}) },
+        q,
+        async (entry) => {
           const o = cur.opened();
-          if (o !== null && o.id === job.householdId) {
-            cur.edit(withWebEntry(o.wh, entry));
-            if (await cur.saveNow()) {
-              await put(withIssued(ref.current, null, null, null, out.log));
-              return out.answer;
-            }
-          }
-        }
-        // 開いていない世帯の依頼・世帯の決まっていない依頼（開いている世帯に書けなかったときも、鍵を失わないようにここへ）
-        await put(withIssued(ref.current, entry, job.householdId, job.customerNumber, out.log));
-        return out.answer;
-      } catch {
-        await cancelIssued(entry, web.call);
-        return { ok: false, code: "E_STORE", message: "発行した依頼の記録を保存できなかったので、サーバーから消しました（URL は使えません）。" };
-      }
+          if (o === null || o.id !== job.householdId) return false;
+          cur.edit(withWebEntry(o.wh, entry));
+          return cur.saveNow();
+        },
+      );
     };
     void tick();
     const t = setInterval(() => void tick(), 1000);
     return () => clearInterval(t);
-  }, [pending, serial, put]);
+  }, [pending, serial, q]);
 
-  const update = useCallback((f: (s: OfficeHearing) => OfficeHearing) => serial(() => put(f(ref.current))), [serial, put]);
+  const update = useCallback(async (f: (s: OfficeHearing) => OfficeHearing) => void (await q.change(f)), [q]);
   const seen = useCallback(() => update(markSeen), [update]);
   const putEntry = useCallback((entry: WebLogEntry) => update((s) => withPending(s, entry)), [update]);
   const assign = useCallback(
@@ -161,22 +154,19 @@ export function useAiHearing(d: AiHearingDeps): AiHearingState {
     },
     [update, moveOpened],
   );
-  // 本体が事務所データから外した後の値を読み直してから合わせる（画面が覚えている古い値で書き戻して、外した依頼を戻さないように）
+  // 本体が事務所データから外した後の値を読み直してから合わせる（画面が覚えている古い値で書き戻して、外した依頼を戻さないように）。
+  // サーバーから消す依頼は、本体が外す前に画面が覚えていた値から選ぶ
   const forget = useCallback(
     (householdId: string, fileRequestIds: readonly string[]) =>
       serial(async () => {
         const { servers } = withoutHousehold(ref.current, householdId, fileRequestIds);
-        const o = deps.current.office;
-        const latest = o?.hearingRequests === undefined ? ref.current : pruned(readOfficeHearing(await o.hearingRequests()), new Date());
+        if (deps.current.office?.hearingRequests === undefined) return servers;
+        const latest = await q.latest();
         const { rest } = withoutHousehold(latest, householdId, fileRequestIds);
-        if (rest.requests.length !== latest.requests.length || rest.log.length !== latest.log.length) await put(rest);
-        else {
-          ref.current = rest;
-          setStore(rest);
-        }
+        if (rest.requests.length !== latest.requests.length || rest.log.length !== latest.log.length) await q.put(rest);
         return servers;
       }),
-    [serial, put],
+    [serial, q],
   );
   return { store, update, seen, assign, putEntry, forget };
 }

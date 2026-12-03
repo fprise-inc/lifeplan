@@ -224,7 +224,7 @@ describe("削除したアプリの見本の持ち方（事務所の既定値の 
     expect(APP).toContain("households.includes(d) && !isRemovedSample(officeSettings, set.id, d.id)");
     const remove = APP.slice(APP.indexOf("const removeAppSample = async"), APP.indexOf("const restoreRemovedSamples = async"));
     expect(remove).toContain("await host.store.sampleReset(editedId);");
-    expect(remove.indexOf("sampleReset(editedId)")).toBeLessThan(remove.indexOf("putDefaults(next"));
+    expect(remove.indexOf("sampleReset(editedId)")).toBeLessThan(remove.indexOf("putDefaults(storedOfficeSettings(next"));
     expect(remove).toContain("withRemovedSample(officeSettingsRef.current, item.group, item.id)");
     expect(APP).toContain('if (pick.kind === "closed" || (pick.kind === "sample" && id === undefined)) {');
     // 事務所の既定値のパネルで保存しても、削除した見本は今の値を残す

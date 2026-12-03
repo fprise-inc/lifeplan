@@ -214,6 +214,8 @@ describe("「やめる」のままにする所（消す・外す・捨てる・�
       "workspace/input/InputPanel.tsx": 1,
       // 要望・不具合を送るの「すべて消す」
       "workspace/notices/FeedbackPanel.tsx": 1,
+      // 毎日のバックアップから戻す確認画面（後で変えた設定が失われる。0279 の2）
+      "workspace/store/BackupPanel.tsx": 1,
       // 説明の文（カスタム層）の「公式に戻す」
       "workspace/office/CustomTextsSection.tsx": 1,
       // 機能のコードを「外す」（事務所の見た目と機能の画面）
@@ -226,6 +228,10 @@ describe("「やめる」のままにする所（消す・外す・捨てる・�
       "workspace/store/LeaveDialog.tsx": 1,
       // 世帯の一覧の「削除」の確認（顧客の世帯・見本で同じ。0013 の追記 2026-12-03）
       "workspace/store/HouseholdPanel.tsx": 1,
+      // 名前を打たせる確認（同期フォルダの PC を外す・このPCの中へ戻す・事務所のメンバーを外す）。世帯の削除の確認と同じ「やめる」
+      // （共有をやめる確認は「やめない」のまま。0013 の 2026-12-03 の追記）
+      "workspace/store/StoragePanel.tsx": 2,
+      "workspace/store/OfficePanel.tsx": 1,
       // 見本を最初の状態に戻す確認画面（直した中身を消す）・今の状態を最初の状態にする確認画面（前の最初の状態に戻せなくなる。0247 の6）・
       // アプリの見本を削除する確認（「削除する」「やめる」。0247 の 2026-12-03 の追記）
       "workspace/store/SampleDialogs.tsx": 3,

@@ -25,6 +25,8 @@ export interface HouseholdPanelProps {
   status: StoreStatus | null;
   /** 保存の部品を使えない理由（使えるときは null） */
   unavailable: string | null;
+  /** 事務所データが壊れて使えないとき: 毎日のバックアップから戻す画面を開く（0279 の2。それ以外は無し） */
+  onBackups?: (() => void) | null;
   /** 直前の操作の失敗 */
   error: string | null;
   /** 顧客の世帯（見本は入れない） */
@@ -135,6 +137,8 @@ export const STORE_MESSAGES: Record<string, string> = {
   E_STORE_UNKNOWN_HOUSEHOLD: "この世帯が見つかりません（削除したか、ほかの PC で移した可能性があります）",
   E_STORE_BODY: "世帯の中身の形が合わないか、大きすぎます",
   E_STORE_NO_PREVIOUS: "直前の保存の内容は使えません（今のファイルが開けるか、直前の保存も開けません）",
+  E_STORE_OFFICE_DATA_CORRUPT: "このPCの事務所データ（世帯の一覧と事務所の設定）を読めませんでした。毎日のバックアップから戻せます（世帯の中身はそのままです）",
+  E_STORE_NO_BACKUP: "選んだバックアップは使えません（無いか、開けません）",
   ...OFFICE_MESSAGES,
 };
 
@@ -1091,7 +1095,19 @@ export function HouseholdPanel(p: HouseholdPanelProps) {
           見本（{p.shelf.length}）
         </button>
       </div>
-      {p.unavailable !== null ? <p class="hh-warn">{p.unavailable}</p> : null}
+      {p.unavailable !== null ? (
+        <p class="hh-warn">
+          {p.unavailable}
+          {p.onBackups != null ? (
+            <>
+              {" "}
+              <button type="button" class="btn" onClick={p.onBackups} data-hh-backups>
+                毎日のバックアップから戻す…
+              </button>
+            </>
+          ) : null}
+        </p>
+      ) : null}
       {notices.length > 0 ? (
         <ul class="sp-notices" data-household-notices>
           {notices.map((n) => (
