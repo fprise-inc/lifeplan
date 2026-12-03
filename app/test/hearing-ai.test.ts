@@ -13,7 +13,7 @@ import { hearingCheck, hearingOptions } from "../src/connector/hearing.ts";
 import { AiHearingBand, AiHearingPanel, AiUnassignedLink, staleArrival } from "../src/workspace/ai/AiHearingIssued.tsx";
 import { HearingTools } from "../src/workspace/hearing/HearingTools.tsx";
 import type { HearingWebHost, SheetHost } from "../src/engine/host.ts";
-import { arrivedNow, assignTo, EMPTY_OFFICE_HEARING, issuedCount, markSeen, unassignedArrived, moveInto, pendingFor, pruned, readOfficeHearing, readTemplateProposal, relayMessage, removeOnServerAll, runIssueJob, scrubSelection, UNASSIGNED_LIMIT, unassignedAccepting, unseenCount, withIssued, withoutHousehold, withPending, type IssueJob, type OfficeHearing } from "../src/workspace/hearing/aiHearing.ts";
+import { arrivedNow, assignTo, EMPTY_OFFICE_HEARING, issueAndPlace, officeHearingQueue, issuedCount, markSeen, unassignedArrived, moveInto, pendingFor, pruned, readOfficeHearing, readTemplateProposal, relayMessage, removeOnServerAll, runIssueJob, scrubSelection, UNASSIGNED_LIMIT, unassignedAccepting, unseenCount, withIssued, withoutHousehold, withPending, type IssueContext, type IssueJob, type OfficeHearing } from "../src/workspace/hearing/aiHearing.ts";
 import { aiSelection, hearingOptions as options, type AiSelectionArgs, type AiSelectionContext } from "../src/workspace/hearing/aiSelection.ts";
 import { checkAnswered, enteredKeys, estimateOf, filledCount, noteArrival, prefillOf, receiveWeb, selectedCount, sheetOf, statusOf, templateSelection, webLog, withWebEntry, type WebLogEntry } from "../src/workspace/hearing/web.ts";
 import { baseSheet } from "../src/workspace/hearing/selection.ts";
@@ -432,6 +432,110 @@ describe("画面の発行（runIssueJob）", () => {
     expect(pruned(withIssued(EMPTY_OFFICE_HEARING, out.entry, null, null, null), far).requests).toHaveLength(0);
     expect(readOfficeHearing({ v: 2 })).toEqual(EMPTY_OFFICE_HEARING);
     expect(readOfficeHearing({ v: 1, requests: [{ entry: {} }, null], log: [{}] })).toEqual(EMPTY_OFFICE_HEARING);
+  });
+});
+
+describe("事務所データの依頼の置き場所と、発行の前の受け取り（0280）", () => {
+  /** 事務所データの代わり（読み書きの回数も数える） */
+  const officeData = (initial: unknown, o: { failRead?: boolean } = {}) => {
+    let value = JSON.parse(JSON.stringify(initial)) as unknown;
+    const writes: unknown[] = [];
+    return {
+      io: {
+        read: async () => {
+          if (o.failRead === true) throw new Error("E_OFFICE_LOCKED");
+          return JSON.parse(JSON.stringify(value)) as unknown;
+        },
+        write: async (v: Record<string, unknown>) => {
+          writes.push(v);
+          value = JSON.parse(JSON.stringify(v)) as unknown;
+        },
+      },
+      get value() {
+        return readOfficeHearing(value);
+      },
+      writes,
+    };
+  };
+  /** 受け付けのサーバーへのやりとりを数える */
+  const counted = () => {
+    const r = relayFor();
+    let calls = 0;
+    const t: RelayTransport = (req) => {
+      calls++;
+      return r.t(req);
+    };
+    return { t, calls: () => calls };
+  };
+  const ctxOf = (t: RelayTransport, o: Partial<IssueContext> = {}): IssueContext => ({ transport: t, config, office: { name: "【架空】みらいFP事務所", color: null }, privacyContact: "", opened: null, now: NOW, ...o });
+  const issued = async (n: number): Promise<OfficeHearing> => {
+    const r = relayFor();
+    let s = EMPTY_OFFICE_HEARING;
+    for (let i = 0; i < n; i++) {
+      const out = await runIssueJob(job(sel({ template: "simple" })), ctxOf(r.t, { random: new Uint8Array([9, 9, 9, 9, 9, i]) }), s);
+      s = withIssued(s, out.entry, null, null, out.log);
+    }
+    return s;
+  };
+  const noSave = async () => false;
+
+  it("読み込む前に書いても、事務所データにある依頼（鍵）と AI が発行した記録を消さない（いつも読み直した最新の値にかけて書く）", async () => {
+    const before = await issued(2);
+    const office = officeData(before);
+    const shown: OfficeHearing[] = [];
+    const q = officeHearingQueue(() => office.io, (s) => shown.push(s), () => NOW);
+    // 画面はまだ読み込んでいない（覚えている値は空）。帯の「確かめる」と、AI の発行が先に届く
+    await q.change(markSeen);
+    const c = counted();
+    const answer = await q.serial(() => issueAndPlace(job(sel({ template: "simple" })), ctxOf(c.t), q, noSave));
+    expect(answer.ok).toBe(true);
+    const after = office.value;
+    expect(after.requests.map((r) => r.entry.record.requestId).slice(0, 2)).toEqual(before.requests.map((r) => r.entry.record.requestId));
+    expect(after.requests).toHaveLength(3);
+    expect(after.log).toHaveLength(3);
+    expect(after.log.slice(0, 2).every((l) => l.seen)).toBe(true);
+    expect(shown.at(-1)).toEqual(after);
+  });
+
+  it("読み込む前の発行も、事務所データの受け付け中の数で上限を数える", async () => {
+    const office = officeData(await issued(UNASSIGNED_LIMIT));
+    const q = officeHearingQueue(() => office.io, () => undefined, () => NOW);
+    const c = counted();
+    const answer = await q.serial(() => issueAndPlace(job(sel({ template: "simple" })), ctxOf(c.t), q, noSave));
+    expect(answer.ok ? "" : answer.code).toBe("E_LIMIT");
+    expect(c.calls()).toBe(0);
+    expect(office.writes).toHaveLength(0);
+  });
+
+  it("事務所データを読めないときは、書かず、発行もしない（受け付けのサーバーに問いを置かない）", async () => {
+    const office = officeData(await issued(1), { failRead: true });
+    const q = officeHearingQueue(() => office.io, () => undefined, () => NOW);
+    await expect(q.change(markSeen)).rejects.toThrow();
+    const c = counted();
+    const answer = await q.serial(() => issueAndPlace(job(sel({ template: "simple" })), ctxOf(c.t), q, noSave));
+    expect(answer.ok).toBe(false);
+    expect(answer.ok ? "" : answer.message).toContain("URL は発行していません");
+    expect(c.calls()).toBe(0);
+    expect(office.writes).toHaveLength(0);
+  });
+
+  it("本体がもう待っていない仕事（時間切れ・AI接続口がオフ）は、受け付けのサーバーに問いを置かない", async () => {
+    const office = officeData(EMPTY_OFFICE_HEARING);
+    const q = officeHearingQueue(() => office.io, () => undefined, () => NOW);
+    const c = counted();
+    const claims: string[] = [];
+    const gone = await q.serial(() => issueAndPlace(job(sel({ template: "simple" })), ctxOf(c.t, { claim: async () => (claims.push("j1"), false) }), q, noSave));
+    expect(gone.ok ? "" : gone.code).toBe("E_JOB_GONE");
+    expect(c.calls()).toBe(0);
+    expect(office.writes).toHaveLength(0);
+    // 受け取れたら発行する（受け取りは問いを置く直前に1回）
+    const ok = await q.serial(() => issueAndPlace(job(sel({ template: "simple" })), ctxOf(c.t, { claim: async () => (claims.push("j1"), true) }), q, noSave));
+    expect(ok.ok).toBe(true);
+    expect(claims).toHaveLength(2);
+    expect(office.value.log).toHaveLength(1);
+    // 選び方が使えないときは受け取らずに断る
+    await q.serial(() => issueAndPlace(job({ base: {} }), ctxOf(c.t, { claim: async () => (claims.push("j1"), true) }), q, noSave));
+    expect(claims).toHaveLength(2);
   });
 });
 

@@ -76,8 +76,10 @@ export async function buildHearingForm(): Promise<void> {
     if (/\s(?:src|href)="(?!\/h\/)[^"]*"/i.test(html)) throw new Error(`${page} に、/h/ の外の物を読む・開く書き方があります`);
     writeFileSync(htmlPath, html);
   }
-  // 説明のページはスクリプトを持たない
-  if (/<script/i.test(readFileSync(join(FORM_OUT, HEARING_PAGES.about), "utf8"))) throw new Error("説明のページにスクリプトがあります");
+  // 説明のページはスクリプトを持たない。決まっていない所の印（【…】・data-ab-pending）が残ったまま配らない（0280）
+  const aboutHtml = readFileSync(join(FORM_OUT, HEARING_PAGES.about), "utf8");
+  if (/<script/i.test(aboutHtml)) throw new Error("説明のページにスクリプトがあります");
+  if (/【[^】]*】|data-ab-pending/.test(aboutHtml)) throw new Error("説明のページに、決まっていない所の印が残っています");
   const js = walk(join(FORM_OUT, "h", "assets")).filter((f) => f.endsWith(".js")).map((f) => readFileSync(f, "utf8")).join("\n");
   if (/\bimport\s*\(/.test(js) || /https?:\/\/(?!www\.w3\.org)/.test(js.replace(/"[^"]*licen[^"]*"/gi, ""))) throw new Error("お客さまのページに、外のファイルを読む書き方があります");
   const files = walk(FORM_OUT).filter((f) => !f.endsWith("fingerprints.json"));
