@@ -197,7 +197,7 @@ describe("見本の一覧（世帯の一覧の画面）", () => {
     expect(html).toContain(OWNER.samples[0]!.title);
     expect(html.indexOf(`data-sample-row="${ID}"`)).toBeGreaterThan(html.indexOf('data-sample-row="sampleFamilyDreams"'));
     expect(html).toContain(`見本（${BASIC.samples.length + 1}）`);
-    // セットの見本は直せない（完全削除・名前を直すは自分で作った見本だけ）。この見本をもとに顧客を作る・複製するは出す
+    // セットの見本は直せない（削除・名前を直すは自分で作った見本だけ）。この見本をもとに顧客を作る・複製するは出す
     expect(html).not.toContain(`data-delete-sample="${ID}"`);
     expect(html).toContain(`data-customer-from-sample="${ID}"`);
     expect(html).toContain(`data-copy-sample="${ID}"`);
