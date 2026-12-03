@@ -1043,7 +1043,9 @@ export interface AiHost {
   displayCandidates(): Promise<AiDisplayCandidate[]>;
   /** Web のヒアリングの発行の仕事（0222。無い本体は使えない） */
   hearingJobs?(): Promise<AiHearingJob[]>;
-  /** 発行の仕事の答え（{ ok: true, requestId, … } か { ok: false, message }）。もう待っていなければ false */
+  /** 発行の仕事を受け取った（受け付けのサーバーに問いを置く直前）。false なら時間切れか AI接続口がオフで、発行しない（0280） */
+  hearingJobClaim?(jobId: string): Promise<boolean>;
+  /** 発行の仕事の答え（{ ok: true, requestId, … } か { ok: false, message }）。もう待っていなければ false（時間切れ・オフの後に発行し終えた答えも、本体が記録に入れる。0280） */
   hearingJobDone?(jobId: string, result: Record<string, unknown>): Promise<boolean>;
   /** Web のヒアリングの事務所のひな形の案（承認待ち。0222） */
   hearingTemplateCandidates?(): Promise<AiHearingTemplateCandidate[]>;
@@ -1365,6 +1367,7 @@ export function tauriHost(): HostApi {
       discardHouseholdCandidate: (candidate) => invoke<AiHouseholdCandidate[]>("ai_household_candidate_discard", { candidate }),
       displayCandidates: () => invoke<AiDisplayCandidate[]>("ai_display_candidates"),
       hearingJobs: () => invoke<AiHearingJob[]>("ai_hearing_jobs"),
+      hearingJobClaim: (job) => invoke<boolean>("ai_hearing_job_claim", { job }),
       hearingJobDone: (job, result) => invoke<boolean>("ai_hearing_job_done", { job, result }),
       hearingTemplateCandidates: () => invoke<AiHearingTemplateCandidate[]>("ai_hearing_template_candidates"),
       takeHearingTemplate: (candidate) => invoke<AiHearingTemplateCandidate[]>("ai_hearing_template_take", { candidate }),
@@ -1651,6 +1654,7 @@ export function devBrowserHost(engine: WebEngine): HostApi {
       discardHouseholdCandidate: async (candidate) => devJson<AiHouseholdCandidate[]>(await devAi("discardHouseholdCandidate", { candidate })),
       displayCandidates: async () => devJson<AiDisplayCandidate[]>(await devAi("displayCandidates")),
       hearingJobs: async () => devJson<AiHearingJob[]>(await devAi("hearingJobs")),
+      hearingJobClaim: async (job) => devJson<boolean>(await devAi("hearingJobClaim", { job })),
       hearingJobDone: async (job, result) => devJson<boolean>(await devAi("hearingJobDone", { job, result })),
       hearingTemplateCandidates: async () => devJson<AiHearingTemplateCandidate[]>(await devAi("hearingTemplates")),
       takeHearingTemplate: async (candidate) => devJson<AiHearingTemplateCandidate[]>(await devAi("takeHearingTemplate", { candidate })),

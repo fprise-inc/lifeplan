@@ -88,6 +88,7 @@ const COMMANDS: &[&str] = &[
     "ai_display_change_take",
     // 0222: AI 接続口から頼まれた Web のヒアリングの発行（画面が発行して答える）と、事務所のひな形の案（承認待ち）
     "ai_hearing_jobs",
+    "ai_hearing_job_claim",
     "ai_hearing_job_done",
     "ai_hearing_template_candidates",
     "ai_hearing_template_take",

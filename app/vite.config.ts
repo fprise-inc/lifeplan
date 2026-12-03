@@ -895,6 +895,8 @@ function devHearingOp(op: string, a: Record<string, unknown>): { ok: true; value
   switch (op) {
     case "hearingJobs":
       return { ok: true, value: devAi.hearingJobs };
+    case "hearingJobClaim":
+      return { ok: true, value: devAi.hearingJobs.some((j) => j.jobId === a.job) };
     case "hearingJobDone": {
       const i = devAi.hearingJobs.findIndex((j) => j.jobId === a.job);
       if (i < 0) return { ok: true, value: false };
@@ -1102,6 +1104,7 @@ function devAiOp(op: string, a: Record<string, unknown>): { ok: true; value?: un
     case "takeDisplayChange":
       return devDisplayOp(op, a, now);
     case "hearingJobs":
+    case "hearingJobClaim":
     case "hearingJobDone":
     case "hearingAnswers":
     case "hearingTemplates":

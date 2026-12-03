@@ -1233,17 +1233,7 @@ export function App() {
           if (edited !== undefined) return openStoredRef.current(edited.id);
         }
       }
-      if (!(await leaveCurrent("switch"))) return false;
-      forgetUnsavedScreen();
-      setInputPlanOn(false);
-      // 保存した世帯から離れる: 事務所で共有しているときの、自分の開いている印を消す（0023 の7）
-      if (storedRef.current !== null) void host.store.leave().catch(() => undefined);
-      storedRef.current = null;
-      setStoredInfo(null);
-      setPresence(null);
-      pendingSample.current = null;
-      setSamplePending(null);
-      autosaver.current?.reset(null);
+      // 見本の中身を読み込み、プランを並べ終えてから前の世帯を離れる（途中で失敗したら、前の世帯を開いたまま・保存も続けたまま。0282 の1）
       let o: Opened | null;
       // 新しい世帯には事務所の既定値を写す（本人・配偶者の介護・前提条件の標準値・不動産の評価の割合。0073）
       if (id === BLANK) o = openedFrom(null, withOfficeSources(applyOfficeDefaults(withRefreshedEstimates(blankHousehold(thisMonth())), officeSettingsRef.current), null));
@@ -1262,13 +1252,6 @@ export function App() {
         o = openedFrom(demo, wh);
       }
       if (o === null) return false;
-      // 見本・空の世帯（保存すると新しい世帯になる）の表示の設定は、事務所の既定値に従う（0213 の段C。前に開いていた世帯の値を持ち越さない）
-      putDisp(newHouseholdDisplay(officeDispRef.current, hashDisplay));
-      reqCache.current.clear();
-      rawCache.current.clear();
-      // 別の世帯を開いたら、結果の見方はすべて入れるに戻す
-      viewRef.current = ALL_ROWS;
-      setRowsView(ALL_ROWS);
       // 最初の案（見本の世帯の既定・URL の #levers）を「B案」として帯に置く。FP顧問料は既定で入れる（#fee=off で入れない）
       const first: Values = {};
       const fp = o.demo?.firstProposal ?? {};
@@ -1281,8 +1264,8 @@ export function App() {
       const values = normalizeValues(first, {}, o.wh, o.catalog);
       let band: string[] = [];
       let shownKeys: string[] = [];
-      if (import.meta.env.DEV && initial.seed === true && !seedOnce.current) {
-        seedOnce.current = true;
+      const seedNow = import.meta.env.DEV && initial.seed === true && !seedOnce.current;
+      if (seedNow) {
         // 画面の確かめ用（開発用のサーバーだけ）: #seed=plans で見本の案を5つ作り、帯に並べる
         const seeded = seedPlans(o, values);
         o = { ...o, wh: seeded.wh };
@@ -1304,6 +1287,25 @@ export function App() {
       const pickSel = initial.sel !== undefined ? slotOfLetter(letters, slots, initial.sel) : initial.seedOpen === true ? band[1] : band[0];
       const pickBase = initial.base !== undefined ? slotOfLetter(letters, slots, initial.base) : undefined;
       const w: Work = { band, base: pickBase ?? CURRENT, sel: pickSel ?? band[0] ?? CURRENT, drafts: {} };
+      if (!(await leaveCurrent("switch"))) return false;
+      forgetUnsavedScreen();
+      setInputPlanOn(false);
+      // 保存した世帯から離れる: 事務所で共有しているときの、自分の開いている印を消す（0023 の7）
+      if (storedRef.current !== null) void host.store.leave().catch(() => undefined);
+      storedRef.current = null;
+      setStoredInfo(null);
+      setPresence(null);
+      pendingSample.current = null;
+      setSamplePending(null);
+      autosaver.current?.reset(null);
+      if (seedNow) seedOnce.current = true;
+      // 見本・空の世帯（保存すると新しい世帯になる）の表示の設定は、事務所の既定値に従う（0213 の段C。前に開いていた世帯の値を持ち越さない）
+      putDisp(newHouseholdDisplay(officeDispRef.current, hashDisplay));
+      reqCache.current.clear();
+      rawCache.current.clear();
+      // 別の世帯を開いたら、結果の見方はすべて入れるに戻す
+      viewRef.current = ALL_ROWS;
+      setRowsView(ALL_ROWS);
       // セットの見本は、最初に変えたときに直した版を作る（0247 の5）。比較の基準は、開いて入れ直し（推定の値・事務所の値の写し・要素の ID）が
       // 済んだ後の本文。開発用の入口で開いた見本・棚から外した見本・空の世帯は作らない（保存しない）
       const set = o.demo !== null && !dev ? setOfSample(o.demo.id) : undefined;
@@ -1327,13 +1329,14 @@ export function App() {
   const loadStored = useCallback(
     async (r: StoredOpened, stored?: string) => {
       const st = fromBody(r.body);
-      pendingSample.current = null;
-      setSamplePending(null);
       const demo = st.workspace.template !== null ? (demoHousehold(st.workspace.template) ?? null) : null;
       // 土地の割合など3つの前提条件の値が無い世帯は、開いたときに今の事務所の値を写し、自動保存で世帯に書く（0218。計算の結果は変わらない）
       const filled = fillLivePremises(st.wh);
       const o = openedFrom(demo, filled);
       if (o === null) throw new Error("E_BODY_SHAPE");
+      // 前に開いていた、まだ保存していない見本の保存の状態は、読めると分かってから消す（読めなければ前の見本をそのまま続ける。0282 の1）
+      pendingSample.current = null;
+      setSamplePending(null);
       reqCache.current.clear();
       rawCache.current.clear();
       // 別の世帯を開いたら、結果の見方はすべて入れるに戻す

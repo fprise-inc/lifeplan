@@ -405,6 +405,7 @@ pub fn run() {
             ai::ai_display_candidates,
             ai::ai_display_change_take,
             ai::ai_hearing_jobs,
+            ai::ai_hearing_job_claim,
             ai::ai_hearing_job_done,
             ai::ai_hearing_template_candidates,
             ai::ai_hearing_template_take,
