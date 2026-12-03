@@ -134,7 +134,7 @@ export default defineComponent<{ member: string; year: number }, HousingLoanCred
         if (r !== undefined && r.to !== null && ctx.time.resolve(r.to) < (deathYear ? (death as number) : dec)) continue;
       }
       const incomeLimit = at.paramYen(P.income, opts);
-      if (incomeLimit !== null && !ctx.call<{ within: boolean }>("tax.incomeWithin", { member, year, limit: incomeLimit }).within) continue;
+      if (incomeLimit !== null && !ctx.call<{ within: boolean }>("tax.incomeWithin", { member, year, limit: incomeLimit, incomeTax: true }).within) continue;
       const rep = ctx.call<DebtScheduleOutput>("debt.schedule", { object: d.id });
       const ym = (s: string) => ctx.time.resolve({ at: s });
       // 償還期間10年: 当初の返済の期間が10年未満なら受けない。繰上返済で10年未満になったら、その繰上返済をした年から受けない（措通41-19）。
@@ -197,7 +197,7 @@ export default defineComponent<{ member: string; year: number }, HousingLoanCred
           // 19歳未満の扶養親族（合計所得金額が扶養親族の要件以下の子）
           const depAt = ctx.at(monthIndex(moveYear, 1));
           const depLimit = depAt.has(P.dependentLimit) ? depAt.paramYen(P.dependentLimit) : null;
-          const dependent = (id: string) => depLimit === null || ctx.call<{ within: boolean }>("tax.incomeWithin", { member: id, year: moveYear, limit: depLimit }).within;
+          const dependent = (id: string) => depLimit === null || ctx.call<{ within: boolean }>("tax.incomeWithin", { member: id, year: moveYear, limit: depLimit, incomeTax: true }).within;
           childRearing = (spouses.length > 0 && (under(member, P.young) || spouses.some((s) => under(s, P.young)))) || kids.some((k) => under(k.id, P.child) && dependent(k.id));
         }
         const id = childRearing ? `${key}.childRearing` : key;

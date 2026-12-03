@@ -2,6 +2,8 @@
 // - 改訂2（6.8）: 一時払（single。契約の月に1回）、更新（renewals。その月から更新後の保険料）、年次の数表の保険料（schedule の
 //   保険年度ごとの年額。主契約・特約の行の合計。月払いは12か月に分ける）。保障と払込が終わる月（解約・被保険者の死亡・満期）と
 //   払込免除の月（insurance.term）からは払わない
+// - 改訂3（0278）: 一時払も、保障と払込が終わる月が契約の月か、それより前なら払わない（前は契約の月より前に被保険者が亡くなる想定でも
+//   契約の月に払った）
 import {
   addMonths,
   defineComponent,
@@ -23,7 +25,7 @@ export default defineComponent<Record<string, never>, PaymentsOutput>({
   id: "insurance.premiumPayment",
   title: "保険料の支払い",
   contract: "1.0",
-  revision: 2,
+  revision: 3,
   requires: { "insurance.term": ">=1 <2" },
   params: [],
   reads: ["insurance.policyholder", "insurance.contractDate", "insurance.premium", "insurance.renewals", "insurance.schedule"],
@@ -67,7 +69,8 @@ export default defineComponent<Record<string, never>, PaymentsOutput>({
         if (amount > 0) flows.push({ row: "cf.expense.insurance", ym, amount, accrualYear: yearOf(m), member: c.policyholder, object: c.id, formula });
       };
       if (c.premium.frequency === "single") {
-        if (start >= calcStart && start <= end) push(start, c.premium.amount, "insurance.premiumPayment.single");
+        // 契約の月より前に保障が終わる（被保険者が契約の月より前に亡くなる想定など）なら払わない（改訂3）
+        if (start >= calcStart && start <= end && start < until) push(start, c.premium.amount, "insurance.premiumPayment.single");
         continue;
       }
       for (let m = start > calcStart ? start : calcStart; m < until && m <= end; m = addMonths(m, 1)) {
