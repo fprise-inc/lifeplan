@@ -44,7 +44,7 @@ export function BulkOutcomeView({ o, done, notes = false }: { o: AiBulkOutcome; 
         o.ready.length > 0 ? (
           <>
             <p data-ai-bulk-done={o.ready.length}>
-              <b>{o.ready.length}件</b>をAIに渡しました。期限が来るか取り消すまで、接続した AI から読めます。
+              <b>{o.ready.length}件</b>をAIと共有しました。期限が来るか取り消すまで、接続した AI から読めます。
             </p>
             <p class="pl-sub">AI には顧客番号を渡していません。AI の答えに出る名前（仮名）と顧客番号の対応は次のとおりです。</p>
             <ul class="ai-bulk-aliases" data-ai-bulk-aliases>
@@ -56,21 +56,21 @@ export function BulkOutcomeView({ o, done, notes = false }: { o: AiBulkOutcome; 
             </ul>
           </>
         ) : (
-          <p data-ai-bulk-done="0">渡した世帯はありません。</p>
+          <p data-ai-bulk-done="0">共有した世帯はありません。</p>
         )
       ) : (
         <p data-ai-bulk-ready={o.ready.length}>
-          渡せる世帯: <b>{o.ready.length}件</b>
+          共有できる世帯: <b>{o.ready.length}件</b>
           {o.ready.length > 0 ? `（${numbersText(o.ready)}）` : ""}
         </p>
       )}
       {combined.length > 0 ? (
         <p class="in-note" data-ai-bulk-combined={combined.length}>
-          {done ? "会社の数字も渡した世帯" : "会社の数字も渡す世帯"}: {combined.length}件（{numbersText(combined)}）。{COMBINED_BULK_NOTE}
+          {done ? "会社の数字も共有した世帯" : "会社の数字も共有する世帯"}: {combined.length}件（{numbersText(combined)}）。{COMBINED_BULK_NOTE}
         </p>
       ) : null}
       {done && notesShared.length > 0 ? (
-        <p data-ai-bulk-notes-shared={notesShared.length}>メモと面談の履歴も渡した世帯: {notesShared.length}件（{numbersText(notesShared)}）</p>
+        <p data-ai-bulk-notes-shared={notesShared.length}>メモと面談の履歴も共有した世帯: {notesShared.length}件（{numbersText(notesShared)}）</p>
       ) : null}
       {notes && notesNot.length > 0 ? (
         <p class="in-note" data-ai-bulk-notes-not={notesNot.length}>
@@ -79,13 +79,13 @@ export function BulkOutcomeView({ o, done, notes = false }: { o: AiBulkOutcome; 
       ) : null}
       {o.already.length > 0 ? (
         <p data-ai-bulk-already={o.already.length}>
-          もう共有中の世帯: {o.already.length}件（{numbersText(o.already)}）。期限はそのままで、新しく渡しません。
+          もう共有中の世帯: {o.already.length}件（{numbersText(o.already)}）。期限はそのままで、新しく共有しません。
         </p>
       ) : null}
       {blocked > 0 ? (
         <>
           <p data-ai-bulk-blocked={blocked}>
-            {done ? "渡さなかった世帯" : "渡せない世帯"}: <b>{blocked}件</b>
+            {done ? "共有しなかった世帯" : "共有できない世帯"}: <b>{blocked}件</b>
           </p>
           <ul class="ai-limits">
             {o.blocked.map((g) => (
@@ -173,13 +173,13 @@ export function AiBulkShare(p: AiBulkShareProps) {
     <div class="ai-bulk-head" data-ai-bulk>
       {!open ? (
         <button type="button" class="btn small" onClick={() => setOpen(true)} data-ai-bulk-open>
-          選んだ世帯をまとめてAIに渡す
+          選んだ世帯をまとめてAIと共有する
         </button>
       ) : null}
       {shared.length > 0 ? (
         <>
           <span class="pl-sub" data-ai-bulk-shared={shared.length}>
-            この一覧で AI に渡している世帯: {shared.length}件
+            この一覧で AI と共有している世帯: {shared.length}件
           </span>
           <button type="button" class="link-btn danger" disabled={busy} onClick={stopAll} data-ai-bulk-stop>
             この一覧の共有をまとめて取り消す
@@ -204,11 +204,11 @@ export function AiBulkShare(p: AiBulkShareProps) {
     <>
       {head}
       <div class="ai-bulk" data-ai-bulk-panel>
-        <h4 class="hh-h">選んだ世帯をまとめてAIに渡す</h4>
+        <h4 class="hh-h">選んだ世帯をまとめてAIと共有する</h4>
         <p class="pl-sub">
-          一覧に出ている世帯（{p.households.length}件。区分と番号で絞り込めます）から選びます。1回に渡せるのは、共有中の世帯と合わせて{check?.limit ?? BULK_LIMIT}件までです。
+          一覧に出ている世帯（{p.households.length}件。区分と番号で絞り込めます）から選びます。1回に共有できるのは、共有中の世帯と合わせて{check?.limit ?? BULK_LIMIT}件までです。
         </p>
-        <div class="ai-bulk-pick" role="group" aria-label="渡す世帯">
+        <div class="ai-bulk-pick" role="group" aria-label="共有する世帯">
           <button type="button" class="link-btn" onClick={() => setSelected(ids.slice(0, BULK_LIMIT))} data-ai-bulk-all>
             すべて選ぶ
           </button>
@@ -252,7 +252,7 @@ export function AiBulkShare(p: AiBulkShareProps) {
         ) : null}
         {unsavedNote ? (
           <p class="in-note" data-ai-bulk-unsaved>
-            開いている世帯（{current.customerNo}）は、保存した内容を渡します。いまの入力の変更は、保存するまでAIの計算に入りません。
+            開いている世帯（{current.customerNo}）は、保存した内容を共有します。いまの入力の変更は、保存するまでAIの計算に入りません。
           </p>
         ) : null}
         <form
@@ -296,14 +296,14 @@ export function AiBulkShare(p: AiBulkShareProps) {
             </label>
           </div>
           <ul class="ai-limits">
-            <li>1件ずつ渡すときと同じく、渡すのは計算に要る項目だけ（縮約版）です。メモと面談の履歴は、上の印を付けたときだけ、渡せる世帯の分を渡します。合算BS の会社の数字を入れた世帯は、会社の数字も渡します（上に件数と顧客番号を出します）。</li>
-            <li>同意が無い・お客さまが断った・撤回した世帯と見本の世帯は渡しません。</li>
+            <li>1件ずつ共有するときと同じく、共有するのは計算に要る項目だけ（縮約版）です。メモと面談の履歴は、上の印を付けたときだけ、渡せる世帯の分を渡します。合算BS の会社の数字を入れた世帯は、会社の数字も渡します（上に件数と顧客番号を出します）。</li>
+            <li>同意が無い・お客さまが断った・撤回した世帯と見本の世帯は共有しません。</li>
             <li>許可は「このPCの AI との接続全体」に出すものです。申告したアプリの名前は確認できません（記録には申告として残ります）。</li>
             <li>取り消しで止まるのは今後の読み取りだけです。すでに送った内容は、AIの会社の側に残ります。</li>
           </ul>
           <div class="ai-actions">
             <button type="submit" class="btn primary" disabled={busy || destination.trim() === "" || chosen.length === 0 || over !== null || (check !== null && ready === 0) || (notesOn && p.ai.notesPreview !== undefined && lookedWords !== words)} data-ai-bulk-start>
-              選んだ世帯をAIに渡す{check !== null ? `（${ready}件）` : ""}
+              選んだ世帯をAIと共有する{check !== null ? `（${ready}件）` : ""}
             </button>
             <button type="button" class="btn" onClick={() => setOpen(false)} data-ai-bulk-close>
               閉じる

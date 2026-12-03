@@ -638,6 +638,8 @@ export interface BsCustomField {
   unit?: string;
   help?: string;
   placeholder?: string;
+  /** 欄の左に並べる短い文（例: 直した額の欄の横の帳簿の額） */
+  beside?: string;
   negative?: boolean;
   options?: { value: string; label: string }[];
 }
@@ -647,7 +649,8 @@ export interface BsCustomSection {
   key: string;
   title: string;
   note?: string;
-  table?: { head: string[]; rows: { cells: string[]; tone?: "total" | "muted" }[] };
+  /** align は列ごとの寄せ、subs はセルの上の小さな文、marks はセルを状態の印として出す（どれも任意） */
+  table?: { head: string[]; align?: ("left" | "right")[]; rows: { cells: string[]; tone?: "total" | "muted"; subs?: (string | null)[]; marks?: ("ok" | "warn" | "none" | null)[] }[] };
   lines?: string[];
   field?: BsCustomField;
 }

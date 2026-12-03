@@ -126,7 +126,7 @@
           ]
         },
         "share_id": {
-          "description": "別の、FPが渡した世帯で比較する（list_shared_households の共有 ID。アプリが起動していて共有が期限内のときだけ。読むとアプリの「AIに渡した記録」に残る）",
+          "description": "別の、FPが渡した世帯で比較する（list_shared_households の共有 ID。アプリが起動していて共有が期限内のときだけ。読むとアプリの「AIと共有した記録」に残る）",
           "type": [
             "string",
             "null"

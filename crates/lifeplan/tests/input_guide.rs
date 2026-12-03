@@ -355,7 +355,7 @@ async fn every_recipe_calculates_on_every_model_household() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 渡された世帯（share_id）にも手本を当てられ、同じ共有で計算できる。読んだことは「AIに渡した記録」に残る
+/// 渡された世帯（share_id）にも手本を当てられ、同じ共有で計算できる。読んだことは「AIと共有した記録」に残る
 #[tokio::test(flavor = "multi_thread")]
 async fn recipe_for_a_shared_household() {
     let dir = temp_dir("recipe-share");

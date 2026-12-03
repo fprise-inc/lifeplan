@@ -85,7 +85,7 @@ export function balanceView(input: ExtInput): BalanceView {
 }
 ```
 
-- **`view.balance`**（約束の版 1）: 資産と負債のタブの「見るもの」を1つ作ります。返す値は `lead`・`note`・`columns`（並べる図。列ごとに `name`・`sub`・`at`）・`steps`（段の切り替え）・`scale`（共通の縮尺）・`groups`（分け方の名前の置き換え）・`notices`・`sections`（表と文。`field` に入力欄の `id` を書くと、その欄を表の横に出す）・`form`（`open` と、欄ごとの差し込みの文 `hints`）・`empty`（図を出せないときの文）。画面が、鍵と入力欄（宣言と今の値）を足して描きます。図は家計のバランスシートと同じ部品です。
+- **`view.balance`**（約束の版 1）: 資産と負債のタブの「見るもの」を1つ作ります。返す値は `lead`・`note`・`columns`（並べる図。列ごとに `name`・`sub`・`at`）・`steps`（段の切り替え）・`scale`（共通の縮尺）・`groups`（分け方の名前の置き換え）・`notices`・`sections`（表と文。`field` に入力欄の `id` を書くと、その欄を表の横に出す。表は任意で、列ごとの寄せ `align`〔金額の列は `"right"`〕・行ごとにセルの上の小さな文 `subs`〔例: 金額の科目の名前〕・セルを状態の印にする `marks`〔`"ok"`・`"warn"`・`"none"`。文字はセルの文のまま〕を書ける）・`form`（`open` と、欄ごとの差し込みの文 `hints`。`placeholder`・`help`・欄の左に並べる短い文 `beside`）・`empty`（図を出せないときの文）。画面が、鍵と入力欄（宣言と今の値）を足して描きます。図は家計のバランスシートと同じ部品です。
 - **`report.chapter`**（約束の版 1）: 提案書の章の材料を作ります。返す値は JSON の対か `null`（材料が無い。章を載せない）。帳票の入力の `extensions["<章の id>"]` に入ります。
 
 ## 提案書の章（`reports/<名前>.typ`）

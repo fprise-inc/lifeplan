@@ -68,14 +68,14 @@ describe("AI接続を使える条件の画面（0226）", () => {
     expect(office).toContain("data-ai-share-office");
     expect(office).toContain("data-ai-consent-office");
     expect(office).toContain("data-ai-record-refused");
-    expect(office).toContain("事務所のプライバシーポリシーに沿って渡します");
+    expect(office).toContain("事務所のプライバシーポリシーに沿って共有します");
     // 答え無し＋未確認: 渡せない。同意を記録するか事務所の設定で確かめると渡せる
     expect(none).not.toContain("data-ai-share-start");
     expect(none).toContain('data-ai-share-blocked="none"');
     // 同意しない＋確かめ済み: 渡せない。お客さまが断ったことが分かる文
     expect(refused).not.toContain("data-ai-share-start");
     expect(refused).toContain('data-ai-share-blocked="refused"');
-    expect(refused).toContain("お客さまが外部AIへの提供に「同意しない」と答えました。事務所の設定にかかわらず、この世帯は AI に渡せません。");
+    expect(refused).toContain("お客さまが外部AIへの提供に「同意しない」と答えました。事務所の設定にかかわらず、この世帯は AI と共有できません。");
   });
 
   it("書類を含まない同意の世帯は、確かめ済みなら取り直しの注意を出さずに書類も渡せる。未確認なら今までどおり注意を出す", () => {
@@ -111,7 +111,7 @@ describe("事務所の設定のプライバシーポリシーの確かめ（0226
     expect(off).toContain("data-ai-privacy-policy");
     expect(off).toContain("事務所のプライバシーポリシーに、お客さまの情報を外部の AI サービスで扱うこと（AI を使った資料の読み取りや分析）を書いていることを確認しました");
     expect(off).toContain("まだ確認していません。");
-    expect(off).toContain("お客さまが「同意しない」と答えた世帯と、同意を撤回した世帯は、確認した後も渡せません。");
+    expect(off).toContain("お客さまが「同意しない」と答えた世帯と、同意を撤回した世帯は、確認した後も共有できません。");
     const on = connector(status({ privacyPolicyConfirmedAt: "2026-11-18T01:00:00Z" }));
     expect(on).toMatch(/確認した日時: 2026年11月18日 \d\d:00/);
     // 新しく足した区画（見出しから共有中の世帯の前まで）の言葉

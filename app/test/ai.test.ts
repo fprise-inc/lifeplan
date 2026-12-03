@@ -94,11 +94,11 @@ describe("AI接続口の状態（既定はオフ・同意が無ければ渡さ�
     expect(html).not.toMatch(/\/Users\/|\/Applications\/|Library\/Application Support|:\\\\/);
   });
 
-  it("世帯のパネル: 同意が無いときは同意の記録の欄を出し、AIに渡すボタンは出さない", () => {
+  it("世帯のパネル: 同意が無いときは同意の記録の欄を出し、AIと共有するボタンは出さない", () => {
     const html = renderToString(h(AiSharePanel, { ai: host, householdId: "h", customerNo: "A0001", status: status({ enabled: true }), view: view(), onView: () => undefined, onOpenConnector: () => undefined, onClose: () => undefined }));
     expect(html).toContain("data-ai-consent-form");
     expect(html).toContain('data-ai-share-blocked="none"');
-    expect(html).toContain("同意を記録するか、事務所の設定で事務所のプライバシーポリシーを確認すると、渡せるようになります");
+    expect(html).toContain("同意を記録するか、事務所の設定で事務所のプライバシーポリシーを確認すると、共有できるようになります");
     expect(html).not.toContain("data-ai-share-start");
     // 同意があるときだけ、渡すボタンが出る
     const given = renderToString(h(AiSharePanel, { ai: host, householdId: "h", customerNo: "A0001", status: status({ enabled: true }), view: view({ consentState: "given", consentDocuments: true }), onView: () => undefined, onOpenConnector: () => undefined, onClose: () => undefined }));
@@ -172,11 +172,11 @@ describe("AI接続口の状態（既定はオフ・同意が無ければ渡さ�
     expect(renderToString(h(AiShareBand, { shares: [], detailed: true, onStop: () => undefined, onOpen: () => undefined }))).toBe("");
     const shares = [{ shareId: "s", alias: "共有中の世帯A", householdId: "h", customerNumber: "A0001", expiresInSec: 600 }];
     const html = renderToString(h(AiShareBand, { shares, detailed: true, onStop: () => undefined, onOpen: () => undefined }));
-    expect(html).toContain("AIに渡しています");
+    expect(html).toContain("AIと共有しています");
     expect(html).toContain("A0001");
     // 顧客と一緒に見ることのある画面では、どの世帯かが分かる情報を出さない
     const brief = renderToString(h(AiShareBand, { shares, detailed: false, onStop: () => undefined, onOpen: () => undefined }));
-    expect(brief).toContain("AIに渡しています（1件）");
+    expect(brief).toContain("AIと共有しています（1件）");
     expect(brief).not.toContain("A0001");
     expect(brief).not.toContain("共有中の世帯A");
     // 「AI接続口の設定」はパネルを開くので、小窓が開く印を付ける
@@ -191,7 +191,7 @@ describe("AI接続口の状態（既定はオフ・同意が無ければ渡さ�
       expect(on).toContain("data-ai-band-unsaved");
       expect(on).toContain("保存するとAIにも反映されます");
       for (const off of [renderToString(h(AiShareBand, { ...base, unsaved: false })), renderToString(h(AiShareBand, base))]) {
-        expect(off).toContain("AIに渡しています");
+        expect(off).toContain("AIと共有しています");
         expect(off).not.toContain("data-ai-band-unsaved");
         expect(off).not.toContain("反映されます");
       }
@@ -204,7 +204,7 @@ describe("AI接続口の状態（既定はオフ・同意が無ければ渡さ�
     }
   });
 
-  it("出すかは、AIに渡している世帯の保存した現状の入力と、画面の現状の入力を中身で比較して決める（0184 の追記）", () => {
+  it("出すかは、AIと共有している世帯の保存した現状の入力と、画面の現状の入力を中身で比較して決める（0184 の追記）", () => {
     const { wh } = open();
     const body = (w: typeof wh) => bodyOf({ wh: w, workspace: { template: null, band: [], base: "current", selected: "current", shownItems: [] }, display: { result: DEFAULT_DISPLAY_SETTINGS, balance: DEFAULT_BALANCE_SETTINGS }, carry: EMPTY_CARRY });
     const saved = savedInputOf(body(wh));

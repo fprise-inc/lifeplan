@@ -435,7 +435,7 @@ pub async fn store_rename(
     blocking(app, move |s| s.rename(&id, &customer_no)).await
 }
 
-/// 完全削除（confirm は FP が打った顧客番号。見本は見本の名前。0247）
+/// 完全削除（confirm は押した行の顧客番号。見本は見本の名前。画面が行の値をそのまま渡す。0013 の追記・0247）
 #[tauri::command]
 pub async fn store_delete(app: AppHandle, id: String, confirm: String) -> Result<(), String> {
     with_ai(app, move |s, ai| delete_household(s, ai, &id, &confirm)).await

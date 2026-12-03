@@ -80,7 +80,7 @@ export const RESTATE_ITEMS = [
 ] as const;
 
 export type RestateKey = Exclude<(typeof RESTATE_ITEMS)[number]["key"], "loanToOwner">;
-const RESTATE_KEYS: readonly RestateKey[] = ["receivables", "inventory", "buildings", "land", "investments", "guaranteed"];
+export const RESTATE_KEYS: readonly RestateKey[] = ["receivables", "inventory", "buildings", "land", "investments", "guaranteed"];
 
 /** 会社の入力（世帯ファイルの拡張領域 ext["ext.official.combinedBs"]。宣言は fields/company.json。計算の要求には入れない。0107・0114） */
 export interface CombinedBsInput {
@@ -193,6 +193,18 @@ export interface CombinedBs {
 export type CombinedHousehold = HouseholdNow;
 
 const mn = (yen: number) => `${man(yen)}万円`;
+
+/**
+ * 何か月分の目安との比較の短い評価（画面の表の1セル。長い文は monthsGuideText で、表の下に出す）。
+ * 段の境目は monthsGuideText と同じ（12・6・3か月分）。ok は目安の6か月分に届いている、warn は届いていない
+ */
+export function monthsGuideShort(months: number | null): { text: string; mark: "ok" | "warn" } | null {
+  if (months === null) return null;
+  if (months >= 12) return { text: "12か月分以上", mark: "ok" };
+  if (months >= 6) return { text: "6か月分以上", mark: "ok" };
+  if (months >= 3) return { text: "6か月分未満", mark: "warn" };
+  return { text: "3か月分未満", mark: "warn" };
+}
 
 /** 何か月分の目安の文（目安は6か月分、できれば12か月分。届かないときは段で目指す） */
 export function monthsGuideText(months: number | null): string {

@@ -15,7 +15,7 @@ import { healthOf, monthsValue, scaleFor, type HealthItem } from "./bsLayout.ts"
 import { FALLBACK, colsOf, resolveColumns, nextColumns, type ResolvedColumn } from "./bsColumns.ts";
 import { group, man, manDiff } from "./format.ts";
 import { PopIcon } from "./icons.tsx";
-import type { BalanceTabModel, BsColumn, BsCustomField, BsCustomViewModel, BsGroupKey, BsGuide, BsGuideBasis, BsPlanModel, BsPointKey, BsYearModel, MoneyThreeModel, MoneyThreeWording, MoneyThreeSettings, VerdictPart, Yen } from "./model.ts";
+import type { BalanceTabModel, BsColumn, BsCustomField, BsCustomSection, BsCustomViewModel, BsGroupKey, BsGuide, BsGuideBasis, BsPlanModel, BsPointKey, BsYearModel, MoneyThreeModel, MoneyThreeWording, MoneyThreeSettings, VerdictPart, Yen } from "./model.ts";
 import { MoneyThreeSection } from "./MoneyThree.tsx";
 import { revealAdded } from "./revealAdded.ts";
 
@@ -1317,28 +1317,7 @@ function CustomView({ model, view: cv, onField }: { model: BalanceTabModel; view
             <div class="bs-csec" key={x.key} data-bs-custom-sec={x.key}>
               <h3>{x.title}</h3>
               {x.field !== undefined ? <CustomFieldInput f={x.field} onField={onField} /> : null}
-              {x.table !== undefined ? (
-                <div class="bs-ctable-wrap">
-                  <table class="bs-ctable">
-                    <thead>
-                      <tr>
-                        {x.table.head.map((h, i) => (
-                          <th key={i}>{h}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {x.table.rows.map((r, i) => (
-                        <tr key={i} class={r.tone ?? ""}>
-                          {r.cells.map((c, j) => (
-                            <td key={j}>{c}</td>
-                          ))}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : null}
+              {x.table !== undefined ? <CustomTable t={x.table} /> : null}
               {(x.lines ?? []).map((l, i) => (
                 <p class="bs-cline" key={i}>
                   {l}
@@ -1354,25 +1333,68 @@ function CustomView({ model, view: cv, onField }: { model: BalanceTabModel; view
         <details class="bs-cform" open={cv.form.open} data-bs-custom-form>
           <summary>{cv.form.title}</summary>
           <p class="bs-subline">{cv.form.note}</p>
-          {cv.form.groups.map((gr) => (
-            <fieldset key={gr.title} class="bs-cgroup">
-              <legend>{gr.title}</legend>
-              {gr.note !== undefined ? <p class="bs-subline">{gr.note}</p> : null}
-              <div class="bs-cfields">
-                {gr.fields.map((f) => (
-                  <CustomFieldInput key={f.id} f={f} onField={onField} />
-                ))}
-              </div>
-            </fieldset>
-          ))}
+          {cv.form.groups.map((gr) => {
+            const beside = gr.fields.some((f) => f.beside !== undefined);
+            return (
+              <fieldset key={gr.title} class={`bs-cgroup${beside ? " beside" : ""}`}>
+                <legend>{gr.title}</legend>
+                {gr.note !== undefined ? <p class="bs-subline">{gr.note}</p> : null}
+                <div class="bs-cfields">
+                  {gr.fields.map((f) => (
+                    <CustomFieldInput key={f.id} f={f} onField={onField} besideSlot={beside} />
+                  ))}
+                </div>
+              </fieldset>
+            );
+          })}
         </details>
       ) : null}
     </section>
   );
 }
 
+/**
+ * 見るものの表（宣言型）。列の寄せ（align）・セルの上の小さな文（subs）・状態の印（marks）は任意。
+ * 金額の列は右寄せで桁をそろえ、表の幅は中身に合わせる（画面の幅いっぱいに広げない）。印は色だけに頼らず文字も出す
+ */
+function CustomTable({ t }: { t: NonNullable<BsCustomSection["table"]> }) {
+  const right = (j: number) => t.align?.[j] === "right";
+  return (
+    <div class="bs-ctable-wrap">
+      <table class="bs-ctable">
+        <thead>
+          <tr>
+            {t.head.map((h, i) => (
+              <th key={i} scope="col" class={right(i) ? "r" : undefined}>
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {t.rows.map((r, i) => (
+            <tr key={i} class={r.tone ?? ""}>
+              {r.cells.map((c, j) => {
+                const sub = r.subs?.[j] ?? null;
+                const mark = r.marks?.[j] ?? null;
+                const body = mark !== null ? <span class={`p-st ${mark === "none" ? "wait" : mark}`}>{c}</span> : c;
+                return (
+                  <td key={j} class={right(j) ? "r" : undefined} data-bs-cmark={mark ?? undefined}>
+                    {sub !== null ? <small class="bs-csub">{sub}</small> : null}
+                    {body}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 /** 宣言型の欄1つ（文字は確定したとき〔欄を離れた・Enter〕に作業の層へ渡す。読めなければ欄の下に知らせ） */
-function CustomFieldInput({ f, onField }: { f: BsCustomField; onField: (id: string, value: string) => boolean }) {
+function CustomFieldInput({ f, onField, besideSlot = false }: { f: BsCustomField; onField: (id: string, value: string) => boolean; besideSlot?: boolean }) {
   const [bad, setBad] = useState(false);
   const put = (v: string) => setBad(!onField(f.id, v));
   if (f.kind === "choice")
@@ -1399,6 +1421,8 @@ function CustomFieldInput({ f, onField }: { f: BsCustomField; onField: (id: stri
     <label class="bs-cfield">
       <span>{f.label}</span>
       <span class="in">
+        {/* 同じまとまりのほかの欄に左の文があるときは、欄の位置をそろえるため空けておく */}
+        {f.beside !== undefined ? <span class="bs-cbeside">{f.beside}</span> : besideSlot ? <span class="bs-cbeside" aria-hidden="true" /> : null}
         <input key={f.value} inputMode={f.kind === "yen" ? "decimal" : "numeric"} defaultValue={f.value} placeholder={f.placeholder ?? ""} aria-invalid={bad} onChange={(e) => put((e.currentTarget as HTMLInputElement).value)} data-bs-custom-field={f.id} />
         {f.unit !== undefined ? <span class="u">{f.unit}</span> : null}
       </span>

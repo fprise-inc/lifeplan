@@ -46,14 +46,38 @@ export interface ExtColumn {
   at: ExtBsAt;
 }
 
+/** 表のセルに付ける状態の印（ok: 合っている・届いている〔落ち着いた色〕、warn: 差がある・届いていない〔注意の色〕、none: 対象が無い〔灰〕）。文字はセルの文のまま出す */
+export type ExtMark = "ok" | "warn" | "none";
+
+/**
+ * 図の下に並べる表。align・subs・marks は任意（2026-12-03 に足した。無ければ前と同じ見え方。古いアプリは読まずに文だけ出す）
+ */
+export interface ExtTable {
+  head: string[];
+  /** 列ごとの寄せ（金額・数の列は "right"。省いた列は左） */
+  align?: ("left" | "right")[];
+  /**
+   * cells はセルの文。subs はセルの上に小さく出す文（例: 金額の科目の名前。null は出さない）。
+   * marks はセルを状態の印として出す（null は印にしない）
+   */
+  rows: { cells: string[]; tone?: "total" | "muted"; subs?: (string | null)[]; marks?: (ExtMark | null)[] }[];
+}
+
 export interface ExtSection {
   key: string;
   title: string;
   note?: string;
-  table?: { head: string[]; rows: { cells: string[]; tone?: "total" | "muted" }[] };
+  table?: ExtTable;
   lines?: string[];
   /** 表の横に出す入力欄（宣言の欄の id） */
   field?: string;
+}
+
+/** 入力欄の差し込みの文（beside は欄の左に並べて出す短い文。例: 直した額の欄の横の帳簿の額。2026-12-03 に足した） */
+export interface ExtFieldHint {
+  placeholder?: string;
+  help?: string;
+  beside?: string;
 }
 
 /** view.balance の関数が返す値（画面が鍵と入力欄の今の値を足して描く） */
@@ -71,7 +95,7 @@ export interface BalanceView {
   notices?: string[];
   sections?: ExtSection[];
   /** 入力欄の見せ方（open は最初から開いておくか。hints は欄ごとの差し込みの文） */
-  form?: { open: boolean; hints?: Record<string, { placeholder?: string; help?: string }> };
+  form?: { open: boolean; hints?: Record<string, ExtFieldHint> };
   /** 入力が足りず図を出せないときの文 */
   empty?: string;
 }

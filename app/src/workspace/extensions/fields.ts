@@ -142,7 +142,7 @@ export function withFieldText(decl: ExtFieldsDecl, value: ExtValue | null, id: s
 }
 
 /** 欄1つの見せ方（hints は束の関数が返した差し込みの文） */
-export function fieldModel(f: ExtFieldDecl, v: ExtValue | null, hint?: { placeholder?: string; help?: string }): BsCustomField {
+export function fieldModel(f: ExtFieldDecl, v: ExtValue | null, hint?: { placeholder?: string; help?: string; beside?: string }): BsCustomField {
   const help = hint?.help ?? f.help;
   const placeholder = hint?.placeholder ?? f.placeholder;
   return {
@@ -155,11 +155,12 @@ export function fieldModel(f: ExtFieldDecl, v: ExtValue | null, hint?: { placeho
     ...(f.type === "choice" ? { options: [{ value: "", label: "選ばない" }, ...(f.options ?? [])] } : {}),
     ...(help !== undefined ? { help } : {}),
     ...(placeholder !== undefined ? { placeholder } : {}),
+    ...(hint?.beside !== undefined && hint.beside !== "" ? { beside: hint.beside } : {}),
   };
 }
 
 /** 入力欄のまとまり（宣言の form の並び） */
-export function formModel(decl: ExtFieldsDecl, v: ExtValue | null, o: { open: boolean; hints?: Record<string, { placeholder?: string; help?: string }> }): NonNullable<BsCustomViewModel["form"]> {
+export function formModel(decl: ExtFieldsDecl, v: ExtValue | null, o: { open: boolean; hints?: Record<string, { placeholder?: string; help?: string; beside?: string }> }): NonNullable<BsCustomViewModel["form"]> {
   const byId = new Map(decl.fields.map((f) => [f.id, f]));
   return {
     title: decl.form.title,

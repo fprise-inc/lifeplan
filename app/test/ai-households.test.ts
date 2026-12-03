@@ -313,7 +313,7 @@ describe("「架空」の印", () => {
   });
 });
 
-describe("AIに渡す: 架空の世帯は同意なしで、お客さまの世帯は同意が要る", () => {
+describe("AIと共有する: 架空の世帯は同意なしで、お客さまの世帯は同意が要る", () => {
   const status = (over: Partial<AiStatus> = {}): AiStatus => ({ enabled: true, running: true, problem: null, storeReady: true, connector: { found: true, version: "0.1.0", versionMatches: true }, shares: [], setup: [], durations: [15, 60], dev: false, ...over });
   const view = (over: Partial<AiHouseholdView> = {}): AiHouseholdView => ({ consentState: "none", consents: [], explanation: "説明文（架空）", explanationRef: "sha256:00", share: null, records: [], candidates: [], allowlistVersion: "reduced@1", fields: ["member.birth"], saved: true, ...over });
   const panel = (v: AiHouseholdView) => renderToString(h(AiSharePanel, { ai: host, householdId: "h", customerNo: "C0001", status: status(), view: v, onView: () => undefined, onOpenConnector: () => undefined, onClose: () => undefined }));

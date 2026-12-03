@@ -456,7 +456,7 @@ describe("セットの見本の世帯（アプリに入っている見本と、�
     const panel = readFileSync(join(REPO_DIR, "app", "src", "workspace", "store", "HouseholdPanel.tsx"), "utf8");
     expect(panel).toContain('{s.kind === "app" ? `。${APP_SAMPLE_MEMO_TEXT}` : ""}');
     const app = readFileSync(join(REPO_DIR, "app", "src", "workspace", "App.tsx"), "utf8");
-    expect(app).toContain('{...(sampleItem.kind === "app" ? { title: APP_SAMPLE_MEMO_TEXT } : {})} data-band-customer');
+    expect(app).toContain('{...(sampleItem.kind === "app" ? { createTitle: APP_SAMPLE_MEMO_TEXT } : {})}');
     expect(app).toContain('として保存しました${stripped ? "（見本のメモは写していません）" : ""}');
   });
 });

@@ -91,7 +91,7 @@ export interface ShelfItem {
   age: number;
   /** 一覧に出す名前（同じ出どころの2つ目の版などは「（別の版）」を足した名前） */
   name: string;
-  /** 本体が持つ見本の名前（完全削除の確かめ・複製の名前の元。name と同じなら無い） */
+  /** 本体が持つ見本の名前（削除の確かめ・複製の名前の元。name と同じなら無い） */
   baseName?: string;
   traits: readonly string[];
   /** FP の見本の最後の保存（アプリの見本は、直した版の最後の保存） */
