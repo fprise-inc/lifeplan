@@ -10,7 +10,9 @@
 //! conflicts/                  分岐を見つけたときに、こちらの保存を残す場所（0011 の7）
 //! keys/vault.lpkv             鍵置き場（＋ .prev）。OS のバックアップから外す（0013 の4）
 //! keys/backups/<日付>.lpkv    鍵置き場の日ごとの世代（最大30日。作った世代は書き換えない）
-//! backups/<日付>/             世帯ファイルと事務所データの毎日の写し（暗号化のまま。30世代）
+//! backups/<日付>/             世帯ファイルと事務所データの毎日の写し（暗号化のまま。30世代。前の日から変わっていない世帯ファイルは
+//!                             前の日の写しと同じファイルを指す。0279 の4）
+//! backups/before-restore/     事務所データを毎日の写しから戻す前に残した、その時の事務所データ（30日。0279 の2）
 //! keys/backups/shared/<日付>/ 事務所で共有しているときの、世帯の鍵の札の日ごとの写し（最大30日）
 //! ```
 //!
@@ -41,7 +43,9 @@ use crate::secret::SecretStore;
 use crate::vault::Vault;
 use crate::{StoreError, HOUSEHOLD_EXT, HOUSEHOLD_FORMAT};
 
+mod restore;
 mod shared;
+pub use restore::{OfficeBackup, OfficeBackupPreview};
 pub use shared::{
     ForkChoice, ForkInfo, MemberView, NoticeView, OfficeStatus, PresenceView, RemovedView,
     RequestView, StorageNotice,
@@ -1572,7 +1576,9 @@ impl Store {
         })?;
         let (data, office_version, office_seen) = match fs::read(self.office_data_path()) {
             Ok(b) => {
-                let (d, v) = decode_office_versioned(&b, &master)?;
+                // 鍵置き場はこの親鍵で開けたので、開けない事務所データは壊れている（毎日のバックアップから戻せる。0279 の2）
+                let (d, v) = decode_office_versioned(&b, &master)
+                    .map_err(|_| StoreError::OFFICE_DATA_CORRUPT)?;
                 let seen = Seen::of(&b, d.households.keys());
                 (d, v, Some(seen))
             }
@@ -1692,6 +1698,10 @@ impl Store {
         g.needs_recovery = false;
         // 事務所で共有しているときは、共有フォルダの名簿を開く（0023）
         self.activate_shared(&mut s);
+        // 共有フォルダの世帯ファイル・世帯の鍵のファイルも、この PC の中と同じく起動時に片付ける（0279 の1）
+        if let Some(sh) = &s.shared {
+            sh.recover_files();
+        }
         self.daily_backup(&s);
         g.session = Some(s);
         Ok(())
@@ -1878,6 +1888,11 @@ impl Store {
             Some(sh) => sh.household_path(id),
             None => self.household_path(id),
         }
+    }
+
+    /// 世帯ファイルの一時ファイルに付ける、この PC の印（共有フォルダに書くときだけ。0279 の1）
+    fn hh_tag(s: &Session) -> Option<String> {
+        s.shared.as_ref().map(|_| atomic::temp_tag(&s.device_id))
     }
 
     fn hh_dir(&self, s: &Session) -> PathBuf {
@@ -2333,7 +2348,12 @@ impl Store {
                 parent_revision: None,
             };
             let bytes = container::seal_household(header, &key, &plain);
-            atomic::replace(&self.hh_path(s, &id), &bytes, fail)?;
+            atomic::replace_as(
+                &self.hh_path(s, &id),
+                &bytes,
+                fail,
+                Self::hh_tag(s).as_deref(),
+            )?;
             // ここから先（一覧の欄）は、書けなくても作ったことにする（世帯ファイルはもうある。0273）。この PC の一覧は次に事務所データを
             // 書くときに、共有の一覧の欄のファイルは次の保存で書く
             let mut card_pending = None;
@@ -2673,7 +2693,7 @@ impl Store {
                 remove_if_exists(&path)?;
             }
             // 今のファイルが無い状態で書くので、直前の世代（.prev）は置き換わらずに残る
-            atomic::replace(&path, &prev, FailPoint::None)?;
+            atomic::replace_as(&path, &prev, FailPoint::None, Self::hh_tag(s).as_deref())?;
             g.opened.remove(id);
         }
         self.open(id)
@@ -2806,7 +2826,7 @@ impl Store {
                 atomic::replace_no_prev(&aside, &bytes)?;
                 Err(aside)
             } else {
-                atomic::replace(&path, &bytes, fail)?;
+                atomic::replace_as(&path, &bytes, fail, Self::hh_tag(s).as_deref())?;
                 // 世帯ファイルを差し替えたので、ここから先（一覧の欄）が書けなくても保存はできたことにする（開いた状態の指紋と世代を進める。
                 // 進めないと、以後の保存が毎回分岐になる。0273）。この PC の一覧はメモリに直してあるので次に事務所データを書くときに、
                 // 共有の一覧の欄のファイルは次の保存で書き直す
@@ -3221,7 +3241,7 @@ impl Store {
                 parent_revision: Some(parent.clone()),
             };
             let out = container::seal_household(header, &keys.current, &plain);
-            atomic::replace(&path, &out, fail)?;
+            atomic::replace_as(&path, &out, fail, Self::hh_tag(s).as_deref())?;
             // 世帯ファイルを差し替えたので、一覧の欄の世代を書けなくても書いたことにする（開いた状態を進める。0273）
             if let (Some(sh), Some(mut c)) = (&s.shared, card) {
                 c.generation = h.generation + 1;
@@ -3634,8 +3654,8 @@ impl Store {
         id: &str,
         file_requests: &std::collections::HashSet<String>,
     ) -> Result<(), StoreError> {
-        for dir in backup_dirs(&self.root.join(BACKUPS_DIR)) {
-            let p = dir.join(OFFICE_DATA_FILE);
+        // 毎日の写しと、写しから戻す前に残した写し（0279 の2）
+        for p in self.office_copy_files() {
             let Ok(bytes) = fs::read(&p) else {
                 continue;
             };
@@ -4134,13 +4154,17 @@ impl Store {
                 Some(sh) => sh.list_cards().into_iter().map(|(id, _)| id).collect(),
                 None => s.data.households.keys().cloned().collect(),
             };
+            // 前の日の写し（いちばん新しい写し）。変わっていない世帯ファイルは、その写しを使い回す（0279 の4）
+            let last = backup_dirs(&base).pop();
             for id in &ids {
                 let src = self.hh_path(s, id);
                 if src.exists() {
-                    fs::copy(
+                    let name = format!("{id}.{HOUSEHOLD_EXT}");
+                    let before = last.as_ref().map(|d| d.join(HOUSEHOLDS_DIR).join(&name));
+                    keep_copy(
+                        before.as_deref(),
                         &src,
-                        tmp.join(HOUSEHOLDS_DIR)
-                            .join(format!("{id}.{HOUSEHOLD_EXT}")),
+                        &tmp.join(HOUSEHOLDS_DIR).join(&name),
                     )?;
                 }
             }
@@ -4162,6 +4186,10 @@ impl Store {
             for d in &dirs[..dirs.len() - BACKUP_GENERATIONS] {
                 fs::remove_dir_all(d)?;
             }
+        }
+        // 事務所データを写しから戻す前に残した写しは30日（0279 の2）
+        if let Some(d) = parse_date(today) {
+            self.prune_before_restore(d);
         }
         Ok(())
     }
@@ -4339,6 +4367,30 @@ fn files_starting_with(dir: &Path, prefix: &str) -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 
+/// 毎日の写しに世帯ファイルを置く（0279 の4）。前の日の写し `before` と中身が同じなら、写し直さずに同じファイルを指す名前
+/// （ハードリンク）を足す。違う・前の日の写しが無い・同じファイルを指せない（リンクを作れないファイルシステム）ときは写す。
+/// 写したかどうかではなく、置けたかを返す。写しのファイルは中身を書き換えない（完全削除は名前を消し、明細の辞書の書き直しは
+/// 名前を差し替える）ので、同じファイルを指しても、ほかの日の写しは変わらない。
+/// Mac の APFS では、もともと `fs::copy` が中身を共有する写し（クローン）を作るので場所を食わないが、Windows の NTFS では
+/// 丸ごとの写しになる。どの OS でも同じ形にする
+fn keep_copy(before: Option<&Path>, src: &Path, to: &Path) -> Result<bool, StoreError> {
+    let same = before.is_some_and(|b| {
+        let (Ok(mb), Ok(ms)) = (fs::metadata(b), fs::metadata(src)) else {
+            return false;
+        };
+        mb.is_file() && mb.len() == ms.len() && fs::read(b).ok() == fs::read(src).ok()
+    });
+    if same {
+        if let Some(b) = before {
+            if fs::hard_link(b, to).is_ok() {
+                return Ok(true);
+            }
+        }
+    }
+    fs::copy(src, to)?;
+    Ok(false)
+}
+
 /// バックアップのフォルダ（名前が日付のもの。古い順）
 fn backup_dirs(base: &Path) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = fs::read_dir(base)
@@ -4383,6 +4435,40 @@ mod tests {
         }
         assert_eq!(date_of(1_792_281_600), "2026-10-18");
         assert!(parse_date("2026-13-01").is_none());
+    }
+
+    /// 毎日の写しの使い回し（0279 の4）: 同じ中身は同じファイルを指す名前を足す（Windows の NTFS でも同じ。CI の Windows で確認する）
+    #[test]
+    fn daily_copies_link_unchanged_files() {
+        let dir = std::env::temp_dir().join(format!("hs-keep-{}", crypto::new_uuid()));
+        fs::create_dir_all(dir.join("a")).unwrap();
+        fs::create_dir_all(dir.join("b")).unwrap();
+        fs::create_dir_all(dir.join("c")).unwrap();
+        let src = dir.join("src.lphf");
+        fs::write(&src, b"same").unwrap();
+        let first = dir.join("a").join("x.lphf");
+        assert!(
+            !keep_copy(None, &src, &first).unwrap(),
+            "前の日が無ければ写す"
+        );
+        let second = dir.join("b").join("x.lphf");
+        assert!(
+            keep_copy(Some(&first), &src, &second).unwrap(),
+            "同じ中身は使い回す"
+        );
+        assert_eq!(fs::read(&second).unwrap(), b"same");
+        // 片方の名前を消しても、もう片方は読める
+        fs::remove_file(&first).unwrap();
+        assert_eq!(fs::read(&second).unwrap(), b"same");
+        fs::write(&src, b"diff").unwrap();
+        let third = dir.join("c").join("x.lphf");
+        assert!(
+            !keep_copy(Some(&second), &src, &third).unwrap(),
+            "違う中身は写す"
+        );
+        assert_eq!(fs::read(&third).unwrap(), b"diff");
+        assert_eq!(fs::read(&second).unwrap(), b"same");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

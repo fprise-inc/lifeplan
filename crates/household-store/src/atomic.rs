@@ -152,13 +152,35 @@ fn sync_dir(dir: &Path) {
 
 /// 差し替えて保存する。直前の世代を `.prev` に1つ残す
 pub fn replace(path: &Path, bytes: &[u8], fail: FailPoint) -> io::Result<()> {
+    replace_as(path, bytes, fail, None)
+}
+
+/// 共有フォルダ（事務所の共有・1人で複数の PC の同期フォルダ）の一時ファイルに付ける、書いた PC の印（0279 の1）。
+/// PC の ID（UUID）の先頭の12文字。一時ファイルの名前は `<ファイル名>.tmp-<印>-<乱数>` になる
+pub fn temp_tag(device_id: &str) -> String {
+    let hex: String = device_id
+        .chars()
+        .filter(char::is_ascii_hexdigit)
+        .take(12)
+        .collect();
+    format!("d{}", hex.to_ascii_lowercase())
+}
+
+/// 差し替えて保存する（[`replace`] と同じ）。`tag` があれば、一時ファイルの名前に書いた PC の印を入れる（[`temp_tag`]。共有フォルダに書くとき）
+pub fn replace_as(path: &Path, bytes: &[u8], fail: FailPoint, tag: Option<&str>) -> io::Result<()> {
     let dir = path
         .parent()
         .ok_or_else(|| io::Error::other("フォルダが無い"))?;
     fs::create_dir_all(dir)?;
     let mut r = [0u8; 6];
     crypto::fill_random(&mut r);
-    let tmp = with_suffix(path, &format!(".tmp-{}", crypto::hex_encode(&r)));
+    let tmp = with_suffix(
+        path,
+        &match tag {
+            Some(t) => format!(".tmp-{t}-{}", crypto::hex_encode(&r)),
+            None => format!(".tmp-{}", crypto::hex_encode(&r)),
+        },
+    );
     write_temp(&tmp, bytes, fail)?;
     if fail == FailPoint::AfterTempWritten {
         return Err(interrupted());
@@ -212,6 +234,37 @@ pub enum Recovered {
     Nothing,
     /// 今のファイルが無かったので、一時ファイルか .prev から戻した
     Restored,
+}
+
+/// 共有フォルダの起動時の片付けで、ほかの PC が今まさに書いているかもしれない一時ファイルとみなす新しさ（0279 の1）
+pub const SHARED_TEMP_SETTLE: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+/// 共有フォルダ（事務所の共有・1人で複数の PC の同期フォルダ）の起動時の片付け（0279 の1）。[`recover`] と同じだが、
+/// ほかの PC の一時ファイル（名前に `mine` の印が無い）で、最後に書いてから `settle` より新しいものがあるときは何もしない
+/// （ほかの PC が今まさに差し替えている途中かもしれない。今のファイルが無いのも、その PC の差し替えの途中の一瞬かもしれない）。
+/// この PC の一時ファイルは、起動した時点で書いている途中ではない（同じデータフォルダを開けるのは1つのアプリだけ。0273）
+pub fn recover_shared(
+    path: &Path,
+    generation: impl Fn(&[u8]) -> Option<u64>,
+    mine: &str,
+    settle: std::time::Duration,
+) -> io::Result<Recovered> {
+    let own = format!(".tmp-{mine}-");
+    let busy = temp_files(path).iter().any(|t| {
+        let name = t.file_name().map(|n| n.to_string_lossy().into_owned());
+        if name.is_some_and(|n| n.contains(&own)) {
+            return false;
+        }
+        fs::metadata(t)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|at| at.elapsed().ok())
+            .is_none_or(|age| age < settle)
+    });
+    if busy {
+        return Ok(Recovered::Nothing);
+    }
+    recover(path, generation)
 }
 
 /// 起動時の片付け。`generation` は、ファイルが完全な形で開ければ世代番号を返す（開けなければ None）

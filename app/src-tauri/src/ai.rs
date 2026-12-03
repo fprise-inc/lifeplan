@@ -68,17 +68,51 @@ const READ_COUNTS_EVERY: Duration = Duration::from_secs(60);
 /// 共有中の世帯の世帯ファイルを見る間隔（ほかの PC での撤回・完全削除に気づくまでの目安。0248 の追記）
 const FILES_CHECK_EVERY: Duration = Duration::from_secs(30);
 
-/// 画面に頼んでいる Web のヒアリングの発行（0222。アプリのメモリの中だけ。画面が答えるか、待つ長さを過ぎると外す）
+/// 画面に頼んでいる Web のヒアリングの発行（0222。アプリのメモリの中だけ。画面が答えるか、待つ長さを過ぎると外す）。
+/// 画面は発行の前に `claim` で受け取ったことを知らせる（0280）。受け取る前に時間切れ・オフになった仕事は、画面が発行しない（URL は発行していない）。
+/// 受け取った後に時間切れ・オフになった仕事は「遅れた仕事」に移し、画面が後から発行し終えたと答えたら記録に入れる
 #[derive(Default)]
 pub(crate) struct HearingJobs {
     next: Mutex<u64>,
-    list: Mutex<Vec<PendingJob>>,
+    list: Mutex<JobList>,
+}
+
+#[derive(Default)]
+struct JobList {
+    pending: Vec<PendingJob>,
+    /// 画面が受け取った後に、時間切れ・オフで待つのをやめた仕事（画面の答えを記録に入れるため。LATE_KEEP の間だけ）
+    late: Vec<LateJob>,
+    /// AI接続口がオフ（オンにするまで新しい仕事を受けない。0280）
+    closed: bool,
 }
 
 struct PendingJob {
     id: String,
     job: HearingJob,
     tx: std::sync::mpsc::SyncSender<Result<serde_json::Value, String>>,
+    /// 画面が受け取った（発行を始めた）
+    claimed: bool,
+}
+
+struct LateJob {
+    id: String,
+    job: HearingJob,
+    at: Instant,
+}
+
+/// 遅れた仕事を覚えておく長さと数（画面の発行は受け付けのサーバーとのやりとり1回。これより遅い答えは記録に入れない）
+const LATE_KEEP: Duration = Duration::from_secs(600);
+const LATE_MAX: usize = 50;
+
+/// 画面の答え（`HearingJobs::done`）
+#[derive(Debug, PartialEq)]
+pub(crate) enum JobDone {
+    /// 待っていた依頼に答えを渡した
+    Answered,
+    /// 時間切れ・オフの後の答え（記録に入れるのは呼ぶ側）
+    Late(Box<HearingJob>),
+    /// 知らない仕事
+    Unknown,
 }
 
 /// 画面に渡す発行の仕事（世帯の依頼は、その世帯の内部ID・顧客番号と、見直しの前回の値を作るための世帯の本文）
@@ -95,8 +129,14 @@ pub struct HearingJobView {
     received_at: String,
 }
 
-/// 画面が答えないときの理由（AI に見せる）
-const HEARING_TIMEOUT_MESSAGE: &str = "アプリの画面が時間内に答えませんでした（アプリの窓が開いているか、事務所の鍵が使えるかを確認してください）。発行されたかどうかは、アプリの上の帯と「発行した URL」で確認できます。";
+/// 画面が受け取った後に答えないときの理由（AI に見せる。発行されたかもしれない）
+const HEARING_TIMEOUT_MESSAGE: &str = "アプリの画面が時間内に答えませんでした（アプリの画面が開いているか、事務所の鍵が使えるかを確認してください）。発行されたかどうかは、アプリの上の帯と「発行した URL」で確認できます。";
+/// 画面が受け取る前に時間切れになったときの理由（AI に見せる。画面はこの後も発行しない）
+const HEARING_NOT_TAKEN_MESSAGE: &str = "アプリの画面が時間内に受け取りませんでした（アプリの画面が開いているか、事務所の鍵が使えるかを確認してください）。URL は発行していません。";
+/// AI接続口をオフにしたときの理由（画面が受け取る前）
+const HEARING_OFF_MESSAGE: &str = "アプリの AI接続口がオフになりました（URL は発行していません）。";
+/// AI接続口をオフにしたときの理由（画面が発行を始めた後）
+const HEARING_OFF_CLAIMED_MESSAGE: &str = "アプリの AI接続口がオフになりました。発行の途中だったので、発行されたかどうかは、アプリの上の帯と「発行した URL」で確認できます。";
 
 impl HearingJobs {
     /// 画面に頼んで、答えを待つ（待つ長さを過ぎたら外して断る）
@@ -111,35 +151,119 @@ impl HearingJobs {
             *n += 1;
             format!("j{}", *n)
         };
-        lock(&self.list).push(PendingJob {
-            id: id.clone(),
-            job,
-            tx,
-        });
-        let out = rx.recv_timeout(wait);
-        lock(&self.list).retain(|j| j.id != id);
-        out.unwrap_or_else(|_| Err(HEARING_TIMEOUT_MESSAGE.to_owned()))
+        {
+            let mut l = lock(&self.list);
+            // オフにした後に届いた仕事は画面に回さない（オフにした直後の短い間。0280）
+            if l.closed {
+                return Err(HEARING_OFF_MESSAGE.to_owned());
+            }
+            l.pending.push(PendingJob {
+                id: id.clone(),
+                job,
+                tx,
+                claimed: false,
+            });
+        }
+        if let Ok(out) = rx.recv_timeout(wait) {
+            return out;
+        }
+        // 時間切れ: まだ待っている仕事なら外す。画面が受け取った後なら、遅れた答えを記録に入れるために覚えておく（0280）
+        let why = {
+            let mut l = lock(&self.list);
+            match l.pending.iter().position(|j| j.id == id) {
+                Some(at) => {
+                    let j = l.pending.remove(at);
+                    if j.claimed {
+                        l.keep_late(j.id, j.job);
+                        HEARING_TIMEOUT_MESSAGE
+                    } else {
+                        HEARING_NOT_TAKEN_MESSAGE
+                    }
+                }
+                // 時間切れと同時に画面が答えた・オフにした: その答えを返す
+                None => {
+                    return rx
+                        .try_recv()
+                        .unwrap_or_else(|_| Err(HEARING_TIMEOUT_MESSAGE.to_owned()))
+                }
+            }
+        };
+        Err(why.to_owned())
     }
 
     fn len(&self) -> usize {
-        lock(&self.list).len()
+        lock(&self.list).pending.len()
     }
 
-    /// 画面の答え（届いた仕事を外す）。もう待っていなければ false
-    fn done(&self, id: &str, result: serde_json::Value) -> bool {
-        let mut list = lock(&self.list);
-        let Some(at) = list.iter().position(|j| j.id == id) else {
+    /// 画面が発行を始める前に受け取ったことを知らせる。まだ待っている仕事なら true（false なら画面は発行しない。0280）
+    fn claim(&self, id: &str) -> bool {
+        let mut l = lock(&self.list);
+        if l.closed {
             return false;
-        };
-        let j = list.remove(at);
-        j.tx.send(Ok(result)).is_ok()
+        }
+        match l.pending.iter_mut().find(|j| j.id == id) {
+            Some(j) if !j.claimed => {
+                j.claimed = true;
+                true
+            }
+            _ => false,
+        }
     }
 
-    /// AI接続口をオフにしたとき: 待っている仕事を全部断る
-    fn fail_all(&self, why: &str) {
-        for j in lock(&self.list).drain(..) {
-            let _ = j.tx.send(Err(why.to_owned()));
+    /// 画面の答え（届いた仕事を外す）
+    fn done(&self, id: &str, result: serde_json::Value) -> JobDone {
+        let mut l = lock(&self.list);
+        if let Some(at) = l.pending.iter().position(|j| j.id == id) {
+            let j = l.pending.remove(at);
+            let _ = j.tx.send(Ok(result));
+            return JobDone::Answered;
         }
+        match l.late.iter().position(|j| j.id == id) {
+            Some(at) => JobDone::Late(Box::new(l.late.remove(at).job)),
+            None => JobDone::Unknown,
+        }
+    }
+
+    /// AI接続口をオフにしたとき: 待っている仕事を全部断り、オンにするまで新しい仕事を受けない。
+    /// 画面が発行を始めていた仕事は、遅れた答えを記録に入れるために覚えておく（0280）
+    fn close(&self) {
+        let mut l = lock(&self.list);
+        l.closed = true;
+        for j in std::mem::take(&mut l.pending) {
+            let why = if j.claimed {
+                HEARING_OFF_CLAIMED_MESSAGE
+            } else {
+                HEARING_OFF_MESSAGE
+            };
+            let _ = j.tx.send(Err(why.to_owned()));
+            if j.claimed {
+                l.keep_late(j.id, j.job);
+            }
+        }
+    }
+
+    /// AI接続口をオンにしたとき: 新しい仕事を受ける
+    fn open(&self) {
+        lock(&self.list).closed = false;
+    }
+
+    /// 画面に渡す仕事の一覧の元（まだ待っている仕事）
+    fn with_pending<T>(&self, f: impl FnOnce(&[PendingJob]) -> T) -> T {
+        f(&lock(&self.list).pending)
+    }
+}
+
+impl JobList {
+    fn keep_late(&mut self, id: String, job: HearingJob) {
+        self.late.retain(|j| j.at.elapsed() < LATE_KEEP);
+        if self.late.len() >= LATE_MAX {
+            self.late.remove(0);
+        }
+        self.late.push(LateJob {
+            id,
+            job,
+            at: Instant::now(),
+        });
     }
 }
 
@@ -776,8 +900,9 @@ impl AiState {
 
     /// 受け口を開ける（設定がオンで、まだ開いていないとき）
     fn ensure_endpoint(&self, store: &Store) {
-        let enabled = store.ai_connector_enabled().unwrap_or(false);
+        // 設定は受け口のロックの中で読む（オフにする命令と同じロック。オフにした直後に、前に読んだ「オン」で開け直さないように。0280）
         let mut ep = lock(&self.endpoint);
+        let enabled = store.ai_connector_enabled().unwrap_or(false);
         if !enabled || ep.is_some() {
             return;
         }
@@ -1158,23 +1283,38 @@ pub async fn ai_status(app: AppHandle) -> Result<AiStatus, String> {
 /// AI接続口を使うかどうか（事務所全体の設定）。オフにすると、すべての共有を取り消して口を閉じる
 #[tauri::command]
 pub async fn ai_set_enabled(app: AppHandle, enabled: bool) -> Result<AiStatus, String> {
-    blocking(app, move |ai, store| {
+    blocking(app, move |ai, store| set_enabled(ai, store, enabled)).await
+}
+
+/// AI接続口を使うかどうかを変える（命令の中身）。設定の書き込みと、共有・発行の仕事・受け口の開け閉めを、受け口のロックの中で続けて行う
+/// （オフにした直後の短い間に、前に「オン」を読んだ呼び出しが共有を作る・発行を頼む・受け口を開け直すことのないように。0280）
+pub(crate) fn set_enabled(ai: &AiState, store: &Store, enabled: bool) -> Result<AiStatus, String> {
+    let closed = {
+        let mut ep = lock(&ai.endpoint);
         store.set_ai_connector_enabled(enabled).map_err(code)?;
-        if !enabled {
-            ai.registry.revoke_all();
+        if enabled {
+            ai.registry.open_connector();
+            ai.hearing.open();
+            None
+        } else {
+            ai.registry.close_connector();
             ai.registry.clear_feature_code_candidates();
             ai.registry.clear_household_candidates();
             ai.registry.clear_display_candidates();
             ai.registry.clear_hearing_templates();
             ai.registry.clear_issue_reports();
-            ai.hearing
-                .fail_all("アプリの AI接続口がオフになりました（URL は発行していません）。");
-            ai.persist_all(store);
-            ai.close_endpoint();
+            ai.hearing.close();
+            Some(ep.take())
         }
-        Ok(status(ai, store))
-    })
-    .await
+    };
+    if let Some(endpoint) = closed {
+        // 取り消しの記録を世帯ファイルへ書いてから口を閉じる（ロックの外で。閉じるのを待つ間に状態の読み直しを止めない）
+        ai.persist_all(store);
+        if let Some(e) = endpoint {
+            e.shutdown();
+        }
+    }
+    Ok(status(ai, store))
 }
 
 /// 接続の設定の文面（本物の場所の入ったもの）を OS のクリップボードに写す。写せたら true
@@ -1387,6 +1527,7 @@ pub(crate) fn share_start(
             GrantError::BadDuration => "E_AI_DURATION".to_owned(),
             GrantError::DestinationMissing => "E_AI_DESTINATION".to_owned(),
             GrantError::NotAddable(_) => "E_AI_SCOPE".to_owned(),
+            GrantError::ConnectorOff => "E_AI_OFF".to_owned(),
         })?;
     ai.persist_locked(store, &mut books);
     // AIに渡した記録を書けなかったら（閲覧だけ・保存できない）、その場で取り消す（記録なしで渡さない。0249 の追記）
@@ -1890,6 +2031,8 @@ pub(crate) fn bulk_grant(
             Err(GrantError::BadDuration) => return Err("E_AI_DURATION".into()),
             Err(GrantError::DestinationMissing) => return Err("E_AI_DESTINATION".into()),
             Err(GrantError::NotAddable(_)) => return Err("E_AI_SCOPE".into()),
+            // オフにした直後（0280。オフで取り消すので、ここまでに渡した世帯も共有中には残らない）
+            Err(GrantError::ConnectorOff) => return Err("E_AI_OFF".into()),
         }
     }
     let mut books = lock(&ai.books);
@@ -2205,37 +2348,64 @@ pub async fn ai_display_change_take(
 pub async fn ai_hearing_jobs(app: AppHandle) -> Result<Vec<HearingJobView>, String> {
     blocking(app, |ai, _| {
         let books = lock(&ai.books);
-        Ok(lock(&ai.hearing.list)
-            .iter()
-            .map(|j| {
-                let h = j.job.household.as_ref();
-                let review = ai_share::hearing::has_review(&j.job.issue["selection"]);
-                HearingJobView {
-                    job_id: j.id.clone(),
-                    issue: j.job.issue.clone(),
-                    household_id: h.map(|h| h.household_id.clone()),
-                    customer_number: h.and_then(|h| h.customer_number.clone()),
-                    body: h
-                        .filter(|_| review)
-                        .and_then(|h| books.get(&h.household_id))
-                        .map(|e| e.book.screen_body()),
-                    connector: j.job.connector.clone(),
-                    received_at: j.job.received_at.clone(),
-                }
-            })
-            .collect())
+        Ok(ai.hearing.with_pending(|list| {
+            list.iter()
+                .map(|j| {
+                    let h = j.job.household.as_ref();
+                    let review = ai_share::hearing::has_review(&j.job.issue["selection"]);
+                    HearingJobView {
+                        job_id: j.id.clone(),
+                        issue: j.job.issue.clone(),
+                        household_id: h.map(|h| h.household_id.clone()),
+                        customer_number: h.and_then(|h| h.customer_number.clone()),
+                        body: h
+                            .filter(|_| review)
+                            .and_then(|h| books.get(&h.household_id))
+                            .map(|e| e.book.screen_body()),
+                        connector: j.job.connector.clone(),
+                        received_at: j.job.received_at.clone(),
+                    }
+                })
+                .collect()
+        }))
     })
     .await
 }
 
+/// 画面が発行の仕事を受け取った（受け付けのサーバーに問いを置く直前。0280）。まだ待っている仕事なら true。
+/// false なら時間切れか AI接続口がオフで、画面は発行しない（AI には「URL は発行していません」と答えてある）
+#[tauri::command]
+pub async fn ai_hearing_job_claim(app: AppHandle, job: String) -> Result<bool, String> {
+    blocking(app, move |ai, _| Ok(ai.hearing.claim(&job))).await
+}
+
 /// Web のヒアリングの発行の仕事の答え（画面が発行して記録を書いた後か、断ったとき。`result` は `{ ok, … }`）。もう待っていなければ false
+/// （時間切れ・オフの後に発行し終えた答えは記録に入れる。0280）
 #[tauri::command]
 pub async fn ai_hearing_job_done(
     app: AppHandle,
     job: String,
     result: serde_json::Value,
 ) -> Result<bool, String> {
-    blocking(app, move |ai, _| Ok(ai.hearing.done(&job, result))).await
+    blocking(app, move |ai, _| Ok(hearing_job_done(ai, &job, result))).await
+}
+
+/// 画面の答えを渡す。時間切れ・オフの後に発行し終えた答えは、AI には届かないが記録（1時間の数・渡された世帯の「AIと共有した記録」）に入れる（0280）。
+/// 待っていた依頼に渡せたら true
+pub(crate) fn hearing_job_done(ai: &AiState, job: &str, result: serde_json::Value) -> bool {
+    let ok = result["ok"] == true;
+    let request_id = result["requestId"].as_str().map(str::to_owned);
+    match ai.hearing.done(job, result) {
+        JobDone::Answered => true,
+        JobDone::Late(j) => {
+            if let (true, Some(rid)) = (ok, request_id) {
+                ai.registry
+                    .note_late_hearing_issued(j.household.as_ref(), &rid);
+            }
+            false
+        }
+        JobDone::Unknown => false,
+    }
 }
 
 /// AIからの Web のヒアリングの事務所のひな形の案（承認待ち。0222）
@@ -2416,7 +2586,7 @@ pub(crate) fn create_from_candidate(
 
 #[cfg(test)]
 mod tests {
-    use super::HearingJobs;
+    use super::{HearingJobs, JobDone};
 
     fn hearing_job() -> ai_share::HearingJob {
         ai_share::HearingJob {
@@ -2436,34 +2606,135 @@ mod tests {
         let waiter = std::thread::spawn(move || {
             j2.submit_within(hearing_job(), std::time::Duration::from_secs(10))
         });
-        while jobs.len() == 0 {
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-        let id = super::lock(&jobs.list)[0].id.clone();
-        assert!(!jobs.done("j-unknown", serde_json::json!({})));
-        assert!(jobs.done(
-            &id,
-            serde_json::json!({ "ok": true, "requestId": "R-TEST01" })
-        ));
+        let id = first_job(&jobs);
+        assert_eq!(
+            jobs.done("j-unknown", serde_json::json!({})),
+            JobDone::Unknown
+        );
+        assert!(jobs.claim(&id));
+        assert_eq!(
+            jobs.done(
+                &id,
+                serde_json::json!({ "ok": true, "requestId": "R-TEST01" })
+            ),
+            JobDone::Answered
+        );
         let got = waiter.join().unwrap().unwrap();
         assert_eq!(got["requestId"], "R-TEST01");
         assert_eq!(jobs.len(), 0);
-        // 答えが無いと時間切れで外す（発行されたかはアプリで確かめるよう伝える）
+        // 画面が受け取らないまま時間切れ: 外し、画面はこの後も発行しない（受け取れない）
         let e = jobs
             .submit_within(hearing_job(), std::time::Duration::from_millis(30))
             .unwrap_err();
-        assert!(e.contains("時間内に答えませんでした"), "{e}");
+        assert!(
+            e.contains("時間内に受け取りませんでした") && e.contains("URL は発行していません"),
+            "{e}"
+        );
         assert_eq!(jobs.len(), 0);
         // オフにしたら断る
         let j3 = jobs.clone();
         let waiter = std::thread::spawn(move || {
             j3.submit_within(hearing_job(), std::time::Duration::from_secs(10))
         });
-        while jobs.len() == 0 {
+        first_job(&jobs);
+        jobs.close();
+        assert!(waiter
+            .join()
+            .unwrap()
+            .unwrap_err()
+            .contains("オフになりました"));
+    }
+
+    fn first_job(jobs: &HearingJobs) -> String {
+        loop {
+            if let Some(id) = jobs.with_pending(|l| l.first().map(|j| j.id.clone())) {
+                return id;
+            }
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        jobs.fail_all("オフ");
-        assert_eq!(waiter.join().unwrap().unwrap_err(), "オフ");
+    }
+
+    /// 時間切れの後の URL の発行（0280）: 画面が受け取った後に時間切れになった仕事は、画面が後から発行し終えたと答えると
+    /// 「遅れた答え」として返る（記録に入れるため）。受け取る前に時間切れになった仕事は、受け取れない（画面は発行しない）
+    #[test]
+    fn a_job_claimed_before_the_timeout_is_answered_late() {
+        let jobs = std::sync::Arc::new(HearingJobs::default());
+        let j2 = jobs.clone();
+        let waiter = std::thread::spawn(move || {
+            j2.submit_within(hearing_job(), std::time::Duration::from_millis(200))
+        });
+        let id = first_job(&jobs);
+        assert!(jobs.claim(&id));
+        assert!(!jobs.claim(&id), "2回は受け取れない");
+        let e = waiter.join().unwrap().unwrap_err();
+        assert!(
+            e.contains("時間内に答えませんでした") && e.contains("発行されたかどうか"),
+            "{e}"
+        );
+        match jobs.done(
+            &id,
+            serde_json::json!({ "ok": true, "requestId": "R-LATE01" }),
+        ) {
+            JobDone::Late(j) => assert_eq!(j.connector.as_deref(), Some("test-ai 1.0")),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(
+            jobs.done(&id, serde_json::json!({})),
+            JobDone::Unknown,
+            "1回だけ"
+        );
+        // 受け取る前に時間切れ: 後から受け取れない
+        let j3 = jobs.clone();
+        let waiter = std::thread::spawn(move || {
+            j3.submit_within(hearing_job(), std::time::Duration::from_millis(30))
+        });
+        let id = first_job(&jobs);
+        waiter.join().unwrap().unwrap_err();
+        assert!(!jobs.claim(&id));
+    }
+
+    /// AI接続口をオフにした直後（0280）: オフの後に届いた発行の依頼は画面に回さない（画面が受け取れない）。
+    /// オフにしたときに画面が発行を始めていた仕事は、後から発行し終えた答えを記録に入れる。オンに戻せば受ける
+    #[test]
+    fn hearing_jobs_after_turning_off() {
+        let jobs = std::sync::Arc::new(HearingJobs::default());
+        let j2 = jobs.clone();
+        let waiter = std::thread::spawn(move || {
+            j2.submit_within(hearing_job(), std::time::Duration::from_secs(10))
+        });
+        let id = first_job(&jobs);
+        assert!(jobs.claim(&id));
+        jobs.close();
+        let e = waiter.join().unwrap().unwrap_err();
+        assert!(e.contains("発行の途中"), "{e}");
+        assert!(matches!(
+            jobs.done(
+                &id,
+                serde_json::json!({ "ok": true, "requestId": "R-LATE02" })
+            ),
+            JobDone::Late(_)
+        ));
+        // オフの後に届いた依頼: すぐ断り、画面の一覧に出さない
+        let e = jobs
+            .submit_within(hearing_job(), std::time::Duration::from_secs(10))
+            .unwrap_err();
+        assert!(e.contains("URL は発行していません"), "{e}");
+        assert_eq!(jobs.len(), 0);
+        jobs.open();
+        let j3 = jobs.clone();
+        let waiter = std::thread::spawn(move || {
+            j3.submit_within(hearing_job(), std::time::Duration::from_secs(10))
+        });
+        let id = first_job(&jobs);
+        assert!(jobs.claim(&id));
+        assert_eq!(
+            jobs.done(
+                &id,
+                serde_json::json!({ "ok": true, "requestId": "R-TEST03" })
+            ),
+            JobDone::Answered
+        );
+        waiter.join().unwrap().unwrap();
     }
 
     use super::*;
@@ -2703,6 +2974,73 @@ mod tests {
             assert!(v.get(k).is_none(), "{k} は返さない");
         }
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// AI接続口をオフにした直後（0280）: オフにする前に「AI と共有する」の確認を済ませた呼び出しが、オフの後に共有を作らない。
+    /// オフにしたときに画面が発行を始めていた URL は、画面が後から発行し終えると、その世帯の AIに渡した記録（proposals）に入り、
+    /// 世帯ファイルにも書かれる（時間切れの後と同じ）
+    #[test]
+    fn turning_off_leaves_no_share_and_late_issues_are_recorded() {
+        let root = root("off-gap");
+        let secrets = Arc::new(MemorySecretStore::default());
+        let pc1 = pc(&root, &secrets);
+        let o = pc1
+            .store
+            .create(CreateRequest {
+                body: body(),
+                summary: "本人".into(),
+            })
+            .unwrap();
+        let id = o.id.clone();
+        let customer = o.customer_no.clone();
+        pc1.ai.on_opened(o, "本人".into()).unwrap();
+        pc1.record(&id, "given");
+        pc1.store.set_ai_connector_enabled(true).unwrap();
+        let share = pc1.share(&id).unwrap();
+        // 渡した世帯の発行を画面が受け取り、発行している間に FP がオフにする
+        let jobs = pc1.ai.hearing.clone();
+        let hid = id.clone();
+        let waiter = std::thread::spawn(move || {
+            jobs.submit_within(
+                ai_share::HearingJob {
+                    household: Some(ai_share::JobHousehold {
+                        household_id: hid,
+                        customer_number: Some(customer),
+                        share_id: share,
+                    }),
+                    ..hearing_job()
+                },
+                Duration::from_secs(10),
+            )
+        });
+        let job = first_job(&pc1.ai.hearing);
+        assert!(pc1.ai.hearing.claim(&job));
+        set_enabled(&pc1.ai, &pc1.store, false).unwrap();
+        assert!(waiter.join().unwrap().unwrap_err().contains("発行の途中"));
+        assert!(pc1.ai.registry.active_share_ids(&id).is_empty());
+        // オフにする前に確認を済ませていた「AI と共有する」（ai_share_start の設定の確認の後）
+        assert!(matches!(pc1.share(&id), Err(GrantError::ConnectorOff)));
+        assert!(pc1.ai.registry.active_share_ids(&id).is_empty());
+        // 画面が後から発行し終えた
+        assert!(!hearing_job_done(
+            &pc1.ai,
+            &job,
+            serde_json::json!({ "ok": true, "requestId": "R-LATE03" })
+        ));
+        let has = |v: &serde_json::Value| {
+            v.as_array().unwrap().iter().any(|r| {
+                r["proposals"]
+                    .as_array()
+                    .is_some_and(|p| p.iter().any(|x| x["candidateId"] == "hearing:R-LATE03"))
+            })
+        };
+        assert!(has(
+            &serde_json::to_value(pc1.ai.registry.records(&id)).unwrap()
+        ));
+        let mut w = Watch::default();
+        pc1.tick(&mut w);
+        assert!(has(&file_sections(&root, &secrets, &id)["aiShares"]));
+        std::fs::remove_dir_all(&root).ok();
     }
 
     /// 渡された世帯ごとの表示の設定の案（0213 の段B の後半）: その世帯の「同意とAIの記録」に出て、状態にはどの世帯に届いたかが出る。
@@ -3061,12 +3399,12 @@ mod tests {
         assert_eq!(file["meta"]["origin"]["createdAs"], "fictional");
         assert_eq!(file["meta"]["origin"]["connector"], "test-ai 1.0");
         assert_eq!(file["meta"]["origin"]["approvedBy"], "fp");
-        // 今の形式の版で書く（生活費の内訳の合計をそろえる月額を足して〔0262〕0.94 になった。版を上げたら、この確かめの数も上げる）。開き直しても閲覧だけにならない
+        // 今の形式の版で書く（年金の始まりの前の死亡給付金を足して〔0281〕0.95 になった。版を上げたら、この確かめの数も上げる）。開き直しても閲覧だけにならない
         assert_eq!(
             file["meta"]["formatVersion"],
             household_store::migrate::CURRENT
         );
-        assert_eq!(file["meta"]["formatVersion"], "0.94");
+        assert_eq!(file["meta"]["formatVersion"], "0.95");
         assert!(!pc1.store.open(&o.id).unwrap().read_only);
         assert!(file.get("consents").is_none());
         assert_eq!(file["household"]["request"]["input"], model_input());

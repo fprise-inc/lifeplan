@@ -249,7 +249,7 @@ pub fn check(a: &ChartArgs) -> Result<Checked, String> {
 /// エンジンのストレステストの型の文（エンジンの型の題。engine/src/engine/overlay.ts と同じ）
 pub fn stress_text(key: &str) -> &'static str {
     match key {
-        "marketDropAtRetirement" => "退職した年に資産の時価が下がる",
+        "marketDropAtRetirement" => "退職した年（退職済みなら計算基準年）に資産の時価が下がる",
         "inflationSpike" => "インフレが一定期間だけ上振れする",
         "rateRise" => "変動金利が上がる（エンジンの既定の型）",
         "incomeDrop" => "収入が一定期間減る",

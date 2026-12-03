@@ -383,6 +383,33 @@ fn every_format_version_has_a_fixture_and_opens() {
                 "{v}: 信託報酬の無い配分に fees を書き足さない"
             );
         }
+        // 0.95 から: 年金の保障の始まりの前の死亡給付金 insuranceContracts[].coverages[].deathBeforeStart（0281）。変換で書き足さない
+        // （前の版の世帯は空欄＝個人年金保険は払った保険料の合計）。0.95 の見本は配偶者の個人年金保険に200万円
+        let death_before: Vec<&Value> = now["household"]["request"]["input"]["household"]
+            ["insuranceContracts"]
+            .as_array()
+            .map(|cs| {
+                cs.iter()
+                    .flat_map(|c| c["coverages"].as_array().into_iter().flatten())
+                    .filter_map(|x| x.get("deathBeforeStart"))
+                    .collect::<Vec<&Value>>()
+            })
+            .unwrap_or_default();
+        if migrate::parse(v).unwrap()
+            >= migrate::parse(migrate::ANNUITY_DEATH_BEFORE_START).unwrap()
+        {
+            assert_eq!(
+                death_before.len(),
+                1,
+                "{v}: 0.95 からの見本は始まりの前の死亡給付金を持つ"
+            );
+            assert_eq!(death_before[0], 2_000_000);
+        } else {
+            assert!(
+                death_before.is_empty(),
+                "{v}: 始まりの前の死亡給付金は変換で書き足さない"
+            );
+        }
         // 0.94 から: 生活費の内訳の合計をそろえる月額 livingExpenses[].categoryTotal（0262）。変換で書き足さない（前の版の世帯は内訳の合計で計算）。
         // 0.94 の見本は内訳の行（内訳の合計 月33万円）を月30万円にそろえている
         let category_total = now["household"]["request"]["input"]["household"]["livingExpenses"]

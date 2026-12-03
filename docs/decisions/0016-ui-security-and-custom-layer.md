@@ -436,3 +436,7 @@ Mac（Apple M5、WKWebView、Tauri 2.12.1）で確かめた。
 
 - WebView を開くときに、WebView2 の一般の自動入力（住所・連絡先などの候補。WebView2 では「Suggestions」）を切る（`tauri.conf.json` の main のウィンドウの `generalAutofillEnabled: false`。Tauri 2.11 からの設定で、WebView2 の `ICoreWebView2Settings4.IsGeneralAutofillEnabled` を false にする）。WebView2 の自動入力は、入力欄の `autocomplete="off"` を守らないことがあるため。incognito と同じく、画面に入れた文字を WebView の置き場に残さない側に倒す。
 - 対象は画面のすべての入力欄（世帯の名前・復元キー・事務所の番号など）。入れた文字の候補は出なくなる。パスワードとクレジットカードの自動入力はこの設定では切れない（画面にパスワードとカードの欄は無い）。macOS・Linux では何もしない設定。
+
+## 追記（2026-12-03）: 事務所データを毎日のバックアップから戻す命令（0279）
+
+- capabilities に `store_office_backups`・`store_office_backup_preview`・`store_office_backup_restore` の3つを足した。写しは本体が返した名前（日付・`before-<日時>`・`previous`）だけで指し、本体は名前の形を確認してからデータフォルダの中の決まった場所だけを読む（`..` などのパスは受け付けない）。応答にパスを入れない（1）。

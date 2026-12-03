@@ -185,6 +185,24 @@ pub(super) struct Shared {
     pub(super) present: HashMap<String, (i64, i64)>,
 }
 
+/// フォルダの中の、名前が `<UUID><ext>`（と `.prev`・`.tmp-*`）のファイルの UUID（重なりなし・順に並べる）
+fn ids_in(dir: &Path, ext: &str) -> Vec<String> {
+    let mut ids: Vec<String> = fs::read_dir(dir)
+        .map(|rd| {
+            rd.filter_map(|e| e.ok())
+                .filter_map(|e| {
+                    let name = e.file_name().to_string_lossy().into_owned();
+                    let id = name.get(..36)?;
+                    (crypto::is_uuid(id) && name[36..].starts_with(ext)).then(|| id.to_owned())
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    ids.sort();
+    ids.dedup();
+    ids
+}
+
 fn digest_of(p: &Path) -> Option<String> {
     fs::read(p).ok().map(|b| crypto::digest(&b))
 }
@@ -296,10 +314,11 @@ impl Shared {
         k: &HouseholdKeys,
     ) -> Result<(), StoreError> {
         let bytes = office::encode_keys(&self.office_id, master_key_id, id, k, master);
-        atomic::replace(
+        atomic::replace_as(
             &self.paths.key_file(master_key_id, id),
             &bytes,
             FailPoint::None,
+            Some(&atomic::temp_tag(&self.device_id)),
         )?;
         Ok(())
     }
@@ -639,6 +658,49 @@ impl Shared {
         Ok(())
     }
 
+    /// 起動時の片付け（0279 の1）: 共有フォルダの今の時代の世帯の鍵のファイルと世帯ファイルを、この PC の中と同じく片付ける
+    /// （今のファイルが無ければ一時ファイルか直前の世代から戻し、今のファイルが開けるときだけ残った一時ファイルを消す）。
+    /// ほかの PC が今まさに書いているかもしれない一時ファイルのある物には触れない（[`atomic::recover_shared`]）。
+    /// 今のファイルがあり一時ファイルも無い物は開かずに飛ばす（共有フォルダの全部の世帯を起動のたびに読まない）
+    pub(super) fn recover_files(&self) {
+        let tag = atomic::temp_tag(&self.device_id);
+        let settle = atomic::SHARED_TEMP_SETTLE;
+        let untidy = |p: &Path| !p.exists() || !atomic::temp_files(p).is_empty();
+        let mk = self.roster.master_key_id.clone();
+        for id in ids_in(&self.paths.keys_dir(&mk), ".lphk") {
+            let path = self.paths.key_file(&mk, &id);
+            if untidy(&path) {
+                let _ = atomic::recover_shared(
+                    &path,
+                    |b| office::open_keys(b, &id, &self.master).ok().map(|_| 0),
+                    &tag,
+                    settle,
+                );
+            }
+        }
+        for id in ids_in(&self.paths.households_dir(), &format!(".{HOUSEHOLD_EXT}")) {
+            let path = self.household_path(&id);
+            if !untidy(&path) {
+                continue;
+            }
+            let Ok(keys) = self.keys_for_read(&id) else {
+                continue;
+            };
+            let _ = atomic::recover_shared(
+                &path,
+                |b| {
+                    let h = container::read_household_header(b).ok()?;
+                    let k = keys.find(&h.key_id)?;
+                    container::open_household(b, &k)
+                        .ok()
+                        .map(|(h, _)| h.generation)
+                },
+                &tag,
+                settle,
+            );
+        }
+    }
+
     pub(super) fn recovery_acknowledged(&self) -> bool {
         self.roster
             .recovery
@@ -652,7 +714,12 @@ impl Shared {
             return Err(StoreError::OFFICE_BUSY);
         }
         let bytes = office::encode_roster(&r, master)?;
-        atomic::replace(&self.paths.members(), &bytes, FailPoint::None)?;
+        atomic::replace_as(
+            &self.paths.members(),
+            &bytes,
+            FailPoint::None,
+            Some(&atomic::temp_tag(&self.device_id)),
+        )?;
         self.members_digest = crypto::digest(&bytes);
         self.roster = r;
         Ok(())
@@ -892,6 +959,20 @@ impl Store {
             .get(&member_account(&set.office_id))?
             .ok_or(StoreError::OFFICE_KEY_MISSING)?;
         let keys = MemberKeys::from_hex(&secret).ok_or(StoreError::OFFICE_KEY_MISSING)?;
+        // 名簿の片付け（名簿を書く途中で落ちた後。0279 の1）。ほかの PC が今まさに書いている途中なら触れない
+        let members = paths.members();
+        if !members.exists() || !atomic::temp_files(&members).is_empty() {
+            let _ = atomic::recover_shared(
+                &members,
+                |b| {
+                    office::open_roster(b, &keys, &set.member_id)
+                        .ok()
+                        .map(|_| 0)
+                },
+                &atomic::temp_tag(device_id),
+                atomic::SHARED_TEMP_SETTLE,
+            );
+        }
         let bytes = match fs::read(paths.members()) {
             Ok(b) => b,
             Err(_) if set.state == "pending" => return Ok(None),
@@ -1303,7 +1384,12 @@ impl Store {
             fs::create_dir_all(d)?;
         }
         let bytes = office::encode_roster(&roster, &master)?;
-        atomic::replace(&paths.members(), &bytes, FailPoint::None)?;
+        atomic::replace_as(
+            &paths.members(),
+            &bytes,
+            FailPoint::None,
+            Some(&atomic::temp_tag(&s.device_id)),
+        )?;
         write_json(&paths.office_file(), &office::OfficeFile::new(&office_id))?;
         s.data.sharing = Some(SharingSetting {
             folder: paths.root.to_string_lossy().into_owned(),
@@ -1557,7 +1643,12 @@ impl Store {
         self.secrets
             .set(&member_account(&roster.office_id), &keys.secret_hex())?;
         let out = office::encode_roster(&roster, &candidate)?;
-        atomic::replace(&paths.members(), &out, FailPoint::None)?;
+        atomic::replace_as(
+            &paths.members(),
+            &out,
+            FailPoint::None,
+            Some(&atomic::temp_tag(&s.device_id)),
+        )?;
         s.data.sharing = Some(SharingSetting {
             folder: paths.root.to_string_lossy().into_owned(),
             office_id: roster.office_id.clone(),
@@ -2088,7 +2179,12 @@ impl Store {
                     parent_revision: None,
                 };
                 let out = container::seal_household(new_header, &hk.current, &plain);
-                atomic::replace(&target, &out, FailPoint::None)?;
+                atomic::replace_as(
+                    &target,
+                    &out,
+                    FailPoint::None,
+                    Some(&atomic::temp_tag(&s.device_id)),
+                )?;
                 sh.write_card(
                     &id,
                     &Card {
@@ -2372,7 +2468,7 @@ impl Store {
                     .unwrap_or(0);
                 atomic::replace(&self.aside_path(id, gen, "replaced"), &cur, FailPoint::None)?;
             }
-            atomic::replace(&path, &b, FailPoint::None)?;
+            atomic::replace_as(&path, &b, FailPoint::None, Self::hh_tag(s).as_deref())?;
         }
         for (i, p) in copies.iter().enumerate() {
             let b = fs::read(p)?;

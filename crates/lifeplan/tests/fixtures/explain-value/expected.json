@@ -100,6 +100,13 @@
             "appliesFrom": "2013-04-01"
           },
           {
+            "label": "繰下げの増額の上限の月数（昭和27年4月2日以後生まれは75歳まで、それ以前は70歳まで）",
+            "value": "120月",
+            "source": "国民年金法施行令 第4条の5第1項／国民年金法施行令 附則（令和3年政令第229号）第2条第1項",
+            "version": "2026.1.0",
+            "appliesFrom": "2022-04-01"
+          },
+          {
             "label": "報酬比例の給付乗率（平成15年4月以後の期間。昭和21年4月2日以後生まれ）",
             "value": "0.005481",
             "source": "厚生年金保険法 第43条第1項／日本年金機構「老齢年金ガイド」報酬比例部分（B: 平成15年4月以降の加入期間。平均標準報酬額×5.481/1000×月数）",
@@ -189,13 +196,6 @@
             "source": "厚生年金保険法 附則（昭和60年法律第34号）第60条第2項（令和10年4月1日施行の版。令和7年法律第74号第7条による改正後）／令和7年法律第74号 附則第12条第4項（e-Gov の厚生年金保険法のデータの改正法の附則）",
             "version": "2026.10.0",
             "appliesFrom": "2028-04-01"
-          },
-          {
-            "label": "雇用保険の被保険者になる週の所定労働時間（以上）",
-            "value": "20",
-            "source": "雇用保険法 第6条第1号／厚生労働省「雇用保険制度の概要」",
-            "version": "2026.4.0",
-            "appliesFrom": "2025-04-01"
           }
         ],
         "note": "表は受け取った年・支払った年で集計しています（年金は偶数月に前の2か月分を受け取ります）。"
@@ -216,6 +216,7 @@
           "pension.qualifyingMonths",
           "pension.specialOldAge.startAge",
           "pension.specialOldAge.requiredMonths",
+          "pension.deferral.maxMonths",
           "pension.employee.accrualRate.post2003",
           "pension.spouseSupplement.requiredMonths",
           "pension.spouseSupplement.spouseUntilAge",
@@ -228,8 +229,7 @@
           "pension.basic.fullAmount.rounding",
           "pension.childSupplement.requiredMonths",
           "pension.spouseSupplement.reform2028.baseAmount",
-          "pension.spouseSupplement.reform2028.specialAddition",
-          "employmentInsurance.coverage.weeklyHours"
+          "pension.spouseSupplement.reform2028.specialAddition"
         ]
       }
     }

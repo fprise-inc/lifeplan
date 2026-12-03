@@ -698,6 +698,8 @@ export interface CoverageInput {
   readonly insured?: string;
   /** 入院の1回の限度日数（入院日額。省略は60日。0054） */
   readonly maxDays?: number;
+  /** 年金の始まりの前に被保険者が亡くなったときの死亡給付金（年金の保障。個人年金保険の省略は払込保険料の累計。0281） */
+  readonly deathBeforeStart?: Yen;
 }
 
 /** 保険の種類の細目（画面のひな形。表示と推定の元だけ。0054） */

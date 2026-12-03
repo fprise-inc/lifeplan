@@ -827,3 +827,92 @@ fn complete_deletion_on_one_of_two_pcs() {
     );
     assert_eq!(n_of(&b4.open(&keep.id).unwrap().body), 2);
 }
+
+/// 同期フォルダの世帯ファイルの、残った一時ファイル（`<ID>.lphf.tmp-*`）
+fn shared_temps(w: &World, id: &str) -> Vec<PathBuf> {
+    files_under(&w.office_root().join("households"))
+        .into_iter()
+        .filter(|p| {
+            let n = p.file_name().unwrap().to_string_lossy().into_owned();
+            n.starts_with(id) && n.contains(".lphf.tmp-")
+        })
+        .collect()
+}
+
+/// 同期フォルダ・事務所の共有の世帯でも、保存の途中で落ちた後の起動で、この PC の中の保存と同じ片付けが走る（0279 の1）。
+/// どの段階で落ちても、次の起動で前の世代か新しい世代の完全な形で開け、書きかけの一時ファイルは残らない
+#[test]
+fn a_crash_while_saving_into_the_sync_folder_is_cleaned_up_on_the_next_start() {
+    use household_store::atomic::FailPoint;
+    for fp in [
+        FailPoint::DuringTempWrite,
+        FailPoint::AfterTempWritten,
+        FailPoint::AfterCurrentMoved,
+        FailPoint::AfterReplaced,
+    ] {
+        let w = World::new();
+        let pa = w.pc("a");
+        let a = pa.store();
+        a.status().unwrap();
+        let h = create(&a, 1);
+        first_pc(&w, &a);
+        a.open(&h.id).unwrap();
+        a.set_fail_point(fp);
+        assert!(a.save(&h.id, &body(2), "本人").is_err(), "{fp:?}");
+        drop(a);
+        // 強制終了の後に起動し直す
+        let a2 = pa.store();
+        a2.status().unwrap();
+        let o = a2
+            .open(&h.id)
+            .unwrap_or_else(|e| panic!("{fp:?}: 開けない {e}"));
+        let n = n_of(&o.body);
+        assert!(n == 1 || n == 2, "{fp:?}: 前の世代か新しい世代の完全な形");
+        assert!(
+            shared_temps(&w, &h.id).is_empty(),
+            "{fp:?}: 書きかけの一時ファイルが残っている"
+        );
+        // 片付いた後は、ふつうに保存できる
+        a2.save(&h.id, &body(3), "本人").unwrap();
+        a2.leave_all();
+    }
+}
+
+/// もう1台の PC が今まさに書いている一時ファイル（新しい・この PC の物ではない）には、起動時の片付けで触れない（0279 の1）。
+/// 古くなった（書いた PC が落ちたまま）一時ファイルは片付ける
+#[test]
+fn the_start_up_cleanup_leaves_another_pcs_fresh_temp_file_alone() {
+    let w = World::new();
+    let pa = w.pc("a");
+    let a = pa.store();
+    a.status().unwrap();
+    let h = create(&a, 1);
+    first_pc(&w, &a);
+    drop(a);
+    let current = w
+        .office_root()
+        .join("households")
+        .join(format!("{}.lphf", h.id));
+    // もう1台の PC が書いている途中の一時ファイル（名前はこの PC の物ではない）
+    let theirs = w
+        .office_root()
+        .join("households")
+        .join(format!("{}.lphf.tmp-0123456789ab", h.id));
+    std::fs::write(&theirs, b"half").unwrap();
+    pa.store().status().unwrap();
+    assert!(theirs.exists(), "書いている途中の一時ファイルを消した");
+    // 書いた PC が落ちたまま、1日たった
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(86_400);
+    std::fs::File::options()
+        .write(true)
+        .open(&theirs)
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
+    let a3 = pa.store();
+    a3.status().unwrap();
+    assert!(!theirs.exists(), "古い一時ファイルが残っている");
+    assert!(current.exists());
+    assert_eq!(n_of(&a3.open(&h.id).unwrap().body), 1);
+    a3.leave_all();
+}

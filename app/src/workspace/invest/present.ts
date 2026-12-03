@@ -117,13 +117,18 @@ export function bandOf(req: EngineRequest, ages: readonly (number | null)[], w: 
 export const STRESS_KEYS = ["drop", "low", "minus1"] as const;
 export type StressKey = (typeof STRESS_KEYS)[number];
 
-/** 退職の年（本人）と、取り崩しを始める年（予定が無ければ退職の年） */
-function refYears(req: EngineRequest): { retire: number; wd: number } {
+/**
+ * 退職の年（本人）と、取り崩しを始める年（予定が無ければ退職の年）。計算基準年より前（退職済み・もう取り崩している）なら計算基準年にする
+ * （過ぎた年の下落は表に何も効かない。エンジンも同じくずらす。0281）。pastRetire・pastWd はずらしたか
+ */
+function refYears(req: EngineRequest): { retire: number; wd: number; pastRetire: boolean; pastWd: boolean } {
   const self = selfOf(req.input.household);
+  const baseYear = parseYm(req.input.baseMonth).y;
   const r = retireAgeOf(req) ?? 65;
-  const retire = self === undefined ? parseYm(req.input.baseMonth).y + 1 : parseYm(ageReachedMonth(self, r)).y;
+  const retire = self === undefined ? baseYear + 1 : parseYm(ageReachedMonth(self, r)).y;
   const d = drawdownOf(req);
-  return { retire, wd: d.method === "none" || self === undefined ? retire : parseYm(ageReachedMonth(self, d.startAge)).y };
+  const wd = d.method === "none" || self === undefined ? retire : parseYm(ageReachedMonth(self, d.startAge)).y;
+  return { retire: Math.max(retire, baseYear), wd: Math.max(wd, baseYear), pastRetire: retire < baseYear, pastWd: wd < baseYear };
 }
 
 /** 相場が下がった場合の3つの型の要求（選んだプランの要求にストレステストの型を重ねる） */
@@ -138,11 +143,17 @@ export function stressRequests(req: EngineRequest): Record<StressKey, EngineRequ
 }
 
 export function stressLabel(req: EngineRequest, key: StressKey): string {
+  // 退職済み（退職・取り崩しの始まりが計算基準年より前）の世帯は「退職の直後」と書かず、計算基準年を書く（0281）
+  const y = refYears(req);
   if (key === "drop") {
     const d = Number(presetRate("preset.stress.marketDrop"));
-    return `退職の直後に株などが${Math.abs(d * 10 - Math.round(d * 10)) < 1e-9 ? `${String(Math.round(d * 10))}割` : `${String(Math.round(d * 1000) / 10)}%`}下がる`;
+    const when = y.pastRetire ? `${String(y.retire)}年の年末に` : "退職の直後に";
+    return `${when}株などが${Math.abs(d * 10 - Math.round(d * 10)) < 1e-9 ? `${String(Math.round(d * 10))}割` : `${String(Math.round(d * 1000) / 10)}%`}下がる`;
   }
-  if (key === "low") return `${drawdownOf(req).method === "none" ? "退職" : "取り崩しを始めて"}から${String(presetNum("preset.stress.lowReturn.years"))}年間、利回りが低いまま（年${String(Math.round(Number(presetRate("preset.stress.lowReturn.cap")) * 100000) / 1000)}%）`;
+  if (key === "low") {
+    const from = y.pastWd ? `${String(y.wd)}年` : drawdownOf(req).method === "none" ? "退職" : "取り崩しを始めて";
+    return `${from}から${String(presetNum("preset.stress.lowReturn.years"))}年間、利回りが低いまま（年${String(Math.round(Number(presetRate("preset.stress.lowReturn.cap")) * 100000) / 1000)}%）`;
+  }
   return "利回りがずっと想定より1%低い";
 }
 

@@ -34,6 +34,9 @@
 //   前の月までの加入で計算した額に減額率を掛けた額で、後から足す分は減らさない（厚生年金保険法施行令6条の3）
 // - 加入月数を入れていない見込額だけ・受給中の記録で老齢厚生年金の額がある人は、厚生年金240月以上とみなす（加給年金を付け、振替加算は付けない。
 //   SDK の longTermAssumed。知らせ N_ASSUMED）。前は月数0として加給年金が付かなかった
+// 改訂9（0281）: 繰下げの上限の年齢（75歳。昭和27年4月1日以前生まれは70歳）より後の受給の始まりは、上限の年齢に達した日に申出があったと
+//   みなし（国民年金法28条2項2号・厚生年金保険法44条の3第2項2号）、その翌月から受け取る（さかのぼって受ける分も毎月受けるとみなす）。
+//   知らせ N_LIMIT_APPLIED（pension.deferral.maxAge）。前は入力の月から受け取り、上限の年齢から入力の月までの分が無かった
 import {
   addMonths,
   ageMonth,
@@ -167,7 +170,7 @@ export default defineComponent<{ member: string }, Out>({
   id: "pension.oldAgeBase",
   title: "老齢年金の月ごとの額（障害年金と選ぶ前）",
   contract: "1.1",
-  revision: 8,
+  revision: 9,
   requires: {
     "pension.record": ">=1 <2",
     "pension.revision": ">=1 <2",
@@ -250,11 +253,12 @@ export default defineComponent<{ member: string }, Out>({
     let CE: MonthIndex = S0;
     if (!receiving) {
       // 繰上げは同時に請求する（早い方の月にそろえる）
-      const claim = oldAgeClaimMonths(ctx, rec, claimInput(ctx, member, input0), N, SA);
+      const claim = oldAgeClaimMonths(ctx, rec, claimInput(ctx, member, input0), N, SA, member);
       CB = claim.basic;
       CE = claim.employee;
       if (claim.aligned) ctx.notice("N_ASSUMED", ["pension.earlyClaim.simultaneous", member]);
       if (claim.beforeSixtySix) ctx.notice("N_ASSUMED", ["pension.deferral.beforeSixtySix", member]);
+      if (claim.afterMaxAge) ctx.notice("N_LIMIT_APPLIED", ["pension.deferral.maxAge", member]);
       // 遺族年金の受給権と繰下げ: 65歳に達した月から66歳に達した月までに受給権を持てば繰り下げられない（N から）。66歳の後に得ると、その日に
       // 申出があったとみなし翌月から（増額の月数はそこまで）。65歳になる前に受給権が消えていれば関係しない
       if (CB > N || CE > N) {

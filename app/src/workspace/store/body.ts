@@ -160,6 +160,8 @@
 //   画面はまだ出さない）。足すだけ。本体の変換の段は版だけを書き換える（前の版の見本は欄が無い＝グループに入っていない）
 //   0.94 から: 生活費の行に、内訳の合計をそろえる月額 livingExpenses[].categoryTotal（値の箱。入れ方が内訳の行で結果の対策「毎月の生活費」を
 //   動かすと入る。0262）。足すだけ。本体の変換の段は版だけを書き換える（前の版の世帯は欄が無い＝内訳の合計で計算）
+//   0.95 から: 保険の年金の保障に、年金の始まりの前に亡くなったときの死亡給付金 insuranceContracts[].coverages[].deathBeforeStart（0281。個人年金保険の
+//   空欄は払った保険料の合計）。足すだけ。本体の変換の段は版だけを書き換える（前の版の世帯は欄が無い＝空欄）
 //   0.72 から: Web のヒアリングの依頼の記録 hearing.web の1件の受け取った書類のファイル files[] に、見た日時 viewedAt・自分のフォルダに保存した
 //   日時 savedAt（0191）。足すだけ。本体の変換の段は版だけを書き換える（前の版の記録は欄が無い＝まだ見ていない・まだ保存していない）
 //   0.71 から: Web のヒアリングの依頼の記録の選び方の書類 record.selection.documents[] に、書類の持ち主 owner（self・spouse。省略は選んでいない。
@@ -233,7 +235,7 @@ import { fromStoredBody, OUTSIDE_KEPT, toStoredBody } from "./format017.ts";
 import { readDisplayPair, readFollowOffice, type StoredDisplay } from "../settings.ts";
 
 /** 本文の形式の版（本体の household-store の migrate::CURRENT と同じ） */
-export const BODY_FORMAT_VERSION = "0.94";
+export const BODY_FORMAT_VERSION = "0.95";
 
 type StoredProposal = Omit<Proposal, "name"> & { title: string };
 
