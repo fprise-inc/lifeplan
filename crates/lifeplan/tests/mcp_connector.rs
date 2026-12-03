@@ -7076,7 +7076,9 @@ async fn household_display_proposals_follow_the_share_rules() {
         .unwrap();
     let d = t.description.as_deref().unwrap_or("");
     assert!(
-        d.contains("share_id") && d.contains("householdProposable") && d.contains("AIと共有した記録"),
+        d.contains("share_id")
+            && d.contains("householdProposable")
+            && d.contains("AIと共有した記録"),
         "{d}"
     );
     let ask = |share: &str, changes: Value| {
