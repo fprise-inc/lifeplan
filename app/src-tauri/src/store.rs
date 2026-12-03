@@ -65,6 +65,29 @@ pub struct StoreState {
     pub dev_file_keys: bool,
     /// データフォルダの場所（カスタム層の承認の台帳を置く・カスタム層と重ならないかを確かめるため。画面には渡さない）
     pub root: std::path::PathBuf,
+    /// データフォルダをこのアプリだけで使う印（0273。持っている間だけ有効。印を作れないファイルシステムでは無し）
+    _lock: Option<std::fs::File>,
+}
+
+/// すでにほかのファイナンシアが同じデータフォルダを開いているときに出す文（0273）
+const ALREADY_OPEN: &str = "ファイナンシアはすでに開いています。開いている画面をお使いください。";
+
+/// 同じデータフォルダを2つのアプリで開かない（0273: 起動時に読んだ鍵置き場・事務所データを、それぞれが丸ごと書くため）。
+/// ほかのアプリが開いていれば知らせて終わる。印を作れないとき（ロックの仕組みの無いファイルシステムなど）は止めない
+fn lock_or_exit(root: &std::path::Path) -> Option<std::fs::File> {
+    match household_store::lock_data_folder(root) {
+        Ok(Some(f)) => Some(f),
+        Ok(None) => {
+            rfd::MessageDialog::new()
+                .set_level(rfd::MessageLevel::Info)
+                .set_title("ファイナンシア")
+                .set_description(ALREADY_OPEN)
+                .set_buttons(rfd::MessageButtons::Ok)
+                .show();
+            std::process::exit(0);
+        }
+        Err(_) => None,
+    }
 }
 
 /// アプリの起動時に作る（まだファイルは読まない。最初の store_status で準備する）
@@ -87,6 +110,7 @@ pub fn init<R: Runtime>(app: &AppHandle<R>) -> Result<StoreState, Box<dyn std::e
             root = std::path::PathBuf::from(d);
         }
     }
+    let lock = lock_or_exit(&root);
     let secrets: Arc<dyn SecretStore> = match &keystore {
         Keystore::Os { service } => Arc::new(OsSecretStore::new(service)),
         #[cfg(debug_assertions)]
@@ -102,6 +126,7 @@ pub fn init<R: Runtime>(app: &AppHandle<R>) -> Result<StoreState, Box<dyn std::e
             .exclude_keys_from_os_backup(),
         dev_file_keys: keystore == Keystore::DevFile,
         root,
+        _lock: lock,
     })
 }
 

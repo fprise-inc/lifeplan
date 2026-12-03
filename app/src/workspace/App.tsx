@@ -37,7 +37,7 @@ import { withHouseholdValue } from "./ai/displayProposals.ts";
 import { applyDisplayValue, restoreDisplayValue } from "./office/displayProposals.ts";
 import { AiHouseholdCandidateBand, AiHouseholdCandidates } from "./ai/AiHouseholdCandidates.tsx";
 import { AiHearingBand, AiHearingPanel } from "./ai/AiHearingIssued.tsx";
-import { unseenCount } from "./hearing/aiHearing.ts";
+import { removeOnServerAll, unseenCount, type ServerHandle } from "./hearing/aiHearing.ts";
 import { useAiHearing } from "./hearing/useAiHearing.ts";
 import { AiHearingTemplateBand } from "./office/HearingTemplateProposals.tsx";
 import { approvalAt, noteMemo, withAiOrigin, type HouseholdKind, type ReadHousehold } from "./ai/households.ts";
@@ -51,7 +51,7 @@ import { ContingencyEngine } from "./contingency/engine.ts";
 import { ContingencyTab, type ContingencyUi } from "./contingency/ContingencyTab.tsx";
 import { HearingTools } from "./hearing/HearingTools.tsx";
 import { accepting, ARRIVAL_INTERVAL_MS, checkArrivals, listSummary, onArrivals, pendingCount, pendingMark, webLog } from "./hearing/web.ts";
-import { askFocus, checkUnopened, HEARING_ARRIVAL_TODO, hearingBellItems, peekedLive, type PeekCache } from "./hearing/bell.ts";
+import { askFocus, checkUnopened, HEARING_ARRIVAL_TODO, hearingBellItems, peekedLive, readPeeks, type PeekCache } from "./hearing/bell.ts";
 import { ReportTab } from "./report/ReportTab.tsx";
 import { runWireCheck } from "./report/wirecheck.ts";
 import { DisplaySettingsPanel } from "./DisplaySettingsPanel.tsx";
@@ -1806,13 +1806,28 @@ export function App() {
     },
     [host, say, refreshStore],
   );
+  /** 完全削除した世帯の Web のヒアリングの依頼を、事務所データの画面の側の値から外す（useAiHearing の forget。下で入れる。0273） */
+  const forgetHearingRef = useRef<(id: string, fileRequestIds: readonly string[]) => Promise<ServerHandle[]>>(async () => []);
   const deleteStored = useCallback(
     async (id: string, confirm: string): Promise<string | null> => {
       if (host === null) return null;
       const isOpen = storedRef.current?.id === id;
+      // 世帯ファイルにある、受け付け中かもしれない Web のヒアリングの依頼（消した後に受け付けのサーバーからも消すため。0273）
+      const peeks = readPeeks(await host.store.peekHearing?.(id).catch(() => []));
+      const o = openedRef.current;
+      const live = isOpen && o !== null ? webLog(o.wh).filter((e) => e.state !== "cancelled" && e.closedAt === undefined) : [];
       try {
         if (isOpen) autosaver.current?.reset(null);
         await host.store.remove(id, confirm);
+        // 世帯に結び付いた依頼を事務所データ（画面の側の値）から外し、受け付けのサーバーからも消す（取り消しと同じ仕組み。つながらなくても止めない）
+        const fileIds = [...peeks.map((p) => p.requestId), ...live.map((e) => e.record.requestId)];
+        void forgetHearingRef.current(id, fileIds)
+          .catch(() => [] as ServerHandle[])
+          .then((office) => {
+            const servers = [...peeks, ...live.map((e) => ({ serverId: e.record.serverId, pickupToken: e.record.secrets.pickupToken })), ...office];
+            if (servers.length > 0 && host.hearingWeb !== undefined) return removeOnServerAll(servers, host.hearingWeb.call);
+          })
+          .catch(() => undefined);
         savedBodies.current.delete(id);
         history.drop(`stored:${id}`);
         if (isOpen) {
@@ -2245,6 +2260,7 @@ export function App() {
     saveNow,
     look: { name: branding.name ?? "", color: usesStandardColor(branding) || branding.color === undefined ? null : checkBase(branding.color).light },
   });
+  forgetHearingRef.current = aiHearing.forget;
   /** 「AI が発行した URL」を開く（上の帯の「確かめる」と、「発行した URL」の表の下・表の行の入口。まだ見ていない URL があれば見た印を付ける） */
   const openHearingPanel = () => {
     setHearingPanel(true);
