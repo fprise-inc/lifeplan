@@ -14,7 +14,7 @@
 import { requestIdFrom } from "../../../../hearing/src/answers.ts";
 import { issueRequest } from "../../../../hearing/src/web/fp.ts";
 import { checkSelection, type WebSelection } from "../../../../hearing/src/web/packet.ts";
-import type { RelayTransport } from "../../../../hearing/src/web/protocol.ts";
+import { relay, type RelayTransport } from "../../../../hearing/src/web/protocol.ts";
 import { cleanText } from "../documents/privacy.ts";
 import type { WorkingHousehold } from "../input/household.ts";
 import { fromBody } from "../store/body.ts";
@@ -313,6 +313,42 @@ export async function cancelIssued(entry: WebLogEntry, t: RelayTransport): Promi
   } catch {
     // つながらない: 期限（30日）で消える
   }
+}
+
+/** サーバーの上の依頼を指す物（消すのに要る欄だけ） */
+export interface ServerHandle {
+  serverId: string;
+  pickupToken: string;
+}
+
+/**
+ * 完全削除した世帯の依頼を外す（0273。本体が事務所データから外したのと同じ決まり）: その世帯に結び付いた依頼（顧客番号・URL・鍵と合言葉）と、
+ * その依頼・世帯ファイルにあった依頼（fileRequestIds）の記録の行。外した依頼のサーバーの上の名前と合言葉も返す（サーバーから消すため）
+ */
+export function withoutHousehold(s: OfficeHearing, householdId: string, fileRequestIds: readonly string[]): { rest: OfficeHearing; servers: ServerHandle[] } {
+  const gone = s.requests.filter((r) => r.householdId === householdId);
+  const ids = new Set([...fileRequestIds, ...gone.map((r) => r.entry.record.requestId)]);
+  return {
+    rest: { ...s, requests: s.requests.filter((r) => r.householdId !== householdId), log: s.log.filter((l) => !ids.has(l.requestId)) },
+    servers: gone.filter((r) => r.entry.state !== "cancelled" && r.entry.closedAt === undefined).map((r) => ({ serverId: r.entry.record.serverId, pickupToken: r.entry.record.secrets.pickupToken })),
+  };
+}
+
+/** 完全削除した世帯の依頼を、受け付けのサーバーから消す（取り消しと同じ仕組み。つながらないときは期限で消えるので止めない）。消せた数 */
+export async function removeOnServerAll(list: readonly ServerHandle[], t: RelayTransport): Promise<number> {
+  let n = 0;
+  const seen = new Set<string>();
+  for (const h of list) {
+    if (seen.has(h.serverId)) continue;
+    seen.add(h.serverId);
+    try {
+      await relay.remove(t, h.serverId, h.pickupToken);
+      n++;
+    } catch {
+      // つながらない・もう無い: 期限で消える
+    }
+  }
+  return n;
 }
 
 /** 事務所データに依頼と記録を足す */

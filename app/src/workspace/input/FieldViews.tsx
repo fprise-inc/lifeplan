@@ -17,7 +17,7 @@ import type { Timepoint } from "../../engine/types.ts";
 import { groupShown, type ActionDef, type FieldDef, type FieldState, type GroupDef, type Level, type Option, type PremiseMark, type SearchDef, type SearchItem, type SectionDef, type TimeView, type Val, type WhenState } from "./form.ts";
 import type { WorkingHousehold } from "./household.ts";
 import { availableOps, fieldStatus, hasFieldValue, FILL_LABEL, fillTitle, OP_LABELS, opTitle, STATUS_LABELS, substituteText, confirmTyped, typeFromAge, typeValue, type StateOp, type ValueStatus } from "./valueState.ts";
-import { amountWarning, formatYearMonth, formatYen, fromPeriod, normalizeNumberText, parseDatedYearMonth, parseInteger, parseYearMonth, pctFromRate, rateFromPct, readYen, toPeriod, type YenPeriod, type YenUnit } from "./units.ts";
+import { amountWarning, formatYearMonth, formatYen, fromPeriod, normalizeNumberText, parseDatedYearMonth, parseInteger, parseYearMonth, pctFromRate, periodYenText, rateFromPct, readYen, typedPeriodYen, type TypedPeriodYen, type YenPeriod, type YenUnit } from "./units.ts";
 import { outOfRangeText, rateInRange } from "./rateRanges.ts";
 import { revealAdded, revealOpened } from "../../presentation/revealAdded.ts";
 import { applyOfficeName, applyOfficeText, arrangeFields, officeLabel, type OfficeTextEntry, type OfficeTexts } from "../office/customTexts.ts";
@@ -1553,6 +1553,8 @@ export function Field({ f: given, wh, onEdit }: { f: FieldDef; wh: WorkingHouseh
   const [told, setTold] = useState<{ note: string | null; warn: string | null } | null>(null);
   const [unit, setUnit] = useState<YenUnit>(f.kind === "yen" ? (f.unit ?? "man") : "man");
   const [period, setPeriod] = useState<YenPeriod>(f.kind === "yen" && f.basis === "annual" ? "annual" : "monthly");
+  /** この欄で見せる期間で打った額（保存の額と一緒に。保存の額が変われば使わない。0275 の3） */
+  const typedYen = useRef<TypedPeriodYen | null>(null);
   const id = fieldDomId(f.key);
   /** 選ぶ欄を区切りボタンで描くか（欄の定義の segmented。オン・オフだけの2択はチェックを優先） */
   const isSeg = isSegmented(f) && onOffOf(f, state.value) === null;
@@ -1673,10 +1675,8 @@ export function Field({ f: given, wh, onEdit }: { f: FieldDef; wh: WorkingHouseh
     const missingNow = (status ?? fieldStatus(f, wh)).status === "missing";
     /** 値を欄の文字にする（円の欄は今の単位・月額か年額で） */
     const textOf = (val: Val): string => {
-      if (f.kind === "yen") {
-        const v = toPeriod(val as number, f.basis, period);
-        return v === null ? formatYen(val as number, unit) : formatYen(v, unit);
-      }
+      // 年額で持つ欄を月額で見るときに12で割り切れない額は小数を付け、月額で持つ欄に年額で打った額はその年額で見せる（0275 の3）
+      if (f.kind === "yen") return periodYenText(val as number, f.basis, period, unit, typedYen.current);
       if (f.kind === "pct") return pctFromRate(String(val));
       return String(val);
     };
@@ -1700,6 +1700,8 @@ export function Field({ f: given, wh, onEdit }: { f: FieldDef; wh: WorkingHouseh
       const r = parse(t);
       if (r === undefined) return "rejected";
       commitTyped(r);
+      // 見せる期間で打った額を、表示用に覚える（月額で持つ欄に年額で打ったとき。0275 の3）
+      typedYen.current = f.kind === "yen" && typeof r.v === "number" ? typedPeriodYen(t, unit, f.basis, period, r.v) : null;
       startText.current = t;
       typed.current = false;
       setTold(r.note !== null || r.warn !== null ? { note: r.note, warn: r.warn } : null);

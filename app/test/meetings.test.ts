@@ -17,7 +17,8 @@ import { dropNotesOnPersist, hasClientRecords, hasSampleRecords, strippedForPers
 import { APP_SAMPLE_MEMO_TEXT, COPY_SAMPLE_TITLE, SAMPLE_NOTES_TEXT } from "../src/workspace/store/HouseholdPanel.tsx";
 import { DEMO_HOUSEHOLDS } from "../src/workspace/catalog.ts";
 import { FpTools, meetingForReview } from "../src/workspace/tools/FpTools.tsx";
-import { describeSnap } from "../src/workspace/undo/appHistory.ts";
+import { describeSnap, withoutInSnap } from "../src/workspace/undo/appHistory.ts";
+import { UndoHistory } from "../src/workspace/undo/history.ts";
 import { DEFAULT_BALANCE_SETTINGS, DEFAULT_DISPLAY_SETTINGS } from "../src/workspace/settings.ts";
 import { CURRENT } from "../src/workspace/plans/band.ts";
 import { modelHousehold } from "./helpers.ts";
@@ -296,6 +297,9 @@ describe("見本にするときはメモと面談の履歴を外す（0182 の�
         calls.push("save");
         return o.saved ?? true;
       },
+      forget: () => {
+        calls.push("forget");
+      },
       message: () => "読めません",
     };
     return { d, calls, cur: () => cur };
@@ -304,7 +308,7 @@ describe("見本にするときはメモと面談の履歴を外す（0182 の�
   it("開いている世帯: 外して画面に入れ、すぐ保存してから見本にする", async () => {
     const t = deps({});
     expect(await stripNotesBeforeSample(t.d)).toBeNull();
-    expect(t.calls).toEqual(["put", "save"]);
+    expect(t.calls).toEqual(["put", "forget", "save"]);
     expect(hasNotes(t.cur()!)).toBe(false);
   });
 
@@ -353,7 +357,7 @@ describe("見本にするときはメモと面談の履歴を外す（0182 の�
     // メモが無くても、受け取った物の記録があれば外して保存してから見本にする
     const t = deps({ wh: records() });
     expect(await stripNotesBeforeSample(t.d)).toBeNull();
-    expect(t.calls).toEqual(["put", "save"]);
+    expect(t.calls).toEqual(["put", "forget", "save"]);
     expect(hasSampleRecords(t.cur()!)).toBe(false);
     // 見本の複製（見本にした後に読み取った架空の書類も）は外す。セットの見本から顧客を作るときは、メモと面談の履歴だけ
     expect(dropNotesOnPersist({ toSample: true, setSample: false }, records())).toBe("records");
@@ -373,6 +377,55 @@ describe("見本にするときはメモと面談の履歴を外す（0182 の�
     expect(app).toMatch(/const strip = await stripNotesForSample\(id\);\s*if \(strip !== null\) return strip;\s*const err = await numberOp\(id, \(\) => host\.store\.makeSample/);
     expect(app).toContain("const strip = dropNotesOnPersist({ toSample: sample !== undefined, setSample: sr0 === null ? o0.demo !== null : sr0.sample?.origin !== undefined }, o0.wh);");
     expect(app).toContain("const o: Opened = stripped ? { ...o0, wh: strippedForPersist(strip, o0.wh) } : o0;");
+  });
+});
+
+describe("メモと面談の履歴を外した後に元に戻すを押しても、外した物は戻らない（0275 の1）", () => {
+  const withNotes = () => withMeetings({ ...wh0(), memo: ["お客さまのメモ"], memoBy: ["u1"] }, markedMeetings());
+  const same = (a: { wh: WorkingHousehold }, b: { wh: WorkingHousehold }) => JSON.stringify(a.wh) === JSON.stringify(b.wh);
+  /** メモのある世帯で、収入を変えた・メモを書き足した履歴 */
+  const edited = () => {
+    const h = new UndoHistory<{ wh: WorkingHousehold }>({ same });
+    const a = withNotes();
+    const b = { ...a, memo: [...a.memo, "書き足した"] };
+    const c = { ...b, labelsByMember: { ...b.labelsByMember, x: "上のお子さん" } };
+    h.record({ wh: a }, { wh: b }, { label: "メモ" });
+    h.record({ wh: b }, { wh: c }, { label: "入力" });
+    return { h, c };
+  };
+
+  it("見本に登録: 外して保存した後の元に戻すで、メモと面談の履歴が戻らない（メモだけを変えた1件は消え、ほかの変更は戻せる）", async () => {
+    const { h, c } = edited();
+    let cur: WorkingHousehold = c;
+    const d: SampleNotesDeps = {
+      isOpen: () => true,
+      open: async () => true,
+      current: () => cur,
+      writable: () => true,
+      put: (wh) => {
+        cur = wh;
+      },
+      forget: (f) => h.map((s) => ({ ...s, wh: f(s.wh) })),
+      save: async () => true,
+      message: () => "読めません",
+    };
+    expect(await stripNotesBeforeSample(d)).toBeNull();
+    expect(h.size).toBe(1);
+    const back = h.undo();
+    expect(back?.label).toBe("入力");
+    expect(hasNotes(back!.state.wh)).toBe(false);
+    expect(back!.state.wh.labelsByMember.x).toBeUndefined();
+    expect(h.undo()).toBeNull();
+    expect(hasNotes(h.redo()!.state.wh)).toBe(false);
+  });
+
+  it("見本の複製・セットの見本から顧客を作る: 作った世帯の履歴の中の世帯からも外す（App.tsx）", () => {
+    const { h } = edited();
+    h.map(withoutInSnap((wh) => strippedForPersist("notes", wh)));
+    expect(hasNotes(h.undo()!.state.wh)).toBe(false);
+    const app = readFileSync(join(REPO_DIR, "app", "src", "workspace", "App.tsx"), "utf8");
+    expect(app).toMatch(/history\.rename\(`stored:\$\{r\.id\}`\);\s*if \(stripped\) history\.rewrite\(withoutInSnap\(\(wh\) => strippedForPersist\(strip, wh\)\)\);/);
+    expect(app).toContain("forget: (f) => history.rewrite(withoutInSnap(f)),");
   });
 });
 

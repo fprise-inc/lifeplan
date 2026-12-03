@@ -49,6 +49,10 @@ pub struct GrantOptions {
     pub notes: bool,
     /// メモと面談の履歴の中で伏せる言葉（FP が渡すときに入れたお客さまの名字など。メモリの上だけで使い、保存しない。0249）
     pub mask_words: Vec<String>,
+    /// 合算BS の事務所の側の条件（`combined_office_gate`。0274）。渡した時に合算BS の会社の数字を読めた共有だけが、後から読める
+    /// （渡した後に会社の数字を入れた・事務所の印を付けた世帯を、FP の知らないうちに読めるようにしない）。
+    /// アプリ本体は、世帯の帳面のロックを取る前に読んで渡す（読む所は保存の部品のロックを取るため）。None なら `grant` の中で読む
+    pub combined_gate: Option<CombinedState>,
 }
 
 impl Default for GrantOptions {
@@ -60,6 +64,7 @@ impl Default for GrantOptions {
             proceed_without_consent: false,
             notes: false,
             mask_words: Vec::new(),
+            combined_gate: None,
         }
     }
 }
@@ -90,6 +95,8 @@ pub struct Granted {
     pub consent_warned: bool,
     /// どの理由で渡したか（0226。同意・事務所のプライバシーポリシー・架空の世帯。警告を見て続けたときは同意の状態）
     pub basis: AiUse,
+    /// 合算BS の会社の数字も AI が読める共有か（渡した時に出す条件を満たした。0264・0274）
+    pub combined_bs: bool,
 }
 
 /// 共有中の表示（帯）のための状態
@@ -119,6 +126,8 @@ struct Share {
     scenario_proposals: usize,
     /// 共有中にメモ・面談の記録が変わったので、メモと面談の履歴だけ渡すのを止めた（0249 の追記。取り消して渡し直すまで）
     notes_paused: bool,
+    /// 渡した時に、合算BS の会社の数字を読めたか（0274。読めなかった共有は、後で条件を満たしても読ませない）
+    combined_at_grant: bool,
 }
 
 /// 1つの世帯について、開いている共有の間に受け取れるプランの候補の数（開いている共有の合計。書類の候補の世帯ごとの上限と同じ数）。
@@ -393,6 +402,13 @@ impl ShareRegistry {
             .filter(|w| !w.is_empty())
             .take(50)
             .collect();
+        // 合算BS: 渡した時に会社の数字を読めるか（読める共有だけが後から読める。0274）
+        let gate = opts
+            .combined_gate
+            .unwrap_or_else(|| self.combined_office_gate());
+        let combined_at_grant =
+            combined::state_of(gate, &source.input, source.combined_bs.as_ref())
+                == CombinedState::Available;
         let now = self.now();
         let expires_ms =
             now.saturating_add(u64::try_from(opts.duration.as_millis()).unwrap_or(u64::MAX));
@@ -475,6 +491,7 @@ impl ShareRegistry {
                 record_index,
                 scenario_proposals: 0,
                 notes_paused: false,
+                combined_at_grant,
             },
         );
         Ok(Granted {
@@ -484,6 +501,7 @@ impl ShareRegistry {
             fields: reduced.fields,
             consent_warned: warned,
             basis,
+            combined_bs: combined_at_grant,
         })
     }
 
@@ -1709,7 +1727,13 @@ impl ShareRegistry {
             usable(&mut st, share_id, now)?;
             let share = st.shares.get(share_id).ok_or_else(not_shared)?;
             let company = share.source.combined_bs.clone();
-            let state = combined::state_of(gate, &share.source.input, company.as_ref());
+            let state = match combined::state_of(gate, &share.source.input, company.as_ref()) {
+                // 渡した時には読めなかった共有（その後に会社の数字を入れた・事務所の印を付けた）: FP が渡し直すまで読ませない（0274）
+                CombinedState::Available if !share.combined_at_grant => {
+                    CombinedState::ChangedAfterShare
+                }
+                other => other,
+            };
             (state, company, share.alias.clone())
         };
         let company = match (state, company) {
