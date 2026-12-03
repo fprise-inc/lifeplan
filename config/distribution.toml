@@ -54,7 +54,7 @@ auto_delivery = []
 # 取り下げ用の鍵。機能を有効にするコードの取り下げ（漏れたコード・返金した人のコード）も、この鍵で署名した取り下げの一覧で止める
 revocation    = []
 # 機能を有効にするコードの発行の鍵（0110。`feature-code keygen --kid fc-2026a` などで作る）。空のあいだ、製品のビルドではどのコードも使えない
-feature_code  = []
+feature_code  = ["fc-2026a:6thJ5GioNFBiUEc51hktD1auOtTB2BPk6-CZ1bz2EPk", "fc-2026b:57gNQpcyunrgpKZoqgX6025cH9YckNstnqfL3x1COTE"]
 # 機能を有効にするコードを止めるだけの鍵（`dist-keys keygen feature_code_revocation fr-2026a …` などで作る。CI の秘密の値に置ける）。
 # 署名できるのはコードを止めるだけの一覧（feature_code_revocations）だけ。漏れたら取り下げの一覧の revoked.keys で外す（0117 の追記 2026-11-04 の2）
 feature_code_revocation = []

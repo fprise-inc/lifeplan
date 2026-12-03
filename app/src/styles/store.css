@@ -10,7 +10,6 @@
 .hh-err { display: block; color: var(--short-ink); font-weight: 700; font-size: 0.85rem; }
 .hh-unsaved { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; border: 1.5px solid var(--est-band); background: var(--est-bg); border-radius: 8px; padding: 8px 12px; margin: 4px 0 6px; }
 .hh-delete { max-width: 46em; align-items: center; }
-.hh-delete input { border: 1.5px solid var(--field); border-radius: 6px; padding: 3px 6px; width: 9em; }
 /* 顧客と見本の切り替え・探す・絞り込み・区分の設定・見本の棚（0033） */
 .hh-tabs { margin: 2px 0 6px; border-bottom: 1px solid var(--line-2); }
 .hh-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 4px 0 8px; font-size: 0.88rem; }
@@ -165,3 +164,4 @@ html.big .rk-key { font-size: 1.45rem; }
 .closed-hh { max-width: 560px; margin: 48px auto; padding: 24px 28px; text-align: center; }
 .closed-hh h2 { margin: 0 0 8px; font-size: 1.15rem; }
 .closed-hh p { margin: 8px 0 0; color: var(--ink-2); }
+.closed-hh .closed-hh-actions { justify-content: center; margin-top: 16px; }

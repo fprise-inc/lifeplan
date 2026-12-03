@@ -12,6 +12,7 @@
 //   払い戻す（cf.income.benefit.medical）
 // - 70歳以上の区分・外来の特例は作らない（70歳未満の区分で計算し、知らせ）
 // 改訂3: 世帯の外の家族（0035 の4）は世帯の合算に入れない
+// 改訂4（0278）: 被扶養者の所得の区分は、被保険者（扶養している人）の区分（勤め先の保険なら標準報酬月額と住民税の非課税）で決める
 import {
   addMonths,
   ageMonth,
@@ -62,7 +63,7 @@ export default defineComponent<{ member: string }, FlowsResult>({
   id: "medical.highCost",
   title: "医療費の自己負担（高額療養費）",
   contract: "1.0",
-  revision: 3,
+  revision: 4,
   requires: {
     "contingency.event": ">=1 <2",
     "socialInsurance.healthStatus": ">=1 <2",
@@ -81,19 +82,26 @@ export default defineComponent<{ member: string }, FlowsResult>({
     if (ev === null || ev.medical === undefined) return { flows: [] };
     const med = ev.medical;
     const from = med.from === undefined ? parseYm(ev.month) : ctx.time.resolve(med.from as never);
-    const healthOf = new Map<string, Map<string, string>>();
-    const healthMap = (id: string) => {
-      let h = healthOf.get(id);
+    const healthMonths = new Map<string, Map<string, { kind: string; supporter?: string }>>();
+    const statusOf = (id: string) => {
+      let h = healthMonths.get(id);
       if (h === undefined) {
-        h = new Map(ctx.call<HealthStatusOutput>("socialInsurance.healthStatus", { member: id }).months.map((x) => [x.month, x.kind]));
-        healthOf.set(id, h);
+        h = new Map(ctx.call<HealthStatusOutput>("socialInsurance.healthStatus", { member: id }).months.map((x) => [x.month, { kind: x.kind, ...(x.supporter !== undefined ? { supporter: x.supporter } : {}) }]));
+        healthMonths.set(id, h);
       }
       return h;
     };
-    const health = healthMap(member);
-    const std = new Map(ctx.call<CoverageOutput>("socialInsurance.coverage", { member, fromYear: yearOf(base) }).months.map((x) => [x.month, x.healthStd]));
+    const stdOf = new Map<string, Map<string, number | null>>();
+    const stdMap = (id: string) => {
+      let s = stdOf.get(id);
+      if (s === undefined) {
+        s = new Map(ctx.call<CoverageOutput>("socialInsurance.coverage", { member: id, fromYear: yearOf(base) }).months.map((x) => [x.month, x.healthStd]));
+        stdOf.set(id, s);
+      }
+      return s;
+    };
     // 世帯の合算は同じ世帯の人だけ（世帯の外の家族は、その人と世帯の外の配偶者。0035 の4）
-    const others = sameHousehold(ctx, ctx.list<MemberInput>("member"), ctx.list<RelationInput>("relation"), member).map((x) => x.id).filter((id) => id !== member);
+    const othersOf = (who: string) => sameHousehold(ctx, ctx.list<MemberInput>("member"), ctx.list<RelationInput>("relation"), who).map((x) => x.id).filter((id) => id !== who);
     // 基準所得額（総所得金額等−住民税の基礎控除。基礎控除は合計所得金額で減る）
     const basisIncome = (id: string, y: number, at: ReturnType<typeof ctx.at>): number => {
       const inc = ctx.call<TotalIncomeOutput>("tax.totalIncome", { member: id, year: y }).total;
@@ -103,20 +111,25 @@ export default defineComponent<{ member: string }, FlowsResult>({
       return Math.max(0, inc - ded);
     };
     // m の療養の区分を、atMonth の制度の値（区分の表）で決める
+    // 被扶養者の区分は、被保険者（扶養している人）の標準報酬月額・所得・住民税の非課税で決める（改訂4。0278。前は被扶養者本人の所得で、
+    // 所得の無い被扶養者がいつも住民税非課税の区分になった）
     const tierOf = (m: MonthIndex, atMonth: MonthIndex = m): number => {
       const at = ctx.at(atMonth);
-      const kind = health.get(formatYm(m));
-      const s = std.get(formatYm(m)) ?? null;
+      const ym = formatYm(m);
+      const own = statusOf(member).get(ym);
+      const who = own?.kind === "dependent" && own.supporter !== undefined ? own.supporter : member;
+      const kind = who === member ? own?.kind : statusOf(who).get(ym)?.kind;
+      const s = stdMap(who).get(ym) ?? null;
       const last = at.paramBrackets(P.base)?.length ?? 5;
       const fy = fiscalYearOf(m);
       if (kind !== undefined && EMPLOYER.has(kind) && s !== null) {
         // 住民税非課税の区分は限度額の表の最後の区分（令和9年7月までは5のオ、8月からは13）
-        if (ctx.call<ExemptionOutput>("residentTax.exemption", { member, fiscalYear: fy }).perCapitaExempt) return last;
+        if (ctx.call<ExemptionOutput>("residentTax.exemption", { member: who, fiscalYear: fy }).perCapitaExempt) return last;
         return Number(tierAmount(at.paramBrackets(P.byStd), s) ?? 4);
       }
       // 国民健康保険（と勤め先の保険の外）: その月に国民健康保険に入っている世帯の構成員の合算
-      const ym = formatYm(m);
-      const nhi = kind === "national" ? [member, ...others.filter((id) => healthMap(id).get(ym) === "national")] : [member];
+      const others = othersOf(who);
+      const nhi = kind === "national" ? [who, ...others.filter((id) => statusOf(id).get(ym)?.kind === "national")] : [who];
       if (nhi.every((id) => ctx.call<ExemptionOutput>("residentTax.exemption", { member: id, fiscalYear: fy }).perCapitaExempt)) return last;
       const y = monthOf(m) >= 8 ? yearOf(m) - 1 : yearOf(m) - 2;
       const basis = nhi.reduce((sum, id) => sum + basisIncome(id, y, at), 0);
