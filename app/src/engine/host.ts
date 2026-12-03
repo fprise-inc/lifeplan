@@ -746,6 +746,8 @@ export interface AiConsentRecord {
   scope?: string;
   /** 書類の読み取りで書類を AI に渡すことを含む説明（版2〜）で同意した（0157）。無い同意は書類に使わない */
   documents?: boolean;
+  /** 面談の記録やメモを AI と共有することを含む説明（版3〜）で同意した（0249）。無い同意はメモと面談の履歴に使わない */
+  notes?: boolean;
   fpConfirmed: boolean;
   recordedAt: string;
   origin: "thisOffice" | "previousOffice";
@@ -871,7 +873,7 @@ export interface AiHouseholdView {
   aiNotesUse?: AiUse;
   /** 渡せるメモの行と面談の記録の欄の数（0249） */
   notesCount?: number;
-  /** 今の説明文（版3）を出した日（YYYY-MM-DD）。これより前の日付の同意は、メモと面談の記録を含まない同意として記録する */
+  /** 今の説明文（版3〜。面談の記録やメモを含む説明）を出した日（YYYY-MM-DD）。これより前の日付の同意は、メモと面談の記録を含まない同意として記録する */
   explanationSince?: string;
   /**
    * ヒアリング（URL・Excel）で外部AIへの提供に「同意しない」と答えていて、その後に正式の「同意あり」を記録していない（0274）。

@@ -803,12 +803,15 @@ describe("お客さまの画面の言葉と入れやすさ", () => {
     expect(a.find((x) => x.key === "hs.loan.balanceTotalRange")).toMatchObject({ status: "value" });
   });
 
-  it("同意の文: 担当の FP が AI で回答を整理すること（お名前は渡さない）。お客さまの画面では「このことに同意します」を外す（Excel のシートの文は変えない）", async () => {
+  it("同意の文: 担当の FP が AI で回答を整理すること（お名前は AI と共有しない）。お客さまの画面では「このことに同意します」を外す（Excel のシートの文は変えない）", async () => {
     const p = await basicPacket();
     const label = p.consent.items.find((i) => i.key === "hs.consent.externalAi")?.label ?? "";
-    expect(label).toBe("（任意）担当の FP が、AI を使って回答を整理することがあります（お名前は渡しません）。");
+    expect(label).toBe("（任意）担当の FP が、AI を使って回答を整理することがあります（お名前は AI と共有しません）。");
     expect(label).not.toContain("外部のAIサービス");
-    for (const def of [simple(), full2(), full3(), full5()]) expect(def.items.find((i) => i.key === "hs.consent.externalAi")?.label).toBe("（任意）担当の FP が、AI を使ってお答えを整理することがあります（お名前は渡しません）。このことに同意します");
+    expect(label).not.toContain("渡");
+    // 今のシート（開発中の版）は「共有しません」。配った前の版のシートは、配ったときの文のまま（2026-12-03）
+    for (const def of [simple(), full5()]) expect(def.items.find((i) => i.key === "hs.consent.externalAi")?.label).toBe("（任意）担当の FP が、AI を使ってお答えを整理することがあります（お名前は AI と共有しません）。このことに同意します");
+    for (const def of [full2(), full3()]) expect(def.items.find((i) => i.key === "hs.consent.externalAi")?.label).toBe("（任意）担当の FP が、AI を使ってお答えを整理することがあります（お名前は渡しません）。このことに同意します");
   });
 
   it("外部 AI の同意は、発行のときに出さないこともできる（ほかの同意は残る）。届いた答えにその同意があっても、問いに無ければ扱いは変わらない（0192 の追記）", async () => {

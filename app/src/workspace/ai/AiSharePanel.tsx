@@ -10,7 +10,7 @@
 // 記録を書くのは本体。画面は入力を送り、本体が返した記録を見せるだけ
 import { useEffect, useRef, useState } from "preact/hooks";
 import { CloseX, useEscClose } from "../../presentation/CloseX.tsx";
-import type { AiConsentDecision, AiConsentMethod, AiHost, AiHouseholdView, AiStatus } from "../../engine/host.ts";
+import type { AiConsentDecision, AiConsentMethod, AiConsentRecord, AiHost, AiHouseholdView, AiStatus } from "../../engine/host.ts";
 import { listDateWritten, proseDateWritten } from "../../dates.ts";
 import { NotesOptions } from "./AiNotesOptions.tsx";
 import { aiDocumentsUseOf, aiMessage, aiNotesUseOf, maskWords, NOTES_BLOCKED_TEXT, NOTES_PAUSED_TEXT, notesRecordText, aiUseAllowed, aiUseOf, codeOf, COMBINED_SHARE_NOTE, consentCoversDocuments, consentMethods, DECISION_LABELS, dateTimeProse, dateTimeText, durationText, END_REASONS, grantStateText, itemName, METHODS, methodLabel, readCount, remainingText, shareState, SHARE_STATE_TEXT, todayText } from "./model.ts";
@@ -55,9 +55,16 @@ const OFFICE_POLICY_NOTE = "この世帯は、事務所のプライバシーポ�
 /** 書類を含まない同意（前の版の説明・ヒアリングシートの同意欄）の世帯を渡すときの注意（0157・0172） */
 const NO_DOCUMENTS_NOTE = "この世帯の同意は、書類を AI に渡すことを含みません。同意を記録し直すまで、書類は AI に渡さないでください（AI から書類の候補が届いても受け取りません）。";
 
-/** 同意の記録が書類の読み取りを含むか（`given` の行だけに付ける言葉） */
-const documentsLabel = (documents: boolean | undefined, method: AiConsentMethod): string =>
-  documents === true ? "・書類の読み取りを含む" : method === "hearingSheet" ? "・シートの同意欄の文（書類を含まない）" : "・前の版の説明（書類を含まない）";
+/** 同意の記録が書類の読み取りを含むか（`given` の行だけに付ける言葉）。`currentRef` は今の説明文の指紋 */
+const documentsLabel = (c: AiConsentRecord, currentRef: string): string =>
+  c.documents === true ? `・書類の読み取りを含む${sameScopeEarlier(c, currentRef) ? "・前の版の説明・範囲は今の説明と同じ" : ""}` : c.method === "hearingSheet" ? "・シートの同意欄の文（書類を含まない）" : "・前の版の説明（書類を含まない）";
+
+/**
+ * 今の説明と範囲が同じ前の版の説明（版3。言い回しが「AI に渡す」の文。2026-12-03 に版4で「AI と共有する」にした）で記録した同意か。
+ * 書類もメモと面談の記録も含む同意のまま使い（取り直さない）、記録には前の版の説明と出す
+ */
+const sameScopeEarlier = (c: AiConsentRecord, currentRef: string): boolean =>
+  c.method !== "hearingSheet" && c.documents === true && c.notes === true && c.explanationRef !== undefined && c.explanationRef !== currentRef;
 
 /** 前の版で記録した行の提供先（会社・所在国。今は聞かない。0172） */
 const providerText = (e: { company?: string; country?: string } | undefined): string | null =>
@@ -171,7 +178,7 @@ export function AiSharePanel(p: AiSharePanelProps) {
               <p class="ai-latest" data-ai-consent-latest={latest.decision}>
                 いまの記録: <b>{DECISION_LABELS[latest.decision]}</b>（{proseDateWritten(latest.obtainedOn)}・{methodLabel(latest.method)}
                 {providerText(latest.externalAi) !== null ? `・提供先 ${providerText(latest.externalAi)}` : ""}
-                {latest.decision === "given" ? documentsLabel(latest.documents, latest.method) : ""}）
+                {latest.decision === "given" ? documentsLabel(latest, v.explanationRef) : ""}）
               </p>
             ) : v.hearingRefused != null ? null : use === "officePolicy" ? (
               <p class="in-note" data-ai-consent-office>
@@ -238,23 +245,23 @@ export function AiSharePanel(p: AiSharePanelProps) {
                   </p>
                 ) : null}
                 <fieldset class="ai-scope">
-                  <legend>渡してよい範囲</legend>
+                  <legend>共有してよい範囲</legend>
                   <label>
                     <input type="radio" checked readOnly /> 計算に要る項目だけ（縮約版 {v.allowlistVersion}・{v.fields.length}項目）
                   </label>
                   <details>
-                    <summary>渡す項目を見る</summary>
+                    <summary>共有する項目を見る</summary>
                     <p class="ai-fields">{v.fields.map(itemName).filter((x, i, a) => a.indexOf(x) === i).join("・")}</p>
                   </details>
-                  <p class="in-note">お名前・ご住所・お電話番号は持っていません。顧客番号・相談内容の文章・呼び名・ほかの世帯は渡しません。FPのメモと面談の記録は、FPが渡すときに印を付けたときだけ、お名前を伏せて渡します。</p>
+                  <p class="in-note">お名前・ご住所・お電話番号は持っていません。顧客番号・相談内容の文章・呼び名・ほかの世帯は共有しません。FPのメモと面談の記録は、FPが共有するときに印を付けたときだけ、お名前を伏せて共有します。</p>
                   <label>
-                    <input type="checkbox" checked={consentCoversDocuments(sheet ? "hearingSheet" : "paper")} disabled data-ai-scope-documents /> 書類の読み取り: 担当のFPが、お名前・ご住所・番号を伏せた書類を、読み取りのために AI に渡すことがあります
-                    {sheet ? "（ヒアリングシートの同意欄では含みません）" : "（説明の3段落目）"}
+                    <input type="checkbox" checked={consentCoversDocuments(sheet ? "hearingSheet" : "paper")} disabled data-ai-scope-documents /> 書類の読み取り: 担当のFPが、お名前・ご住所・番号を伏せた書類を、読み取りのために AI と共有することがあります
+                    {sheet ? "（ヒアリングシートの同意欄では含みません）" : "（説明の4段落目）"}
                   </label>
                 </fieldset>
                 <label class="ai-check">
                   <input type="checkbox" checked={form.noTraining} onChange={(e) => setForm({ ...form, noTraining: (e.currentTarget as HTMLInputElement).checked })} data-ai-no-training />
-                  使う AI サービスで、渡した情報がAIの学習に使われない設定であることを確認しました
+                  使う AI サービスで、共有した情報がAIの学習に使われない設定であることを確認しました
                 </label>
                 <label class="ai-check">
                   <input type="checkbox" checked={form.confirmed} onChange={(e) => setForm({ ...form, confirmed: (e.currentTarget as HTMLInputElement).checked })} data-ai-confirm />
@@ -533,7 +540,7 @@ export function AiRecords({ view }: { view: AiHouseholdView }) {
                 <td class="num">{dateTimeText(c.recordedAt)}</td>
                 <td>
                   {DECISION_LABELS[c.decision]}
-                  {c.decision === "given" ? `（${documentsLabel(c.documents, c.method).slice(1)}）` : ""}
+                  {c.decision === "given" ? `（${documentsLabel(c, view.explanationRef).slice(1)}）` : ""}
                   {c.origin === "previousOffice" ? "（引き継ぎ）" : ""}
                 </td>
                 <td class="num">{listDateWritten(c.obtainedOn)}</td>
