@@ -149,9 +149,10 @@ describe("確認画面（0247 の6）", () => {
 });
 
 describe("帯と流れ（0247 の6）", () => {
-  it("帯: 自分で作った見本で最初の状態から変わっているときだけ、帯の中の押せるボタン「最初の状態に戻す」と「今の状態を最初の状態にする」", () => {
+  it("帯: 自分で作った見本で最初の状態から変わっているときだけ、帯の文の中のリンク「最初の状態に戻す」と、ボタン「今の状態を最初の状態にする」（2026-12-03 にリンクへ）", () => {
     expect(APP).toContain("const ownChangedOpen = storedSample !== undefined && storedSample.origin === undefined && storedSample.changed === true;");
-    expect(APP).toMatch(/\{ownChangedOpen && storedInfo !== null \? \(\s*<>\s*<button type="button" class="btn small" onClick=\{\(\) => setSampleReset\([^\n]*\)\} data-band-reset>\s*最初の状態に戻す\s*<\/button>\s*<button type="button" class="link-btn" onClick=\{\(\) => setSampleSetInitial\([^\n]*\)\} data-band-set-initial>\s*今の状態を最初の状態にする\s*<\/button>/);
+    expect(APP).toMatch(/: ownChangedOpen && storedInfo !== null\s*\? \(\) => setSampleReset\(\{ item: \{ \.\.\.sampleItem, kind: "own", id: storedInfo\.id, changed: true \}/);
+    expect(APP).toMatch(/onSetInitial=\{storeStatus\?\.state === "ready" && storeUnavailable === null && ownChangedOpen && storedInfo !== null \? \(\) => setSampleSetInitial\(/);
   });
   it("保存の答えの「変わっている」を、開いている世帯と見本の棚の一覧に入れる（帯と行のボタンが保存のたびにそろう）", () => {
     expect(HOST).toContain("sampleChanged?: boolean;");

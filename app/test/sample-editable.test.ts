@@ -17,7 +17,7 @@ import { bodyOf, EMPTY_CARRY, type BodyState } from "../src/workspace/store/body
 import { HouseholdPanel, copyRequest, sampleDeleteName, STORE_MESSAGES, type HouseholdPanelProps } from "../src/workspace/store/HouseholdPanel.tsx";
 import { LeaveDialog } from "../src/workspace/store/LeaveDialog.tsx";
 import { editedCountsOf, shelfItemOf, shelfItems, type ShelfSet } from "../src/workspace/store/numbering.ts";
-import { SAMPLE_BAND_TEXT, SAMPLE_CHANGED_MARK, SAMPLE_EDITABLE_NOTICE, SAMPLE_RESET_TEXT, SAMPLE_STALE_TEXT, SampleExistsDialog, SampleResetDialog } from "../src/workspace/store/SampleDialogs.tsx";
+import { SAMPLE_BAND_SAVED, SAMPLE_CHANGED_MARK, SAMPLE_EDITABLE_NOTICE, SAMPLE_RESET_TEXT, SAMPLE_STALE_TEXT, SampleExistsDialog, SampleResetDialog } from "../src/workspace/store/SampleDialogs.tsx";
 import { dropNotesOnPersist } from "../src/workspace/store/sampleNotes.ts";
 import { sameBodyContent } from "../src/workspace/undo/reopen.ts";
 import { modelHousehold } from "./helpers.ts";
@@ -183,15 +183,15 @@ describe("世帯の一覧の見本の行と説明（0247 の4・6）", () => {
 });
 
 describe("見本の帯（2026-11-25 の利用者の判断の文とボタン）", () => {
-  it("帯の文は決まった文。直していない見本でも同じ文。「最初の状態に戻す」のボタンは、直した版を開いているときだけ帯の中に出す", () => {
-    expect(SAMPLE_BAND_TEXT).toBe("数字を変えると、変えた内容はこの見本に残ります。元の内容に戻したいときは「最初の状態に戻す」を押してください。");
-    expect(APP).toContain("（{shapeText(sampleItem.family, sampleItem.age)}・架空）を開いています。{SAMPLE_BAND_TEXT}");
-    expect(APP).toMatch(/\{editedOpen \? \(\s*<button type="button" class="btn small" onClick=\{\(\) => setSampleReset\([^\n]*\)\} data-band-reset>\s*最初の状態に戻す\s*<\/button>\s*\) : null\}/);
+  it("帯の文は決まった文。直していない見本でも同じ文。「最初の状態に戻す」は、直した版を開いているときだけ帯の文の中のリンクに出す（2026-12-03 の追記で文の中のリンクに）", () => {
+    expect(SAMPLE_BAND_SAVED).toBe("変更した内容は、この見本に保存されます。");
+    expect(APP).toContain("shape={shapeText(sampleItem.family, sampleItem.age)}");
+    expect(APP).toMatch(/: editedOpen\s*\? \(\) => setSampleReset\(/);
     // 戻すのは開いている直した版（棚の一覧が古くても、開いている版の内部ID で戻す）。同じ出どころの2つ目の版には出さない
     expect(APP).toContain("edited: { id: storedInfo.id, stale: sampleItem.edited?.stale ?? false }");
     expect(APP).toContain("const editedOpen = storedSample?.origin !== undefined && sampleItem?.versionOf === undefined;");
-    // 「複製する」はどの見本にも出す（前は直している間は出さなかった）
-    expect(APP).toMatch(/data-band-copy>\s*複製する\s*</);
+    // 帯の「複製する」は無くした（2026-12-03 の追記。世帯の一覧の見本の行には残す）
+    expect(APP).not.toContain("data-band-copy");
     for (const w of ["この見本を直す", "動かしても見本は変わりません", "「最初に戻す」も使えます", "data-band-edit", "sampleMode", "見本は開くたびに最初の中身から始まります"]) expect(APP, w).not.toContain(w);
   });
   it("最初の状態に戻す確認画面: 決まった文・ボタン。名前を打つ確かめは付けない", () => {
@@ -221,7 +221,7 @@ describe("見本の帯（2026-11-25 の利用者の判断の文とボタン）",
   });
   it("開発用の入口（#household=・#selfcheck・#seed・#documents=）で開いた見本は、変えても直した版を作らない", () => {
     expect(APP).toContain("const dev = initial.household !== undefined || initial.selfcheck || initial.seed === true || initial.documents !== undefined;");
-    expect(APP).toContain("else void open(id, initial.levers, dev);");
+    expect(APP).toContain("else if (id !== undefined) void open(id, initial.levers, dev);");
     expect(APP).toContain("const set = o.demo !== null && !dev ? setOfSample(o.demo.id) : undefined;");
   });
   it("直した版・セットの見本から顧客を作るときは、メモと面談の履歴を写さない（直した版でも同じ。0182 の追記）", () => {

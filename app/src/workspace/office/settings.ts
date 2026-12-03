@@ -6,8 +6,8 @@
 // - 形の版は 4（0214 で足すだけの欄 realEstateValuation・assetReturns と、assumptions の2つの系列を足して 2。0215 で足すだけの欄 displayHistory
 //   〔AI の表示の設定の案を反映する前の値。office/displayHistory.ts〕を足して 3。0213 の段C で足すだけの欄 display〔結果のタブ・資産と負債のタブの
 //   表示の設定の事務所の既定値。workspace/settings.ts の OfficeDisplayStored〕を足して 4。0252 で足すだけの欄 assetMix〔資産配分の資産の種類ごとの
-//   割合の事務所の既定値〕を足して 5。0270 で足すだけの欄 openLast〔起動したときに最後に開いた世帯を開くか〕を足して 6。版 1〜5 の事務所データも
-//   そのまま読む）
+//   割合の事務所の既定値〕を足して 5。0270 で足すだけの欄 openLast〔起動したときに最後に開いた世帯を開くか〕を足して 6。0247 の 2026-12-03 の追記で
+//   足すだけの欄 removedSamples〔削除したアプリの見本〕を足して 7。版 1〜6 の事務所データもそのまま読む）
 // - 資産配分の資産の種類ごとの割合（assetMix。0252）: 世帯には写さず、割合をまだ持たない世帯が資産配分にするときに読む（input/savings/model.ts の defaultMix）。
 //   種類ごとの信託報酬の目安は事務所の推定の値（preset.invest.<種類>.fee）に置く（画面は同じ区画で読み書きする）
 // - 結果のタブ・資産と負債のタブの表示の設定の事務所の既定値（display。0213 の段C）: 見せ方だけなので世帯には写さず、世帯ファイルで
@@ -24,6 +24,8 @@
 //   推定の目安と計算の要求にその場で入れる（office/estimates.ts）。ただし前提条件の土地の割合など3つ（preset.realEstate.*）は、ほかの前提条件と
 //   同じく世帯に写す（0218。世帯の値が先に効くので、写した世帯は事務所の値を変えても変わらない）
 // - 起動したときに最後に開いた世帯を開くか（openLast。0270）: 開くときだけ true を持つ（無ければ開かない。版 5 以前の事務所データも開かない）。世帯には写さない
+// - 削除したアプリの見本（removedSamples。0247 の 2026-12-03 の追記）: 見本の棚に出さないアプリの見本（セットの ID と見本の ID）。削除したときだけ持つ
+//   （無ければ全部出す。版 6 以前の事務所データも全部出す）。事務所の既定値と同じく、この PC の設定（共有フォルダには置かない）。世帯には写さない
 // - 読むときは形を確かめ、読めない値は既定（既定の値）にする
 import type { StageId } from "../input/form.ts";
 import { DEFAULT_LAYOUT, type CardLayout } from "../input/items.ts";
@@ -118,8 +120,8 @@ export const DEFAULT_FEATURES: OfficeFeatures = { combinedBs: false };
 export type InheritLikelihood = "likely" | "uncertain";
 
 export interface OfficeSettings {
-  /** 形の版（この画面の側の形。1 から。0214 で 2、0215 で 3、0213 の段C で 4、0252 で 5、0270 で 6。前の版の事務所データもそのまま読み、読んだら 6） */
-  version: 6;
+  /** 形の版（この画面の側の形。1 から。0214 で 2、0215 で 3、0213 の段C で 4、0252 で 5、0270 で 6、0247 の追記で 7。前の版の事務所データもそのまま読み、読んだら 7） */
+  version: 7;
   /** 入力項目の並び（null は標準） */
   layout: CardLayout | null;
   /** 新しい世帯で出す入力項目と、開いたときの入れ方（空は全部出す・全部標準。新しい世帯に写す） */
@@ -183,9 +185,23 @@ export interface OfficeSettings {
    * 開かないように）。開かないときは、起動すると世帯を開かずに世帯の一覧を出す。世帯には写さない
    */
   openLast?: true;
+  /**
+   * 削除したアプリの見本（0247 の 2026-12-03 の追記。セットの ID と見本の ID。削除したときだけ持つ）。見本の棚・起動したときに開く見本から外す。
+   * 世帯の一覧の「見本」のタブの「削除したファイナンシアの見本を戻す」で外す（最初の状態で戻る）。世帯には写さない
+   */
+  removedSamples?: readonly RemovedSample[];
 }
 
-export const DEFAULT_OFFICE_SETTINGS: OfficeSettings = { version: 6, layout: null, items: {}, levers: {}, premises: {}, scenes: {}, protection: {}, care: DEFAULT_CARE_DEFAULTS, inheritLikelihood: "likely", assumptions: {}, realEstateRatio: null, fee: STANDARD_FEE_TABLE, features: DEFAULT_FEATURES, changedOn: null };
+/** 削除したアプリの見本の1件（セットの ID と、そのセットの中の見本の ID） */
+export interface RemovedSample {
+  set: string;
+  id: string;
+}
+
+/** 削除したアプリの見本の数の上限（アプリに入っている見本の数より十分大きく） */
+export const REMOVED_SAMPLES_MAX = 200;
+
+export const DEFAULT_OFFICE_SETTINGS: OfficeSettings = { version: 7, layout: null, items: {}, levers: {}, premises: {}, scenes: {}, protection: {}, care: DEFAULT_CARE_DEFAULTS, inheritLikelihood: "likely", assumptions: {}, realEstateRatio: null, fee: STANDARD_FEE_TABLE, features: DEFAULT_FEATURES, changedOn: null };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -249,7 +265,27 @@ function readCoreSettings(v: unknown): OfficeSettings {
   const assetMix = readOfficeAssetMix(v.assetMix);
   // 起動したときに最後に開いた世帯を開くか（0270。true のときだけ持つ。欄の無い古い事務所データ・読めない値は開かない）
   const openLast = v.openLast === true ? { openLast: true as const } : {};
-  return { version: 6, layout, items, levers, premises: premiseChoice, scenes, protection, care, inheritLikelihood, assumptions, realEstateRatio, fee, features, changedOn, ...(endAge !== undefined ? { endAge } : {}), ...premises, ...(assetMix !== null ? { assetMix } : {}), ...openLast };
+  // 削除したアプリの見本（0247 の 2026-12-03 の追記。欄の無い版 6 以前の事務所データ・読めない行は持たない）
+  const removed = readRemovedSamples(v.removedSamples);
+  const removedSamples = removed.length > 0 ? { removedSamples: removed } : {};
+  return { version: 7, layout, items, levers, premises: premiseChoice, scenes, protection, care, inheritLikelihood, assumptions, realEstateRatio, fee, features, changedOn, ...(endAge !== undefined ? { endAge } : {}), ...premises, ...(assetMix !== null ? { assetMix } : {}), ...openLast, ...removedSamples };
+}
+
+/** セットの ID（「作成者.名前」。0247 の3）と見本の ID（モデル世帯の名前）の形 */
+const SAMPLE_SET_ID = /^[a-z][A-Za-z0-9]*(\.[a-z][A-Za-z0-9]*)+$/;
+const SAMPLE_ID = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
+
+/** 削除したアプリの見本を読む（形の合わない行・重なる行は捨てる。上限まで） */
+export function readRemovedSamples(v: unknown): RemovedSample[] {
+  if (!Array.isArray(v)) return [];
+  const out: RemovedSample[] = [];
+  for (const x of v) {
+    if (out.length >= REMOVED_SAMPLES_MAX) break;
+    if (!isObj(x) || typeof x.set !== "string" || typeof x.id !== "string" || !SAMPLE_SET_ID.test(x.set) || !SAMPLE_ID.test(x.id)) continue;
+    if (out.some((r) => r.set === x.set && r.id === x.id)) continue;
+    out.push({ set: x.set, id: x.id });
+  }
+  return out;
 }
 
 /**
@@ -507,7 +543,7 @@ export function withHearingTemplates(s: OfficeSettings, list: readonly HearingTe
 }
 
 /** 標準（既定の値）と同じか（設定を保存するときに、標準と同じ値は持たない） */
-export const isDefaultSettings = (s: OfficeSettings): boolean => isDefaultCore(s) && readLivingLayout(s.living) === null && isEmptyEstimates(s.estimates) && (s.hearingTemplates ?? []).length === 0 && s.hearingTopics === undefined && s.displayHistory === undefined && s.display === undefined;
+export const isDefaultSettings = (s: OfficeSettings): boolean => isDefaultCore(s) && readLivingLayout(s.living) === null && isEmptyEstimates(s.estimates) && (s.hearingTemplates ?? []).length === 0 && s.hearingTopics === undefined && s.displayHistory === undefined && s.display === undefined && (s.removedSamples ?? []).length === 0;
 
 /** 今の事務所の既定値を、操作のときに読む所へ入れる（内訳の並べ方は office/livingLayout.ts へ、推定の値は推定の目安と計算の要求へ） */
 export function publishOfficeSettings(s: OfficeSettings): void {
@@ -544,6 +580,22 @@ export function withOfficeDisplay(s: OfficeSettings, d: Parameters<typeof office
   void _old;
   const next = officeDisplayStored(d);
   return next === undefined ? rest : { ...rest, display: next };
+}
+
+/** アプリの見本を削除しているか（0247 の 2026-12-03 の追記） */
+export const isRemovedSample = (s: Pick<OfficeSettings, "removedSamples">, set: string, id: string): boolean => (s.removedSamples ?? []).some((r) => r.set === set && r.id === id);
+
+/** アプリの見本を削除した設定（もう削除していれば同じ物を返す。0247 の 2026-12-03 の追記） */
+export function withRemovedSample(s: OfficeSettings, set: string, id: string): OfficeSettings {
+  if (isRemovedSample(s, set, id)) return s;
+  return { ...s, removedSamples: readRemovedSamples([...(s.removedSamples ?? []), { set, id }]) };
+}
+
+/** 削除したアプリの見本のうち、back が true の物を戻した設定（残りが無ければ欄を外す。0247 の 2026-12-03 の追記） */
+export function withRestoredSamples(s: OfficeSettings, back: (r: RemovedSample) => boolean): OfficeSettings {
+  const { removedSamples: old, ...rest } = s;
+  const left = (old ?? []).filter((r) => !back(r));
+  return left.length > 0 ? { ...rest, removedSamples: left } : rest;
 }
 
 /** 起動したときに、最後に開いた世帯を開くか（0270。既定は開かない） */

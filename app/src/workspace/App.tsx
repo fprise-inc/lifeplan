@@ -65,7 +65,7 @@ import { settleBeforeLeave, settleInput } from "./input/pendingInput.ts";
 import { withRefreshedEstimates } from "./input/estimates.ts";
 import { withOfficeSources } from "./input/officeSource.ts";
 import { applyLook, brandOf, EMPTY_BRANDING, readBranding, resolveMode, setBrandingNow, usesStandardColor, type Appearance, type OfficeBranding } from "./office/branding.ts";
-import { applyOfficeDefaults, DEFAULT_OFFICE_SETTINGS, layoutOf, loadOfficeStart, opensLast, publishOfficeSettings, readOfficeSettings, withHearingTemplates, withOfficeItems, type OfficeSettings } from "./office/settings.ts";
+import { applyOfficeDefaults, DEFAULT_OFFICE_SETTINGS, isRemovedSample, layoutOf, loadOfficeStart, opensLast, publishOfficeSettings, readOfficeSettings, withHearingTemplates, withOfficeItems, withRemovedSample, withRestoredSamples, type OfficeSettings } from "./office/settings.ts";
 import { checkBase } from "../presentation/theme.ts";
 import { keepWebLog } from "./hearing/web.ts";
 import { OfficeSettingsPanel } from "./office/OfficeSettingsPanel.tsx";
@@ -125,11 +125,11 @@ import { CLOSED_TITLE, closedText, startPick } from "./store/closing.ts";
 import { bodyOf, EMPTY_CARRY, fromBody, summaryOf, type BodyState } from "./store/body.ts";
 import { ForkPanel, type ForkChoiceUi } from "./store/ForkPanel.tsx";
 import { dropNotesOnPersist, strippedForPersist, stripNotesBeforeSample } from "./store/sampleNotes.ts";
-import { HouseholdPanel, storeMessage, openMessage, copyRequest, defaultCategory, APP_SAMPLE_MEMO_TEXT, COPY_SAMPLE_TITLE } from "./store/HouseholdPanel.tsx";
+import { HouseholdPanel, storeMessage, openMessage, copyRequest, defaultCategory, APP_SAMPLE_MEMO_TEXT } from "./store/HouseholdPanel.tsx";
 import { PreviousPanel, offersPrevious } from "./store/PreviousPanel.tsx";
 import { editorsOf, mergeForkBodies, presenceText } from "./store/office.ts";
 import { editedCountsOf, editedVersionOf, guessShape, reservedSampleNames, shapeText, shelfItemOf, shelfItems, type Category, type CategoryEdit, type CategorySettings, type SampleInfo, type SampleOrigin, type SampleRequest, type ShelfItem } from "./store/numbering.ts";
-import { SAMPLE_BAND_TEXT, SAMPLE_STALE_TEXT, SampleExistsDialog, SampleResetDialog, SampleSetInitialDialog, type SampleExistsChoice, type SampleResetChoice, type SampleSetInitialChoice } from "./store/SampleDialogs.tsx";
+import { SAMPLE_STALE_TEXT, SampleBand, SampleExistsDialog, SampleResetDialog, SampleSetInitialDialog, type SampleExistsChoice, type SampleResetChoice, type SampleSetInitialChoice } from "./store/SampleDialogs.tsx";
 import { OfficePanel } from "./store/OfficePanel.tsx";
 import { RecoveryPanel, type RecoveryMode } from "./store/RecoveryPanel.tsx";
 import { StoragePanel } from "./store/StoragePanel.tsx";
@@ -560,6 +560,8 @@ export function App() {
   const [storeChecked, setStoreChecked] = useState(false);
   const [storedList, setStoredList] = useState<StoredHousehold[]>([]);
   const [storedInfo, setStoredInfo] = useState<Omit<StoredRef, "carry"> | null>(null);
+  /** 見本の帯を × で閉じた（見本を開くたびにまた出す。開くときの install で戻す。0247 の 2026-12-03 の追記） */
+  const [sampleBandClosed, setSampleBandClosed] = useState(false);
   /** 区分の一覧と、自分で作った見本の棚（0033） */
   const [categories, setCategories] = useState<Category[]>([]);
   /** 区分を使うかを決めたか（まだなら世帯の一覧で1回だけ聞く。読む前は聞かない） */
@@ -620,9 +622,18 @@ export function App() {
   const putFeatureStatus = (st: FeatureStatus) => setFeatureStatus(st);
   /**
    * 今出す見本のセットと、その中の見本（本体が持つモデル世帯だけ）。コードで出すセット（法人経営者の見本）は、合算BS が出るのと同じ条件のときだけ
-   * （0247 の7。samples/sets.ts の sampleSetShown）。見本の棚（見出し・行・数）・棚から開く・起動のときの最初の見本は、これだけを使う
+   * （0247 の7。samples/sets.ts の sampleSetShown）。見本の棚（見出し・行・数）・棚から開く・起動のときの最初の見本は、これだけを使う。
+   * 削除したアプリの見本（事務所の既定値の removedSamples。0247 の 2026-12-03 の追記）は入れない（その見本を直した版も、出していないセットと同じく出さない）
    */
-  const shownSets = useMemo(() => shownSampleSets(SAMPLE_SETS, featureStatus, officeSettings.features).map((set) => ({ ...set, samples: set.samples.filter((d) => households.includes(d)) })), [featureStatus, officeSettings.features, households]);
+  const shownSets = useMemo(
+    () => shownSampleSets(SAMPLE_SETS, featureStatus, officeSettings.features).map((set) => ({ ...set, samples: set.samples.filter((d) => households.includes(d) && !isRemovedSample(officeSettings, set.id, d.id)) })),
+    [featureStatus, officeSettings.features, officeSettings.removedSamples, households],
+  );
+  /** 削除したアプリの見本のうち、今出すセットにある物（世帯の一覧の「削除したファイナンシアの見本を戻す」の数。0247 の 2026-12-03 の追記） */
+  const removedShown = useMemo(
+    () => (officeSettings.removedSamples ?? []).filter((r) => shownSampleSets(SAMPLE_SETS, featureStatus, officeSettings.features).some((set) => set.id === r.set && set.samples.some((d) => d.id === r.id && households.includes(d)))),
+    [featureStatus, officeSettings.features, officeSettings.removedSamples, households],
+  );
   const shownDemos = useMemo(() => shownSets.flatMap((set) => set.samples), [shownSets]);
   /**
    * カスタム層の説明の文（0016 の追記 2026-11-02）: 本体が確かめた状態。画面に当てるのは、FP が承認した中身から本体が作った文だけ
@@ -1159,6 +1170,8 @@ export function App() {
       workRef.current = w;
       shownRef.current = shownKeys;
       setClosed(false);
+      // 見本を開くたびに、閉じた見本の帯をまた出す
+      setSampleBandClosed(false);
       // 元に戻すの履歴はその世帯のもの。開いた直後の状態は履歴に積まない
       if (keepHistory) history.select(historyKey);
       else if (history.reset(historyKey) && resetNote !== undefined) say(resetNote);
@@ -1528,12 +1541,13 @@ export function App() {
     if (host === null || households.length === 0 || !storeChecked || !officeLoaded || initialOnce.current) return;
     initialOnce.current = true;
     // 開発用の入口（#household=）は、出していないセットの見本も開く（保存しない。合算BS は activeExtensions の条件のまま）
-    const id = initial.household === "blank" ? BLANK : initial.household !== undefined && households.some((h) => h.id === initial.household) ? initial.household : (firstSampleId(shownDemos) as string);
+    // 見本をすべて削除していれば（0247 の 2026-12-03 の追記）、見本を開かずに世帯の一覧を出す
+    const id = initial.household === "blank" ? BLANK : initial.household !== undefined && households.some((h) => h.id === initial.household) ? initial.household : firstSampleId(shownDemos);
     // 開発用の入口で開いた見本は、変えても直した版を作らない（画面の確かめとテストの結果が、前に動かした中身に左右されないように。0247 の5）
     const dev = initial.household !== undefined || initial.selfcheck || initial.seed === true || initial.documents !== undefined;
     const ready = storeStatus?.state === "ready";
     const pick = startPick({ dev, lastOpened: ready ? storeStatus.lastOpened : null, openLast: opensLast(officeSettingsRef.current), firstRun: ready && storeStatus.firstRun });
-    if (pick.kind === "closed") {
+    if (pick.kind === "closed" || (pick.kind === "sample" && id === undefined)) {
       setClosed(true);
       setHhTab("customers");
       void refreshStore();
@@ -1541,9 +1555,9 @@ export function App() {
     } else if (pick.kind === "stored")
       void openStored(pick.id).catch((e: unknown) => {
         setHhError(openMessage(codeOf(e)));
-        void open(id, initial.levers);
+        if (id !== undefined) void open(id, initial.levers);
       });
-    else void open(id, initial.levers, dev);
+    else if (id !== undefined) void open(id, initial.levers, dev);
   }, [host, households, shownDemos, open, openStored, initial, storeChecked, storeStatus, officeLoaded]);
 
   // 自動保存: 保存した世帯の現状・案・帯の並び・足した項目・表示の設定が変わったら、少し待って保存する。直した版をまだ作っていないセットの見本は、
@@ -1724,6 +1738,62 @@ export function App() {
         const b = currentBody();
         if (b !== null) autosaver.current?.reset(b);
       }
+    }
+  };
+
+  /**
+   * アプリの見本（ファイナンシアの見本など）を削除する（世帯の一覧の見本の行の「削除」の確認で「削除する」を選んだ。0247 の 2026-12-03 の追記）:
+   * 直した版があれば、最初の状態に戻すと同じ消し方で消す（変えた内容は消える）。それから事務所の既定値の removedSamples に足して、見本の棚・
+   * 起動したときに開く見本から外す（この PC の設定。「削除したファイナンシアの見本を戻す」で最初の状態で戻る）。開いていたら、残りの最初の見本を開く
+   * （残りが無ければ世帯を閉じる）。失敗したら知らせの文を返す
+   */
+  const removeAppSample = async (item: ShelfItem): Promise<string | null> => {
+    if (host === null || item.kind !== "app") return null;
+    const editedId = item.edited?.id ?? null;
+    const isOpen = editedId !== null ? storedRef.current?.id === editedId : storedRef.current === null && openedRef.current?.demo?.id === item.id;
+    try {
+      if (isOpen) {
+        // 消す見本の自動保存を止める（消した後に書かない・直した版を作らない）
+        autosaver.current?.reset(null);
+        pendingSample.current = null;
+        setSamplePending(null);
+      }
+      if (editedId !== null) {
+        await host.store.sampleReset(editedId);
+        savedBodies.current.delete(editedId);
+        history.drop(`stored:${editedId}`);
+      }
+      const next = withRemovedSample(officeSettingsRef.current, item.group, item.id);
+      await host.office.putDefaults(next as unknown as Record<string, unknown>);
+      putOfficeSettings(next);
+      setStoredSamples(await host.store.listSamples());
+      if (isOpen) {
+        storedRef.current = null;
+        setStoredInfo(null);
+        const first = firstSampleId(shownDemos.filter((d) => d.id !== item.id));
+        if (first !== undefined) await open(first);
+        else await closeOpened();
+      }
+      say(`見本「${item.baseName ?? item.name}」を削除しました。世帯の一覧の「見本」のタブの「削除したファイナンシアの見本を戻す」で、最初の状態で戻せます`);
+      return null;
+    } catch (e) {
+      if (isOpen && storedRef.current !== null && openedRef.current !== null) autosaver.current?.reset(bodyFor(openedRef.current, workRef.current, shownRef.current, dispRef.current, storedRef.current.carry));
+      return storeMessage(codeOf(e));
+    }
+  };
+  /** 削除したアプリの見本（今出すセットにある物）を戻す（最初の状態で棚に戻る。0247 の 2026-12-03 の追記）。失敗したら知らせの文を返す */
+  const restoreRemovedSamples = async (): Promise<string | null> => {
+    if (host === null) return null;
+    const n = removedShown.length;
+    if (n === 0) return null;
+    try {
+      const next = withRestoredSamples(officeSettingsRef.current, (r) => removedShown.some((x) => x.set === r.set && x.id === r.id));
+      await host.office.putDefaults(next as unknown as Record<string, unknown>);
+      putOfficeSettings(next);
+      say(`削除したファイナンシアの見本を${n}件戻しました（最初の状態です）`);
+      return null;
+    } catch (e) {
+      return storeMessage(codeOf(e));
     }
   };
 
@@ -3561,39 +3631,27 @@ export function App() {
             <span class="pl-sub">編集を始めるまで、この画面の変更は保存しません</span>
           </div>
         ) : null}
-        {sampleItem !== null && opened !== null && host !== null ? (
-          <div class="sample-band" role="status" data-sample-band={sampleItem.id} {...(editedOpen ? { "data-sample-edited": "" } : {})}>
-            <span>
-              <b>
-                見本「{sampleItem.name}」
-              </b>
-              （{shapeText(sampleItem.family, sampleItem.age)}・架空）を開いています。{SAMPLE_BAND_TEXT}
-            </span>
-            {storeStatus?.state === "ready" && storeUnavailable === null ? (
-              <>
-                <button type="button" class="btn small" onClick={() => void guard(() => persistCurrent(defaultCategory(categories)))} {...(sampleItem.kind === "app" ? { title: APP_SAMPLE_MEMO_TEXT } : {})} data-band-customer>
-                  この見本をもとに顧客を作る
-                </button>
-                <button type="button" class="link-btn" onClick={() => void guard(async () => { const req = copyRequest(sampleItem, copyTaken(shelf)); if (req !== null) await persistCurrent(undefined, req); })} title={COPY_SAMPLE_TITLE} data-band-copy>
-                  複製する
-                </button>
-                {editedOpen ? (
-                  <button type="button" class="btn small" onClick={() => setSampleReset({ item: storedInfo !== null ? { ...sampleItem, edited: { id: storedInfo.id, stale: sampleItem.edited?.stale ?? false } } : sampleItem, busy: false, error: null })} data-band-reset>
-                    最初の状態に戻す
-                  </button>
-                ) : null}
-                {ownChangedOpen && storedInfo !== null ? (
-                  <>
-                    <button type="button" class="btn small" onClick={() => setSampleReset({ item: { ...sampleItem, kind: "own", id: storedInfo.id, changed: true }, busy: false, error: null })} data-band-reset>
-                      最初の状態に戻す
-                    </button>
-                    <button type="button" class="link-btn" onClick={() => setSampleSetInitial({ item: { ...sampleItem, kind: "own", id: storedInfo.id, changed: true }, busy: false, error: null })} data-band-set-initial>
-                      今の状態を最初の状態にする
-                    </button>
-                  </>
-                ) : null}
-              </>
-            ) : null}
+        {sampleItem !== null && opened !== null && host !== null && !sampleBandClosed ? (
+          <SampleBand
+            id={sampleItem.id}
+            name={sampleItem.name}
+            shape={shapeText(sampleItem.family, sampleItem.age)}
+            edited={editedOpen}
+            saves={sampleBlocked === null && storedInfo?.readOnly !== true}
+            onReset={
+              storeStatus?.state !== "ready" || storeUnavailable !== null
+                ? null
+                : editedOpen
+                  ? () => setSampleReset({ item: storedInfo !== null ? { ...sampleItem, edited: { id: storedInfo.id, stale: sampleItem.edited?.stale ?? false } } : sampleItem, busy: false, error: null })
+                  : ownChangedOpen && storedInfo !== null
+                    ? () => setSampleReset({ item: { ...sampleItem, kind: "own", id: storedInfo.id, changed: true }, busy: false, error: null })
+                    : null
+            }
+            onCreate={storeStatus?.state === "ready" && storeUnavailable === null ? () => void guard(() => persistCurrent(defaultCategory(categories))) : null}
+            {...(sampleItem.kind === "app" ? { createTitle: APP_SAMPLE_MEMO_TEXT } : {})}
+            onSetInitial={storeStatus?.state === "ready" && storeUnavailable === null && ownChangedOpen && storedInfo !== null ? () => setSampleSetInitial({ item: { ...sampleItem, kind: "own", id: storedInfo.id, changed: true }, busy: false, error: null }) : null}
+            onClose={() => setSampleBandClosed(true)}
+          >
             {sampleBlocked !== null ? (
               <span class="pl-sub sample-band-note" data-sample-band-blocked>
                 {storeMessage(sampleBlocked)}。数字を変えても、この見本には残りません。
@@ -3616,7 +3674,7 @@ export function App() {
                 {SAMPLE_STALE_TEXT}
               </span>
             ) : null}
-          </div>
+          </SampleBand>
         ) : null}
         {host !== null ? (
           <HouseholdDrop open={hhOpen} onClose={closeHousehold}>
@@ -3706,6 +3764,9 @@ export function App() {
                   await persistCurrent(undefined, req);
                 })
               }
+              onRemoveSample={removeAppSample}
+              removedCount={removedShown.length}
+              onRestoreRemoved={restoreRemovedSamples}
               onUpdateSample={async (id, name, traits, family, age) => {
                 try {
                   await host.store.updateSample(id, name, traits, family, age, RESERVED_SAMPLE_NAMES);
@@ -4423,8 +4484,13 @@ export function App() {
           keptSamples={featureSetEdits}
           shared={officeStatus?.state === "member"}
           {...(typeof officeSettingsOpen === "string" ? { initialPage: officeSettingsOpen } : {})}
-          onSave={async (v) => {
-            // 全部の画面をまとめて保存する（0261）。推定の値（0111）が変わったときは、推定の目安と計算の要求に入れて、開いている世帯を計算し直す
+          onSave={async (draft) => {
+            // 全部の画面をまとめて保存する（0261）。推定の値（0111）が変わったときは、推定の目安と計算の要求に入れて、開いている世帯を計算し直す。
+            // 削除したアプリの見本（パネルの画面には無い欄。0247 の 2026-12-03 の追記）は、パネルを開いた後に変わっていても今の値を残す
+            const { removedSamples: _drafted, ...rest } = draft;
+            void _drafted;
+            const removedNow = officeSettingsRef.current.removedSamples;
+            const v: OfficeSettings = removedNow !== undefined ? { ...rest, removedSamples: removedNow } : rest;
             const estimatesChanged = JSON.stringify(v.estimates ?? null) !== JSON.stringify(officeSettingsRef.current.estimates ?? null);
             await host.office.putDefaults(v as unknown as Record<string, unknown>);
             putOfficeSettings(v);
