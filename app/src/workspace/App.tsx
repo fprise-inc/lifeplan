@@ -37,7 +37,7 @@ import { withHouseholdValue } from "./ai/displayProposals.ts";
 import { applyDisplayValue, restoreDisplayValue } from "./office/displayProposals.ts";
 import { AiHouseholdCandidateBand, AiHouseholdCandidates } from "./ai/AiHouseholdCandidates.tsx";
 import { AiHearingBand, AiHearingPanel } from "./ai/AiHearingIssued.tsx";
-import { unseenCount } from "./hearing/aiHearing.ts";
+import { removeOnServerAll, unseenCount, type ServerHandle } from "./hearing/aiHearing.ts";
 import { useAiHearing } from "./hearing/useAiHearing.ts";
 import { AiHearingTemplateBand } from "./office/HearingTemplateProposals.tsx";
 import { approvalAt, noteMemo, withAiOrigin, type HouseholdKind, type ReadHousehold } from "./ai/households.ts";
@@ -51,7 +51,7 @@ import { ContingencyEngine } from "./contingency/engine.ts";
 import { ContingencyTab, type ContingencyUi } from "./contingency/ContingencyTab.tsx";
 import { HearingTools } from "./hearing/HearingTools.tsx";
 import { accepting, ARRIVAL_INTERVAL_MS, checkArrivals, listSummary, onArrivals, pendingCount, pendingMark, webLog } from "./hearing/web.ts";
-import { askFocus, checkUnopened, HEARING_ARRIVAL_TODO, hearingBellItems, peekedLive, type PeekCache } from "./hearing/bell.ts";
+import { askFocus, checkUnopened, HEARING_ARRIVAL_TODO, hearingBellItems, peekedLive, readPeeks, type PeekCache } from "./hearing/bell.ts";
 import { ReportTab } from "./report/ReportTab.tsx";
 import { runWireCheck } from "./report/wirecheck.ts";
 import { DisplaySettingsPanel } from "./DisplaySettingsPanel.tsx";
@@ -75,7 +75,7 @@ import { OfficeFieldsContext, OfficeNamesContext, OfficeTextsContext } from "./o
 import { wordingOf } from "./resultTexts.ts";
 import { customCenterNotice, estimateCenterNotice } from "./office/customNotice.ts";
 import { previewOfficeChange } from "./office/estimatePreview.ts";
-import type { AiDisplayCandidate, AiHearingTemplateCandidate, AiHouseholdCandidate, AiIssueReportCandidate, CustomTextsStatus } from "../engine/host.ts";
+import type { AiConsentInput, AiDisplayCandidate, AiHearingTemplateCandidate, AiHouseholdCandidate, AiIssueReportCandidate, CustomTextsStatus } from "../engine/host.ts";
 import { TEMPLATE_MAX, templateForSave } from "./hearing/selection.ts";
 import { OFFICIAL_EXTENSIONS } from "./extensions/official.ts";
 import { activeExtensions, demoExtValues, extensionChapters, extensionFieldEdit, extensionViews, featureOf, fitsHousehold, hasValues } from "./extensions/run.ts";
@@ -146,7 +146,7 @@ import { SnapshotTools } from "./snapshots/SnapshotTools.tsx";
 import { FpMenu, fpMenuGroups, fpMenuWithoutHousehold, officeShareText, storageText, type FpMenuAction } from "./header/FpMenu.tsx";
 import { reviewTiming } from "./tools/FpTools.tsx";
 import { formatYearMonth } from "./input/units.ts";
-import { describeSnap, sameSnap, useHistoryBook, type AppSnap } from "./undo/appHistory.ts";
+import { describeSnap, sameSnap, useHistoryBook, withoutInSnap, type AppSnap } from "./undo/appHistory.ts";
 import { reopenHistory, sameBodyContent } from "./undo/reopen.ts";
 import { version as APP_VERSION } from "../../package.json";
 import { installUndo, undoController } from "./undo/controller.ts";
@@ -1511,6 +1511,7 @@ export function App() {
       savedBodies.current.set(r.id, body);
       // 元に戻すの履歴は、作った世帯の履歴として続ける（開き直したときに続きから使う。0097）
       history.rename(`stored:${r.id}`);
+      if (stripped) history.rewrite(withoutInSnap((wh) => strippedForPersist(strip, wh)));
       autosaver.current?.reset(body, nowIso());
       setStoredList(await host.store.list());
       void host.store.listSamples().then(setStoredSamples, () => undefined);
@@ -1805,13 +1806,28 @@ export function App() {
     },
     [host, say, refreshStore],
   );
+  /** 完全削除した世帯の Web のヒアリングの依頼を、事務所データの画面の側の値から外す（useAiHearing の forget。下で入れる。0273） */
+  const forgetHearingRef = useRef<(id: string, fileRequestIds: readonly string[]) => Promise<ServerHandle[]>>(async () => []);
   const deleteStored = useCallback(
     async (id: string, confirm: string): Promise<string | null> => {
       if (host === null) return null;
       const isOpen = storedRef.current?.id === id;
+      // 世帯ファイルにある、受け付け中かもしれない Web のヒアリングの依頼（消した後に受け付けのサーバーからも消すため。0273）
+      const peeks = readPeeks(await host.store.peekHearing?.(id).catch(() => []));
+      const o = openedRef.current;
+      const live = isOpen && o !== null ? webLog(o.wh).filter((e) => e.state !== "cancelled" && e.closedAt === undefined) : [];
       try {
         if (isOpen) autosaver.current?.reset(null);
         await host.store.remove(id, confirm);
+        // 世帯に結び付いた依頼を事務所データ（画面の側の値）から外し、受け付けのサーバーからも消す（取り消しと同じ仕組み。つながらなくても止めない）
+        const fileIds = [...peeks.map((p) => p.requestId), ...live.map((e) => e.record.requestId)];
+        void forgetHearingRef.current(id, fileIds)
+          .catch(() => [] as ServerHandle[])
+          .then((office) => {
+            const servers = [...peeks, ...live.map((e) => ({ serverId: e.record.serverId, pickupToken: e.record.secrets.pickupToken })), ...office];
+            if (servers.length > 0 && host.hearingWeb !== undefined) return removeOnServerAll(servers, host.hearingWeb.call);
+          })
+          .catch(() => undefined);
         savedBodies.current.delete(id);
         history.drop(`stored:${id}`);
         if (isOpen) {
@@ -2244,6 +2260,7 @@ export function App() {
     saveNow,
     look: { name: branding.name ?? "", color: usesStandardColor(branding) || branding.color === undefined ? null : checkBase(branding.color).light },
   });
+  forgetHearingRef.current = aiHearing.forget;
   /** 「AI が発行した URL」を開く（上の帯の「確かめる」と、「発行した URL」の表の下・表の行の入口。まだ見ていない URL があれば見た印を付ける） */
   const openHearingPanel = () => {
     setHearingPanel(true);
@@ -3401,6 +3418,8 @@ export function App() {
         openedRef.current = n;
         setOpened(n);
       },
+      // 元に戻すの履歴の中の世帯からも外す（開き直したときに続きから使う履歴で、外した物が戻らないように。0275 の1）
+      forget: (f) => history.rewrite(withoutInSnap(f)),
       save: saveNow,
       message: (e) => storeMessage(codeOf(e)),
     });
@@ -3862,6 +3881,23 @@ export function App() {
                           onSave={edit}
                           customerNo={storedInfo !== null && storedInfo.sample === undefined ? storedInfo.customerNo : null}
                           aiIssued={{ store: aiHearing.store, householdId: openedId, readOnly: storedInfo?.readOnly === true, onOpen: openHearingPanel }}
+                          {...(storedInfo !== null && storedInfo.sample === undefined && !storedInfo.readOnly
+                            ? {
+                                // 外部AIへの提供に「同意しない」と答えた取り込みを承認した: 保存してから、正式の同意の記録に書く（0274）。
+                                // 書けなくても、本体の判定は取り込んだ答えを見て渡さない（AI との共有の画面で記録し直せる）
+                                onConsentRefused: (input: AiConsentInput) => {
+                                  const id = storedInfo.id;
+                                  void (async () => {
+                                    try {
+                                      if (!(await saveNow())) throw new Error("E_AI_NOT_SAVED");
+                                      setAiView(await host.ai.recordConsent(id, input));
+                                    } catch {
+                                      say("外部AIへの提供に「同意しない」と答えたことを、同意の記録に書けませんでした。この世帯は AI に渡しません。AI との共有の画面の「同意しなかったことを記録する」で記録してください");
+                                    }
+                                  })();
+                                },
+                              }
+                            : {})}
                           {...(host.hearingWeb !== undefined
                             ? {
                                 webProps: {

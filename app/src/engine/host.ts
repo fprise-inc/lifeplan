@@ -620,7 +620,10 @@ export type AiBulkBlock = "refused" | "withdrawn" | "noBasis" | "sample" | "notS
 
 /** まとめて渡す確かめ・結果（0248）。ready は確かめでは渡せる世帯、渡した後は渡した世帯（alias は渡した後だけ） */
 export interface AiBulkOutcome {
-  ready: { id: string; customerNo: string; basis: AiUse; alias: string | null; notes?: AiUse; notesShared?: boolean }[];
+  /**
+   * combinedBs: 合算BS の会社の数字も AI が読めるか（0274。渡す前の確認では今渡すと読める世帯、渡した後は渡した時に読めた共有。無い本体は false と同じ）
+   */
+  ready: { id: string; customerNo: string; basis: AiUse; alias: string | null; notes?: AiUse; notesShared?: boolean; combinedBs?: boolean }[];
   already: { id: string; customerNo: string }[];
   /** households の name は見本の世帯だけ（見本は番号を持たないので、名前で出す。0247） */
   blocked: { reason: AiBulkBlock; households: { id: string; customerNo: string; name?: string }[] }[];
@@ -870,6 +873,11 @@ export interface AiHouseholdView {
   notesCount?: number;
   /** 今の説明文（版3）を出した日（YYYY-MM-DD）。これより前の日付の同意は、メモと面談の記録を含まない同意として記録する */
   explanationSince?: string;
+  /**
+   * ヒアリング（URL・Excel）で外部AIへの提供に「同意しない」と答えていて、その後に正式の「同意あり」を記録していない（0274）。
+   * このときは正式の記録にかかわらず渡せない（consentState は refused）。pending は受け取っただけで、まだ取り込んでいない答え
+   */
+  hearingRefused?: { decision: "refused"; at: string; requestId?: string; pending: boolean } | null;
 }
 
 /**

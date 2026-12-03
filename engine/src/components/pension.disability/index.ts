@@ -18,12 +18,16 @@
 //   事後重症（30条の2・厚生年金保険法47条の2）も当てない（附則9条の2の3・厚生年金保険法附則16条の3）が、この部品は障害認定日の障害だけを扱う
 // - 65歳になる前に老齢年金（繰上げ・特別支給の老齢厚生年金）と障害年金の両方を受けられる月は一方だけ（一人一年金。国民年金法20条・
 //   附則9条の2の4、厚生年金保険法38条・附則17条）: 65歳からと同じ手取りの見積もり（65歳未満の公的年金等控除）で多い方を選ぶ
+// - 改訂6（0276）: 障害厚生年金の報酬比例を SDK の employeeAccrualBefore で計算する。見込額だけの記録（65歳までの加入を含む額）は働き方の期間から
+//   推計し、50歳以上の定期便は障害認定日の翌月から60歳までの見込みの分を引き、加入月数を入れていない記録には300月のみなしをかけない
+//   （前は見込額や今の年金額に「300÷月数」を掛けて十数倍になっていた）
 import {
   addMonths,
   ageMonth,
   bracketFor,
   childrenOf,
   defineComponent,
+  employeeAccrualBefore,
   evenMonthPayments,
   fiscalYearOf,
   fiscalYearStart,
@@ -82,7 +86,6 @@ const T = {
   rtP: "residentTax.incomeLevy.prefecturalRate",
 };
 type Combination = "disability" | "oldAge" | "disabilityBasicOldAgeEmployee";
-const SPLIT_2003 = monthIndex(2003, 4);
 const DEN = 1000000000000n;
 
 function revisionTable(rv: RevisionOutput, series: "rate" | "employee" | "newAward"): (fy: number) => Rate {
@@ -96,7 +99,7 @@ export default defineComponent<{ member: string }, DisabilityPensionOutput>({
   id: "pension.disability",
   title: "障害年金（障害基礎年金・障害厚生年金）",
   contract: "1.1",
-  revision: 5,
+  revision: 6,
   requires: { "contingency.event": ">=1 <2", "pension.record": ">=1 <2", "pension.revision": ">=1 <2", "pension.oldAgeBase": ">=1 <2" },
   params: [...Object.values(P), ...Object.values(T)],
   reads: ["member.kind", "member.birth", "relation.type", "relation.a", "relation.b", "relation.from", "relation.to", "relation.parent", "relation.child"],
@@ -129,20 +132,10 @@ export default defineComponent<{ member: string }, DisabilityPensionOutput>({
     const employeeOk = rec.months.some((x) => x.month === ev.month && x.employee);
     const basicOk = g <= 2 && D < N;
     if (!employeeOk && !basicOk) return empty;
-    // 報酬比例（障害認定日の月までの記録）
-    const recMonths = rec.months.filter((x) => parseYm(x.month) <= RC);
-    const empMonths = rec.employeeMonths + recMonths.filter((x) => x.employee).length;
-    let num = BigInt(rec.amounts.employee ?? 0) * DEN;
-    for (const x of recMonths) {
-      if (!x.accrues || x.remuneration <= 0) continue;
-      const m = parseYm(x.month);
-      const r = at0.paramRate(m < SPLIT_2003 ? P.pre : P.post) ?? RATE_ZERO;
-      const deflate = m < base ? RATE_ONE : ctx.rate.div(EK, E(fiscalYearOf(m)));
-      const f = ctx.rate.fraction(ctx.rate.mul(r, deflate));
-      num += (BigInt(x.remuneration) * f.num * DEN) / f.den;
-    }
-    const deemed = at0.paramCount(P.deemed) ?? 300;
-    if (empMonths > 0 && empMonths < deemed) num = (num * BigInt(deemed)) / BigInt(empMonths);
+    // 報酬比例（障害認定日の月までの記録。300月に満たなければ300月とみなす）。見込額だけの記録は働き方の期間からの推計、50歳以上の定期便は
+    // 障害認定日の翌月から60歳までの見込みを引き、加入月数を入れていない記録には300月のみなしをかけない（SDK の employeeAccrualBefore。改訂6）
+    const deflate = (m: MonthIndex): Rate => (m < base ? RATE_ONE : ctx.rate.div(EK, E(fiscalYearOf(m))));
+    const num = employeeOk ? employeeAccrualBefore(ctx, at0, rec, X, addMonths(RC, 1), at0.paramCount(P.deemed) ?? 300, deflate) : 0n;
     const kids = childrenOf(members, relations, X);
     const childUntil = new Map(kids.map((c) => [c.id, ageMonth(ctx, m0, P.childAge, c.id)]));
     const spouseUntil = new Map<string, MonthIndex>();

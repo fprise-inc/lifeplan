@@ -28,6 +28,11 @@ export interface AppSnap<W extends WorkLike = WorkLike> {
   follow?: readonly string[];
 }
 
+/** 履歴の1つの状態の世帯を f で置き換える関数（UndoHistory.map に渡す。0275 の1） */
+export function withoutInSnap(f: (wh: WorkingHousehold) => WorkingHousehold): <T extends { wh: WorkingHousehold }>(s: T) => T {
+  return (s) => ({ ...s, wh: f(s.wh) });
+}
+
 /** 中身（世帯・帯・保存していない変更・表示の設定）が同じか。選んだ案・基準の案は見ない */
 export function sameSnap(a: AppSnap, b: AppSnap): boolean {
   return deepEqual(a.wh, b.wh) && deepEqual(a.work.drafts, b.work.drafts) && deepEqual(a.work.band, b.work.band) && deepEqual(a.settings, b.settings) && deepEqual(a.bs, b.bs) && deepEqual(a.follow ?? [], b.follow ?? []);
@@ -118,6 +123,15 @@ export function useHistoryBook<S>(opts: HistoryBookOptions<S>, c: UndoController
     c.changed();
   }, []);
 
+  /**
+   * 開いている世帯の履歴の中の状態をすべて f で置き換える（世帯から外した物〔メモと面談の履歴など〕が、元に戻す・やり直すで戻らないように。
+   * 置き換えて変わらなくなった1件は消す。0275 の1）
+   */
+  const rewrite = useCallback((f: (s: S) => S) => {
+    book.current?.current?.map(f);
+    c.changed();
+  }, []);
+
   /** 開いている世帯を閉じた（0270）: どの世帯の履歴も捨てる */
   const clear = useCallback(() => {
     book.current?.clear();
@@ -140,7 +154,7 @@ export function useHistoryBook<S>(opts: HistoryBookOptions<S>, c: UndoController
     c,
   );
 
-  return useMemo(() => ({ track, reset, select, rename, drop, clear }), [track, reset, select, rename, drop, clear]);
+  return useMemo(() => ({ track, reset, select, rename, drop, clear, rewrite }), [track, reset, select, rename, drop, clear, rewrite]);
 }
 
 /** 拡張の束の入力欄の値が変わったときの名前（宣言の label。例: 会社の数字（合算BS）。0114 の4） */

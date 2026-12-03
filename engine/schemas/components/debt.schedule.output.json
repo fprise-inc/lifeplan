@@ -23,13 +23,17 @@
     "firstPayment": { "$ref": "urn:financia:schema:common#/$defs/yearMonth" },
     "payoff": { "oneOf": [{ "type": "null" }, { "$ref": "urn:financia:schema:common#/$defs/yearMonth" }] },
     "interest": {
-      "description": "年ごとの利息（計算基準月から。約束の版 1.2 の任意の欄。0028）",
+      "description": "年ごとの利息（amount は計算基準月から。約束の版 1.2 の任意の欄。0028）。beforeBase は計算基準年の2年前の1月から計算基準月の前の月までの利息（約束の版 1.7 の任意の欄。不動産所得の必要経費。0277）",
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
         "required": ["year", "amount"],
-        "properties": { "year": { "$ref": "urn:financia:schema:common#/$defs/year" }, "amount": { "$ref": "urn:financia:schema:common#/$defs/nonNegativeYen" } }
+        "properties": {
+          "year": { "$ref": "urn:financia:schema:common#/$defs/year" },
+          "amount": { "$ref": "urn:financia:schema:common#/$defs/nonNegativeYen" },
+          "beforeBase": { "$ref": "urn:financia:schema:common#/$defs/nonNegativeYen" }
+        }
       }
     },
     "refinances": {

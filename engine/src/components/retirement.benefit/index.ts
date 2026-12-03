@@ -18,6 +18,11 @@
 //   終えるときも、按分の分母は予定の勤続期間（overlay.ts が勤続期間を書いておく。前は按分が効かず見込み額を全額出した）
 // - 受け取る時期が決まらない（受け取る時期・勤続期間が無く、勤め先の働き方の期間が無いか終わりが無い）一時金・年金は払わず、
 //   知らせ N_INPUT_REQUIRED（retirementBenefit.paidAt）を出す（改訂3。前は黙って払わなかった。0163）
+// - 改訂5（0277）:
+//   - 受け取る月は分かるが勤続期間が分からない（勤続期間も勤め先の働き方の期間も無い）一時金は、知らせ N_INPUT_REQUIRED
+//     （retirementBenefit.service）を出す。退職所得の税は勤続期間の無い一時金として計算する（tax.retirementIncome が短期退職手当等にしない）
+//   - 国民年金基金の掛金（fundPaid）は計算基準年の2年前の1月から数える（前年・前々年の社会保険料控除と、計算基準年の計算基準月より前の月の
+//     控除のため）。お金の動き（cf.taxSi.pension.fund）は今までどおり計算基準月から
 import {
   addMonths,
   boxValue,
@@ -26,6 +31,7 @@ import {
   parseYm,
   spousesAt,
   formatYm,
+  monthIndex,
   monthOf,
   yearOf,
   yen,
@@ -65,7 +71,7 @@ export default defineComponent<{ member: string }, RetirementBenefitOutput>({
   id: "retirement.benefit",
   title: "退職給付（退職一時金・DB・公務員・国民年金基金・役員退職慰労金）",
   contract: "1.0",
-  revision: 4,
+  revision: 5,
   requires: { "contingency.event": ">=1 <2" },
   params: Object.values(P),
   reads: [
@@ -112,6 +118,7 @@ export default defineComponent<{ member: string }, RetirementBenefitOutput>({
       const relations = ctx.list<RelationInput>("relation");
       heir = spousesAt(ctx, relations, member, death)[0] ?? childrenOf(ctx.list<MemberInput>("member"), relations, member)[0]?.id ?? member;
     }
+    const calcStart = monthIndex(yearOf(base) - 2, 1);
     const flows: Flow[] = [];
     const receipts: RetirementReceipt[] = [];
     const annuities: AnnuityPayment[] = [];
@@ -131,7 +138,7 @@ export default defineComponent<{ member: string }, RetirementBenefitOutput>({
         const from = ctx.time.resolve(b.contributions.from);
         const to0 = b.contributions.to === undefined || b.contributions.to === null ? end : ctx.time.resolve(b.contributions.to);
         const to = death !== null && death < to0 ? death : to0;
-        for (let m = from < base ? base : from; m <= to && m <= end; m = addMonths(m, 1)) {
+        for (let m = from < calcStart ? calcStart : from; m <= to && m <= end; m = addMonths(m, 1)) {
           if (b.contributions.monthly <= 0) break;
           fundPaid.push({ ym: formatYm(m), amount: b.contributions.monthly, object: b.id });
           push(m, "cf.taxSi.pension.fund", b.contributions.monthly, b.id, "retirement.benefit.fundContribution");
@@ -175,6 +182,8 @@ export default defineComponent<{ member: string }, RetirementBenefitOutput>({
       const lumpPart = method === "lumpSum" ? total : method === "mixed" ? ctx.money.mulRate(total, ctx.rate.of(b.receipt?.lumpShare ?? "0"), "conv.retirement.annuity") : yen(0);
       // 受け取る時期が決まらない（勤め先の働き方の期間が無い・終わりが無い。受け取る時期も勤続期間も無い）一時金は、黙って落とさず知らせる（0163）
       if (lumpPart > 0 && paidAt === null) ctx.notice("N_INPUT_REQUIRED", [b.id, "retirementBenefit.paidAt"]);
+      // 勤続期間が分からない一時金（受け取る月だけ）: 勤続期間の無い一時金として税を計算し、知らせる（改訂5。0277）
+      if (lumpPart > 0 && paidAt !== null && sFrom === null) ctx.notice("N_INPUT_REQUIRED", [b.id, "retirementBenefit.service"]);
       if (lumpPart > 0 && paidAt !== null) {
         push(paidAt, LUMP_ROW[b.kind] ?? "cf.income.lumpSum.retirement", lumpPart, b.id, `retirement.benefit.lumpSum.${b.kind}`);
         receipts.push({

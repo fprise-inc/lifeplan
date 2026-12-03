@@ -16,6 +16,9 @@
 //   住民税は所得割の率（市町村民税・道府県民税。100円未満切り捨て）
 // - 「退職所得の受給に関する申告書」を出したものとして、支払いのたびに、それまでのその年の一時金を合わせた税額との差を源泉徴収・特別徴収する
 //   （支払いの月。確定申告での精算はしない）
+// - 改訂4（0277）: 勤続期間の分からない一時金（勤続期間の月が無い。retirement.benefit が知らせ N_INPUT_REQUIRED retirementBenefit.service を
+//   出す）を含む年は、短期退職手当等の扱いをしない（勤続5年以下と決まらないので。控除は勤続1年の分＝最低の80万円のまま）。前は勤続1年の
+//   短期退職手当等として、控除の後の300万円を超える部分を1/2にせず、税が大きく出た
 import {
   bracketFor,
   defineComponent,
@@ -78,7 +81,7 @@ export default defineComponent<{ member: string; year: number }, RetirementIncom
   id: "tax.retirementIncome",
   title: "退職所得の税（分離課税）",
   contract: "1.0",
-  revision: 3,
+  revision: 4,
   requires: { "retirement.receipts": ">=1 <2" },
   params: Object.values(P),
   reads: [],
@@ -162,7 +165,9 @@ export default defineComponent<{ member: string; year: number }, RetirementIncom
         if (shortLimit === null || x <= shortLimit) return half(x);
         return half(shortLimit) + (x - shortLimit);
       };
-      const isShort = shortMax !== null && years <= shortMax;
+      // 勤続期間の分からない一時金があれば短期退職手当等にしない（改訂4）
+      const unknownService = set.some((r) => serviceMonths(r).length === 0);
+      const isShort = !unknownService && shortMax !== null && years <= shortMax;
       let income: number;
       if (specified.length === 0) {
         const x = Math.max(0, revenue - deduction);

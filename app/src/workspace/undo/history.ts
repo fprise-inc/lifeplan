@@ -108,6 +108,16 @@ export class UndoHistory<S> {
     this.done = [];
     this.undone = [];
   }
+
+  /**
+   * 履歴の中の状態（変える前・変えた後）をすべて f で置き換える。置き換えた後に変える前と変えた後が同じになった1件は消す
+   * （世帯からメモと面談の履歴を外したときに、元に戻すで外した物が戻らないように。0275 の1）
+   */
+  map(f: (s: S) => S): void {
+    const each = (list: Entry<S>[]) => list.map((e) => ({ ...e, before: f(e.before), after: f(e.after) })).filter((e) => !this.same(e.before, e.after));
+    this.done = each(this.done);
+    this.undone = each(this.undone);
+  }
 }
 
 /** 世帯ごとの履歴。世帯を切り替えても、ほかの世帯の操作は戻さない */

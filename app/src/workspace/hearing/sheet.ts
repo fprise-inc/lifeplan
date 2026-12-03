@@ -10,6 +10,7 @@ import type { EngineRequest as HearingEngineRequest } from "../../../../hearing/
 import { fillsByEstimate } from "../../../../hearing/src/estimates.ts";
 import { addMonths } from "../../../../hearing/src/months.ts";
 import type { EngineRequest, Household, Member } from "../../engine/types.ts";
+import type { AiConsentInput } from "../../engine/host.ts";
 import { ITEM_LABELS } from "../../generated/labels.ts";
 import { followedEndYear, withEndYearChoice, type WorkingHousehold } from "../input/household.ts";
 import { fillEducation } from "../input/fill.ts";
@@ -1255,6 +1256,21 @@ export function applyImport(wh: WorkingHousehold, view: ImportView, selected: Re
   // 答えた持ち家の買った値段は、入力の画面で書いたときと同じく、時点を住み始めにそろえて固定資産税の目安を入れる（0176 の追記 2026-11-09）
   filled = afterOwnedHomeImport(filled, wh.request.input.household, purchasedHomes(chosen, ids));
   return { wh: filled, added, replaced, skipped };
+}
+
+/**
+ * 取り込みの答えで、外部AIへの提供に「同意しない」と答えていたら、正式の同意の記録（本体の ai_consent_record）に書く入力（0274）。
+ * 取り方はヒアリングシートの同意欄、日付はお客さまが送った日（Web。読めなければ・Excel は今日。今日より後にはしない）。FP は取り込みの画面で
+ * 答えを見て承認しているので、FP の確認は付ける。答えが無い・「同意する」なら null（下書きの同意だけでは渡せる理由にしない。0172）
+ */
+export function externalAiRefusal(view: Pick<ImportView, "consents">, sentAt: string | null, now: Date = new Date()): AiConsentInput | null {
+  if (!view.consents.some((c) => c.kind === "externalAi" && c.decision === "refused")) return null;
+  const p = (n: number) => String(n).padStart(2, "0");
+  const day = (d: Date) => `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  const today = day(now);
+  const sent = sentAt === null ? null : new Date(sentAt);
+  const on = sent !== null && !Number.isNaN(sent.getTime()) ? day(sent) : today;
+  return { decision: "refused", obtainedOn: on > today ? today : on, method: "hearingSheet", noTrainingConfirmed: false, fpConfirmed: true };
 }
 
 /** 承認の日時（時差つきの ISO 8601。秒まで。計算エンジンの approval.at の形） */

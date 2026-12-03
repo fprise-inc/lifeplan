@@ -32,6 +32,9 @@ pub enum CombinedState {
     NoExecutive,
     /// 会社の数字が入っていない
     NoCompany,
+    /// 今は出す条件を満たすが、FP が世帯を AI に渡した時には満たしていなかった（渡した後に会社の数字を入れた・事務所の印を付けた）。
+    /// FP が渡すときに「会社の数字も渡す」と知らされていないので、取り消して渡し直すまで読ませない（0274）
+    ChangedAfterShare,
 }
 
 impl CombinedState {
@@ -42,6 +45,7 @@ impl CombinedState {
             CombinedState::OfficeOff => "officeOff",
             CombinedState::NoExecutive => "noExecutive",
             CombinedState::NoCompany => "noCompany",
+            CombinedState::ChangedAfterShare => "changedAfterShare",
         }
     }
 }

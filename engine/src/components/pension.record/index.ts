@@ -10,6 +10,9 @@
 //   作成時点で厚生年金に入っていなかった人は、作成の後60歳までの厚生年金の月も報酬比例に足す（見込額に入っていない）
 // - 1986年3月以前に第3号と判定した月（第2号の配偶者に扶養される月）は、第3号の制度が無く、任意加入しなければ合算対象期間なので、
 //   老齢基礎年金の額の月数に入れず、受給資格期間にだけ数える（昭和60年改正法附則8条5項1号）
+// 改訂8（0276）: 約束の版 1.2。見込額だけの記録は、記録の時点までの厚生年金の月を働き方の期間から推計して estimatedBefore に返す（見込額は65歳までの
+//   加入を含むので、遺族厚生年金・障害厚生年金の死亡・障害認定日の月までの報酬比例に使えない）。50歳以上の定期便で作成時点に厚生年金に入っていた人は、
+//   見込額に入っている作成の後60歳までの月の報酬（作成時点の報酬の近似）を projectedRemuneration に返す（死亡・障害認定日の月より後の分を引くため）
 import {
   addMonths,
   addYen,
@@ -60,8 +63,8 @@ const DEFAULT_BONUS_MONTHS = [6, 12];
 export default defineComponent<{ member: string }, RecordOutput>({
   id: "pension.record",
   title: "公的年金の加入の記録",
-  contract: "1.1",
-  revision: 7,
+  contract: "1.2",
+  revision: 8,
   requires: { "pension.category": ">=1 <2", "socialInsurance.coverage": ">=1 <2", "socialInsurance.employeeStatus": ">=1 <2", "pension.revision": ">=1 <2" },
   params: [UNTIL60, FROM20, PRE, POST, ROUND, REVAL, MIDDLE_MALE, MIDDLE_FEMALE, STD, BONUS_LIMIT],
   reads: [
@@ -130,12 +133,15 @@ export default defineComponent<{ member: string }, RecordOutput>({
     const months: RecordMonth[] = [];
     // 1986年3月以前の第3号の月（合算対象期間。受給資格期間にだけ数える。改訂7）
     let qualifyingOnly = 0;
+    // 見込額だけの記録の、記録の時点までの厚生年金の月（働き方の期間からの推計。遺族厚生年金・障害厚生年金の報酬比例に使う。改訂8）
+    const estimatedBefore: RecordMonth[] = [];
     for (const s of status) {
       const m = parseYm(s.month);
-      if (asOf !== null && m <= asOf) continue;
+      const pastAsOf = asOf !== null && m <= asOf;
+      if (pastAsOf && kind !== "projection") continue;
       const c = cats.get(s.month);
       if (c?.category === "3" && m < SINCE_1986) {
-        qualifyingOnly++;
+        if (!pastAsOf) qualifyingOnly++;
         continue;
       }
       const basic = c?.basic === true;
@@ -153,6 +159,10 @@ export default defineComponent<{ member: string }, RecordOutput>({
         remuneration = estimateOf(s.employer, m < SPLIT_2003);
       }
       if (!basic && !employee) continue;
+      if (pastAsOf) {
+        if (employee) estimatedBefore.push({ month: s.month, basic, employee, employee2059: employee && basic && m >= SINCE_1961, remuneration, accrues: false });
+        continue;
+      }
       // 50歳以上の定期便の見込額には60歳までの加入が入っているので、作成時点で厚生年金に入っていた人は、報酬比例に足すのは60歳から
       const accrues = employee && (kind !== "statementOver50" || m >= until60 || !employeeAtAsOf) && kind !== "projection";
       months.push({ month: s.month, basic, employee, employee2059: employee && basic && m >= SINCE_1961, remuneration, accrues });
@@ -167,6 +177,7 @@ export default defineComponent<{ member: string }, RecordOutput>({
     const c1 = { known: false, paid: 0, exemptQuarter: 0, exemptHalf: 0, exemptThreeQuarters: 0, exemptFull: 0, deferred: 0, pre2009: { exemptQuarter: 0, exemptHalf: 0, exemptThreeQuarters: 0, exemptFull: 0 } };
     const SINCE_2009 = monthIndex(2009, 4);
     let middleFrom: MonthIndex | null = null;
+    let projectedRemuneration: Yen | null = null;
     let employeeFromMiddleAge = 0;
     if (rec === undefined) {
       ctx.notice("N_ESTIMATED", ["pensionRecord", member]);
@@ -302,6 +313,7 @@ export default defineComponent<{ member: string }, RecordOutput>({
       if (over50 && employeeAtAsOf && amounts.employee !== null && asOf !== null) {
         const insured = new Set(months.filter((x) => x.employee).map((x) => x.month));
         const r0 = estimateOf(atAsOf.employer as string, asOf < SPLIT_2003);
+        projectedRemuneration = r0;
         const last = until60 <= ctx.time.end ? addMonths(until60, -1) : ctx.time.end;
         const DEN = 1000000000000n;
         let num = 0n;
@@ -336,6 +348,8 @@ export default defineComponent<{ member: string }, RecordOutput>({
       months,
       category1: c1,
       ...(rec?.kind === "history" && middleFrom !== null ? { employeeFromMiddleAge } : {}),
+      ...(kind === "projection" ? { estimatedBefore } : {}),
+      ...(projectedRemuneration !== null ? { projectedRemuneration } : {}),
     };
   },
 });
