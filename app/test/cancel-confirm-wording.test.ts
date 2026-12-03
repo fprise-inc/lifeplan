@@ -226,6 +226,10 @@ describe("「やめる」のままにする所（消す・外す・捨てる・�
       "workspace/store/LeaveDialog.tsx": 1,
       // 世帯の一覧の「削除」の確認（顧客の世帯・見本で同じ。0013 の追記 2026-12-03）
       "workspace/store/HouseholdPanel.tsx": 1,
+      // 名前を打たせる確認（同期フォルダの PC を外す・このPCの中へ戻す・事務所のメンバーを外す）。世帯の削除の確認と同じ「やめる」
+      // （共有をやめる確認は「やめない」のまま。0013 の 2026-12-03 の追記）
+      "workspace/store/StoragePanel.tsx": 2,
+      "workspace/store/OfficePanel.tsx": 1,
       // 見本を最初の状態に戻す確認画面（直した中身を消す）・今の状態を最初の状態にする確認画面（前の最初の状態に戻せなくなる。0247 の6）・
       // アプリの見本を削除する確認（「削除する」「やめる」。0247 の 2026-12-03 の追記）
       "workspace/store/SampleDialogs.tsx": 3,
