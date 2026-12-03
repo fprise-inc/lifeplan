@@ -1,7 +1,10 @@
 // 世帯を閉じる・起動したときに最後に開いた世帯を開くか（0270）
-import { h } from "preact";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { h, options, type VNode } from "preact";
 import { renderToString } from "preact-render-to-string";
 import { describe, expect, it } from "vitest";
+import { APP_DIR } from "../scripts/lib.ts";
 import { HouseholdNow } from "../src/workspace/header/HouseholdNow.tsx";
 import { LookPage } from "../src/workspace/office/LookPage.tsx";
 import { NO_FEATURES } from "../src/workspace/office/featureCodes.ts";
@@ -9,6 +12,7 @@ import { defaultsChangedOf, draftOf, pageChanges, settingsToSave } from "../src/
 import { DEFAULT_OFFICE_SETTINGS, isDefaultSettings, opensLast, readOfficeSettings, withOpenLast } from "../src/workspace/office/settings.ts";
 import { ClosedHousehold } from "../src/workspace/store/ClosedHousehold.tsx";
 import { CLOSED_TITLE, closedText, startPick } from "../src/workspace/store/closing.ts";
+import { DEFAULT_CATEGORIES } from "../src/workspace/store/numbering.ts";
 
 describe("起動したときに開くもの", () => {
   const base = { dev: false, firstRun: false };
@@ -47,11 +51,59 @@ describe("閉じる入口と、閉じた後の画面", () => {
     expect(html).toContain("この世帯を閉じる");
     expect(now()).not.toContain("data-close-household");
   });
-  it("閉じた後は、世帯の中身を出さずに世帯の一覧を開く入口だけ", () => {
-    const html = renderToString(h(ClosedHousehold, { onOpenList: () => undefined }));
+  /** 描いて、ボタンを data- の印で集める（押す処理を呼ぶため） */
+  const closedView = (props: Parameters<typeof ClosedHousehold>[0]) => {
+    const buttons = new Map<string, VNode<Record<string, unknown>>>();
+    const prev = options.vnode;
+    options.vnode = (v) => {
+      if (v.type === "button") for (const k of Object.keys(v.props as object)) if (k.startsWith("data-")) buttons.set(k, v as VNode<Record<string, unknown>>);
+      prev?.(v);
+    };
+    try {
+      return { html: renderToString(h(ClosedHousehold, props)), buttons };
+    } finally {
+      options.vnode = prev;
+    }
+  };
+  it("閉じた後は、世帯の中身を出さずに、世帯の一覧を開く入口と新しい世帯を作る入口だけ。説明の文は出さない", () => {
+    const { html } = closedView({ onOpenList: () => undefined, onCreate: () => undefined, categories: [] });
     expect(html).toContain(CLOSED_TITLE);
     expect(html).toContain("data-open-household-list");
     expect(html).toContain("世帯の一覧を開く");
+    expect(html).toContain("新しい世帯を作る");
+    expect(html).not.toContain("世帯の一覧から、開く世帯を選ぶか、新しく作ります。");
+    expect(html).not.toContain("<select");
+  });
+  it("「新しい世帯を作る」を押すと、世帯の一覧の「新規作成」と同じ処理で作る（区分を使わないときは区分なし）", () => {
+    const made: (string | undefined)[] = [];
+    const { buttons } = closedView({ onOpenList: () => undefined, onCreate: (c) => made.push(c), categories: [] });
+    (buttons.get("data-closed-create")?.props.onClick as () => void)();
+    expect(made).toEqual([undefined]);
+  });
+  it("区分を使う事務所: ボタンの左に区分の選択を出し、既定は一覧の「新しく作る」と同じ（C があれば C）", () => {
+    const made: (string | undefined)[] = [];
+    const { html, buttons } = closedView({ onOpenList: () => undefined, onCreate: (c) => made.push(c), categories: DEFAULT_CATEGORIES });
+    expect(html).toContain('aria-label="新しい世帯の区分"');
+    expect(html.indexOf("<select")).toBeLessThan(html.indexOf("data-closed-create"));
+    expect(html.indexOf("data-open-household-list")).toBeLessThan(html.indexOf("<select"));
+    (buttons.get("data-closed-create")?.props.onClick as () => void)();
+    expect(made).toEqual(["C"]);
+    // C の無い区分なら最初の区分
+    const other = closedView({ onOpenList: () => undefined, onCreate: (c) => made.push(c), categories: [{ code: "X", name: "その他" }, { code: "Y", name: "別" }] });
+    (other.buttons.get("data-closed-create")?.props.onClick as () => void)();
+    expect(made).toEqual(["C", "X"]);
+  });
+  it("作る入口が無いとき（保存先が無い・区分を使うかまだ決めていない）は、作るボタンも区分の選択も出さない", () => {
+    const { html } = closedView({ onOpenList: () => undefined, onCreate: null, categories: DEFAULT_CATEGORIES });
+    expect(html).toContain("data-open-household-list");
+    expect(html).not.toContain("data-closed-create");
+    expect(html).not.toContain("<select");
+  });
+  it("App は、世帯の一覧の「新規作成」と閉じた画面の「新しい世帯を作る」に同じ作る処理を渡す", () => {
+    const app = readFileSync(join(APP_DIR, "src/workspace/App.tsx"), "utf8");
+    expect(app).toContain("onCreate={(category) => createBlank(category)}");
+    expect(app).toContain("onCreate={host !== null && categoriesDecided ? (category) => createBlank(category, true) : null}");
+    expect(app).toMatch(/const createBlank = [\s\S]{0,200}open\(BLANK\)[\s\S]{0,80}persistCurrent\(category\)/);
   });
 });
 

@@ -195,7 +195,7 @@ export async function runInputCheck(dual: () => DualEngine | null, host: string)
     report.main = { verdict: text("[data-verdict]"), year: text(".sel-lbl") };
     await stage("main-after-input", report);
     // 空の世帯から
-    // 上の帯の「世帯」から「空から作る」（開発用のサーバーの保存はメモリの中だけ）
+    // 上の帯の「世帯」から「新規作成」（開発用のサーバーの保存はメモリの中だけ）
     document.querySelector<HTMLButtonElement>("[data-household-button]")?.click();
     await sleep(300);
     document.querySelector<HTMLButtonElement>("[data-create-blank]")?.click();
