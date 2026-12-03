@@ -333,3 +333,116 @@ fn deletion_also_removes_leftover_vault_temp_files() {
     assert!(household_store::atomic::temp_files(&vault).is_empty());
     assert!(store.open(&b.id).is_ok(), "ほかの世帯は開ける");
 }
+
+// ---- 二重起動・一覧の欄の書き込みの失敗（0273） ----
+
+#[test]
+fn the_data_folder_is_used_by_one_app_at_a_time() {
+    // 同じデータフォルダを開けるのは1つのアプリだけ（2つ目は印を取れない）。1つ目が閉じれば（印を放せば）また開ける
+    let env = Env::new();
+    let first = household_store::lock_data_folder(&env.root).unwrap();
+    assert!(first.is_some());
+    assert!(household_store::lock_data_folder(&env.root)
+        .unwrap()
+        .is_none());
+    drop(first);
+    assert!(household_store::lock_data_folder(&env.root)
+        .unwrap()
+        .is_some());
+}
+
+#[test]
+fn two_apps_on_one_data_folder_keep_each_others_household_keys() {
+    // 念のため（印を取れないファイルシステムなど）: ①で世帯 X を作る → X を知らない②で世帯を2つ作る → 起動し直しても X が開ける
+    let env = Env::new();
+    let one = env.store();
+    one.status().unwrap();
+    let two = env.store();
+    two.status().unwrap();
+    let x = create(&one, 1);
+    let y = create(&two, 2);
+    let z = create(&two, 3);
+    // ①がもう1回書く（②の世帯を消さない）
+    one.save(&x.id, &body(4), "本人").unwrap();
+    drop(one);
+    drop(two);
+    let again = env.store();
+    again.status().unwrap();
+    for (h, n) in [(&x, 4), (&y, 2), (&z, 3)] {
+        let o = again
+            .open(&h.id)
+            .expect("どの世帯も開ける（鍵が残っている）");
+        assert_eq!(n_of(&o.body), n);
+    }
+    let mut listed: Vec<String> = again.list().unwrap().into_iter().map(|e| e.id).collect();
+    listed.sort();
+    let mut want = vec![x.id.clone(), y.id.clone(), z.id.clone()];
+    want.sort();
+    assert_eq!(listed, want);
+}
+
+#[test]
+fn a_household_erased_in_the_other_app_does_not_come_back() {
+    // 合わせるとき、ほかのアプリが完全削除した世帯の鍵は戻さない（削除の記録を見る）
+    let env = Env::new();
+    let one = env.store();
+    one.status().unwrap();
+    let x = create(&one, 1);
+    let two = env.store();
+    two.status().unwrap();
+    two.delete(&x.id, &x.customer_no).unwrap();
+    // ①は X を消したことを知らずに、別の世帯を作る
+    let y = create(&one, 2);
+    drop(one);
+    drop(two);
+    let again = env.store();
+    again.status().unwrap();
+    assert!(again.open(&y.id).is_ok());
+    assert!(again.open(&x.id).is_err());
+    assert!(
+        !again.any_managed_vault_has_key(&x.id),
+        "消した世帯の鍵は、どの鍵置き場にも戻らない"
+    );
+    assert!(!again.list().unwrap().iter().any(|e| e.id == x.id));
+}
+
+#[test]
+fn a_failed_list_write_after_saving_does_not_turn_later_saves_into_conflicts() {
+    // 世帯ファイルを差し替えた後で事務所データ（一覧の欄）を書けなくても、保存はできたことにし、次の保存で一覧も書き直す
+    let env = Env::new();
+    let s = env.store();
+    s.status().unwrap();
+    let h = create(&s, 1);
+    s.set_list_fail_for_test(true);
+    s.save(&h.id, &body(2), "本人・配偶者").unwrap();
+    s.set_list_fail_for_test(false);
+    s.save(&h.id, &body(3), "本人・配偶者・子1人")
+        .expect("分岐にならない");
+    let again = env.store();
+    again.status().unwrap();
+    assert_eq!(n_of(&again.open(&h.id).unwrap().body), 3);
+    let e = again
+        .list()
+        .unwrap()
+        .into_iter()
+        .find(|e| e.id == h.id)
+        .unwrap();
+    assert_eq!(e.summary, "本人・配偶者・子1人");
+}
+
+#[test]
+fn a_failed_list_write_while_creating_still_opens_the_new_household() {
+    // 新しく作るときも同じ: 世帯ファイルを書いたら作れたことにし、開いた状態で保存できる。起動し直しても一覧にある
+    let env = Env::new();
+    let s = env.store();
+    s.status().unwrap();
+    s.set_list_fail_for_test(true);
+    let h = create(&s, 1);
+    s.set_list_fail_for_test(false);
+    s.save(&h.id, &body(2), "本人").unwrap();
+    assert!(s.list().unwrap().iter().any(|e| e.id == h.id));
+    let again = env.store();
+    again.status().unwrap();
+    assert!(again.list().unwrap().iter().any(|e| e.id == h.id));
+    assert_eq!(n_of(&again.open(&h.id).unwrap().body), 2);
+}

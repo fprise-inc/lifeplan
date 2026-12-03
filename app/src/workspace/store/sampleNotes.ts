@@ -42,6 +42,8 @@ export interface SampleNotesDeps {
   writable: () => boolean;
   /** 画面の中身を入れ替える */
   put: (wh: WorkingHousehold) => void;
+  /** 元に戻す・やり直すの履歴の中の世帯からも、同じ物を外す（外した物が元に戻すで戻って、自動保存で書かれないように。0275 の1） */
+  forget: (strip: (wh: WorkingHousehold) => WorkingHousehold) => void;
   /** すぐ保存する（書けたら true） */
   save: () => Promise<boolean>;
   /** 例外の文（世帯の一覧の文） */
@@ -60,6 +62,7 @@ export async function stripNotesBeforeSample(d: SampleNotesDeps): Promise<string
   if (!hasSampleRecords(wh)) return null;
   if (!d.writable()) return "ほかの人が開いているため、メモと面談の履歴・お客さまから受け取った物の記録を外せません。見本にしていません";
   d.put(withoutSampleRecords(wh));
+  d.forget(withoutSampleRecords);
   return (await d.save()) ? null : "メモと面談の履歴・お客さまから受け取った物の記録を外して保存できなかったので、見本にしていません";
 }
 

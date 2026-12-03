@@ -88,7 +88,8 @@ describe("円・万円の欄の読み取り: 末尾の単位を見て換算す�
   it("書いた額を読み直すと同じ額（万円・円の往復は1円もずれない）", () => {
     for (const v of [0, 1, 4_500, 9_999, 10_000, 123_456, 150_000, 4_200_000, 120_000_000, 1_234_567_890]) {
       for (const u of ["man", "yen"] as const) {
-        const shown = u === "man" ? String(v / 10_000).replace(/\B(?=(\d{3})+(?!\d))/g, ",") : String(v);
+        // 3桁区切りは整数の部分だけ（欄の書き方 formatYen と同じ。小数の部分のカンマは読めない値にする。0275 の5）
+        const shown = u === "man" ? String(v / 10_000).replace(/^\d+/, (i) => i.replace(/\B(?=(\d{3})+(?!\d))/g, ",")) : String(v);
         expect(parseYen(shown, u), `${u} ${shown}`).toBe(v);
       }
     }

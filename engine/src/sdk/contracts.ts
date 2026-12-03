@@ -378,6 +378,16 @@ export interface RecordOutput {
   };
   /** 約束の版 1.1: 加入歴（history）の厚生年金の月のうち40歳（女子35歳）以後の月数（中高齢者の期間短縮の特例）。記録の時点まで */
   readonly employeeFromMiddleAge?: number;
+  /**
+   * 約束の版 1.2: 見込額だけの記録（projection）の、記録の時点までの厚生年金の月（働き方の期間からの推計）。見込額は65歳までの加入を含む額なので、
+   * 遺族厚生年金・障害厚生年金の報酬比例を死亡・障害認定日の月までの加入から計算するときに使う（SDK の employeeAccrualBefore）
+   */
+  readonly estimatedBefore?: readonly RecordMonth[];
+  /**
+   * 約束の版 1.2: 50歳以上の定期便で作成時点に厚生年金に入っていた人の、見込額に入っている作成の後60歳までの月の報酬（作成時点の報酬の近似）。
+   * 死亡・障害認定日の月より後の分を見込額から引くときに使う
+   */
+  readonly projectedRemuneration?: Yen;
 }
 
 /** residentTax.exemption: 住民税の非課税（均等割・所得割）の判定。前年の所得による */

@@ -11,6 +11,9 @@
 //!
 //! 書けなかったとき（ディスクが一杯など、強制終了でない失敗）は、その場で書きかけの一時ファイルを消し、今のファイルをそのまま残す
 //! （書きかけの写しを次の起動まで残さない。暗号化したままでも、空きを食い、完全削除の後に古い鍵置き場の写しが残る元になるため）。
+//!
+//! Windows では、ウイルス対策・同期ソフト・検索の索引がファイルを一瞬つかんでいると名前の変更が断られる（共有違反・アクセス拒否）。
+//! 3・4 の名前の変更は、その断りのときだけ短い間隔で数回やり直す（0273。ほかの OS・ほかの失敗はやり直さない）。
 
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -96,6 +99,47 @@ pub fn temp_files(path: &Path) -> Vec<PathBuf> {
     out
 }
 
+/// 名前の変更をやり直す間隔（ミリ秒。合わせて約1.5秒まで待つ。0273）
+const RENAME_RETRY_MS: [u64; 5] = [50, 100, 200, 400, 800];
+
+/// ほかのプログラムが一瞬つかんでいるための断りか（Windows の共有違反・ロック違反・アクセス拒否）。ほかの OS では無い
+fn held_by_another(e: &io::Error) -> bool {
+    #[cfg(windows)]
+    {
+        // ERROR_ACCESS_DENIED (5)・ERROR_SHARING_VIOLATION (32)・ERROR_LOCK_VIOLATION (33)
+        matches!(e.raw_os_error(), Some(5 | 32 | 33))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = e;
+        false
+    }
+}
+
+/// `op` を試し、`again` が真の失敗のときだけ `delays` の間隔でやり直す（最後の失敗を返す）
+fn with_retry<T>(
+    mut op: impl FnMut() -> io::Result<T>,
+    again: impl Fn(&io::Error) -> bool,
+    delays: &[u64],
+) -> io::Result<T> {
+    let mut waits = delays.iter();
+    loop {
+        match op() {
+            Ok(v) => return Ok(v),
+            Err(e) if again(&e) => match waits.next() {
+                Some(ms) => std::thread::sleep(std::time::Duration::from_millis(*ms)),
+                None => return Err(e),
+            },
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+/// 名前を変える（Windows で、ほかのプログラムが一瞬つかんでいるときはやり直す）
+fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    with_retry(|| fs::rename(from, to), held_by_another, &RENAME_RETRY_MS)
+}
+
 fn sync_dir(dir: &Path) {
     // Windows はフォルダの同期が無い（0013 の4）
     #[cfg(unix)]
@@ -120,7 +164,7 @@ pub fn replace(path: &Path, bytes: &[u8], fail: FailPoint) -> io::Result<()> {
         return Err(interrupted());
     }
     if path.exists() {
-        if let Err(e) = fs::rename(path, prev_path(path)) {
+        if let Err(e) = rename(path, &prev_path(path)) {
             // 今のファイルはそのまま。書いた一時ファイルは使わないので消す
             let _ = fs::remove_file(&tmp);
             return Err(e);
@@ -129,9 +173,9 @@ pub fn replace(path: &Path, bytes: &[u8], fail: FailPoint) -> io::Result<()> {
     if fail == FailPoint::AfterCurrentMoved {
         return Err(interrupted());
     }
-    if let Err(e) = fs::rename(&tmp, path) {
+    if let Err(e) = rename(&tmp, path) {
         // 今のファイルを .prev から戻せたら、一時ファイルを消す（戻せなければ、起動時の片付けが一時ファイルか .prev から戻す）
-        if !path.exists() && fs::rename(prev_path(path), path).is_ok() {
+        if !path.exists() && rename(&prev_path(path), path).is_ok() {
             let _ = fs::remove_file(&tmp);
         }
         return Err(e);
@@ -153,7 +197,7 @@ pub fn replace_no_prev(path: &Path, bytes: &[u8]) -> io::Result<()> {
     crypto::fill_random(&mut r);
     let tmp = with_suffix(path, &format!(".tmp-{}", crypto::hex_encode(&r)));
     write_temp(&tmp, bytes, FailPoint::None)?;
-    if let Err(e) = fs::rename(&tmp, path) {
+    if let Err(e) = rename(&tmp, path) {
         let _ = fs::remove_file(&tmp);
         return Err(e);
     }
@@ -192,7 +236,7 @@ pub fn recover(path: &Path, generation: impl Fn(&[u8]) -> Option<u64>) -> io::Re
                 replace(path, &bytes, FailPoint::None)?;
                 // replace が今のファイルを .prev にしないよう、今のファイルが無い状態で呼んでいる
             } else {
-                fs::rename(&from, path)?;
+                rename(&from, path)?;
                 if let Some(dir) = path.parent() {
                     sync_dir(dir);
                 }
@@ -302,6 +346,58 @@ mod tests {
             "直前の世代は残る"
         );
         fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn a_briefly_held_file_is_tried_again() {
+        // Windows でウイルス対策・同期ソフトが一瞬つかんだ代わり: 2回断られ、3回目で通る
+        let held = || io::Error::new(io::ErrorKind::PermissionDenied, "つかまれている");
+        let mut n = 0;
+        let r = with_retry(
+            || {
+                n += 1;
+                if n < 3 {
+                    Err(held())
+                } else {
+                    Ok(n)
+                }
+            },
+            |e| e.kind() == io::ErrorKind::PermissionDenied,
+            &[1, 1, 1],
+        );
+        assert_eq!(r.unwrap(), 3);
+        // ずっとつかまれていれば、決めた回数だけやり直して失敗を返す
+        let mut n = 0;
+        let r: io::Result<()> = with_retry(
+            || {
+                n += 1;
+                Err(held())
+            },
+            |e| e.kind() == io::ErrorKind::PermissionDenied,
+            &[1, 1],
+        );
+        assert!(r.is_err());
+        assert_eq!(n, 3);
+        // ほかの失敗（ファイルが無いなど）はやり直さない
+        let mut n = 0;
+        let r: io::Result<()> = with_retry(
+            || {
+                n += 1;
+                Err(io::Error::from(io::ErrorKind::NotFound))
+            },
+            |e| e.kind() == io::ErrorKind::PermissionDenied,
+            &[1, 1],
+        );
+        assert!(r.is_err());
+        assert_eq!(n, 1);
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn windows_sharing_violations_count_as_briefly_held() {
+        assert!(held_by_another(&io::Error::from_raw_os_error(32)));
+        assert!(held_by_another(&io::Error::from_raw_os_error(5)));
+        assert!(!held_by_another(&io::Error::from_raw_os_error(2)));
     }
 
     #[test]

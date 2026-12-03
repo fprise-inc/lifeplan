@@ -6,6 +6,7 @@
 // （（補足的所得基準額−所得）÷（補足的所得基準額−所得基準額））。補足的所得基準額が制度データに無いときは計算せず、
 // 対象かもしれない年（世帯全員が非課税で、所得が所得基準額を超える）を見出しの notices（N_PARAM_MISSING）で知らせる
 // 改訂6: 判定の年は、計算基準月に払っている住民税の年度（residentTaxYearOf）より前にしない（計算基準月が6〜9月の年の9月までの分は、その年度で判定する）
+// 改訂8（0276）: 加入月数を入れていない見込額だけ・受給中の記録は、納付済の月数を老齢基礎年金の額から逆算する（知らせ N_ASSUMED）
 // 改訂7: 世帯の外の家族（0035 の4）の判定の世帯は、その人と世帯の外の配偶者
 import {
   addMonths,
@@ -17,6 +18,7 @@ import {
   monthIndex,
   monthOf,
   parseYm,
+  recordMonthsMissing,
   residentTaxYearOf,
   sameHousehold,
   yearOf,
@@ -105,7 +107,7 @@ export default defineComponent<{ member: string }, { flows: Flow[] }>({
   id: "pension.supplementaryBenefit",
   title: "年金生活者支援給付金",
   contract: "1.0",
-  revision: 7,
+  revision: 8,
   requires: {
     "pension.oldAge": ">=1 <2",
     "pension.record": ">=1 <2",
@@ -130,7 +132,20 @@ export default defineComponent<{ member: string }, { flows: Flow[] }>({
     const rmap = new Map(rv.byFiscalYear.map((x) => [x.fiscalYear, x.rate]));
     const R = (fy: number) => rmap.get(fy) ?? rv.byFiscalYear[rv.byFiscalYear.length - 1]?.rate ?? "1";
     const n65 = ageMonth(ctx, base, P.start, member);
-    const paid = rec.basicMonths + rec.months.filter((x) => x.basic).length;
+    let paid = rec.basicMonths + rec.months.filter((x) => x.basic).length;
+    // 加入月数を入れていない見込額だけ・受給中の記録: 納付済の月数を老齢基礎年金の額から逆算する（額÷満額×480 の端数を切り捨て。480月まで。
+    // 改訂8。0276）。給付金は納付済の月数に比例し、老齢基礎年金の額もその月数に比例するため。繰上げ・繰下げの増減や振替加算が額に入っている記録は
+    // その分ずれる（知らせ N_ASSUMED）。前は月数0として給付金が出なかった
+    if (recordMonthsMissing(rec) && (rec.amounts.basic ?? 0) > 0) {
+      const atK = ctx.at(fiscalYearStart(rec.fiscalYear));
+      const full = atK.money.mulRate(atK.paramYen(P.basicBase) ?? yen(0), ctx.rate.of(R(rec.fiscalYear)), P.fullRound);
+      const max = atK.paramCount(P.maxMonths) ?? 480;
+      if (full > 0) {
+        // 額×480÷満額の切り捨て（平均と同じ円未満切り捨ての規約で月数を出す）
+        paid += Math.min(max, Number(ctx.money.mulRatio(rec.amounts.basic ?? yen(0), max, full, "conv.pension.average")));
+        ctx.notice("N_ASSUMED", ["pension.supplementaryBenefit.monthsFromAmount", member]);
+      }
+    }
     const c1 = rec.category1 !== undefined && rec.category1.known ? rec.category1 : null;
     // 世帯の全員が非課税かの判定は同じ世帯の人だけ（世帯の外の家族は、その人と世帯の外の配偶者。0035 の4）
     const others = sameHousehold(ctx, ctx.list<MemberInput>("member"), ctx.list<RelationInput>("relation"), member).filter((m) => m.leaves === null || ctx.time.resolve(m.leaves) > base);

@@ -77,6 +77,22 @@ export function retireOf(req: EngineRequest, memberId: string): { age: number; l
   return lastEnd === undefined ? null : { age: ageAt(memberOf(req, memberId), addMonths(lastEnd, 1)), lastEnd };
 }
 
+/**
+ * 退職の年: 働き方の期間のいちばん遅い終わりの月の翌月の年（終わりのある期間が無ければ null）。年齢で入れた世帯では、働く最後の年齢に達する年と同じ。
+ * 働く最後を年月で入れた世帯（年度末の退職など）は、働く最後の年齢に達する年より後になることがある（グラフの「退」の印・資産と負債の退職の年。0275 の2）
+ */
+export function retireYearOf(req: EngineRequest, memberId: string): number | null {
+  const r = retireOf(req, memberId);
+  return r === null ? null : parseYm(addMonths(r.lastEnd, 1)).y;
+}
+
+/** 働く最後の月が、働く最後の年齢の境目（その年齢に達する月の前月）でないか（働く最後を年月で入れた世帯。値の文を年月で出す。0275 の2） */
+export function retireOffAge(req: EngineRequest, memberId: string): string | null {
+  const r = retireOf(req, memberId);
+  if (r === null) return null;
+  return r.lastEnd === addMonths(ageReachedMonth(memberOf(req, memberId), r.age), -1) ? null : r.lastEnd;
+}
+
 /** 世帯の今の打ち手の値（現状）。分からない打ち手は undefined */
 export function readLevers(req: EngineRequest, memberId: string): Partial<LeverValues> {
   const h = req.input.household;
@@ -194,8 +210,9 @@ export function applyLevers(base: EngineRequest, memberId: string, values: Parti
 
   if (values.retireAge !== undefined && values.retireAge !== current.retireAge) {
     const lastMonth = addMonths(ageReachedMonth(member, values.retireAge), -1);
-    // 積立の終わりが退職の月だった積立だけ、新しい退職の月に合わせる（空の終わりは、エンジンが退職の月まで積み立てる。0026）
-    const oldEnd = current.retireAge !== undefined ? addMonths(ageReachedMonth(member, current.retireAge), -1) : null;
+    // 積立の終わりが退職の月だった積立だけ、新しい退職の月に合わせる（空の終わりは、エンジンが退職の月まで積み立てる。0026）。
+    // 今の退職の月は、年齢から逆算せず働き方の期間の実際の最後の月（年月で入れた年度末の退職などもある。applyRetireMonth と同じ。0275 の2）
+    const oldEnd = retireOf(base, memberId)?.lastEnd ?? null;
     retireAt(req, memberId, lastMonth, ageReachedMonth(member, values.retireAge), oldEnd, opts);
   }
 

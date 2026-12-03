@@ -1,5 +1,5 @@
 // 入力の画面: 世帯データ → 入力の表示 → 世帯データ の往復（モデル世帯すべて）と、入力 → 世帯データの変換
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { REPO_DIR } from "../scripts/lib.ts";
@@ -11,7 +11,7 @@ import { contingencyInputSections } from "../src/workspace/contingency/inputs.ts
 import { blankHousehold, fromRequest, type WorkingHousehold } from "../src/workspace/input/household.ts";
 import { buildStage, buildStages, STAGE_ORDER } from "../src/workspace/input/stages/index.ts";
 import { addMember, removeMember } from "../src/workspace/input/stages/family.ts";
-import { formatYen, fromPeriod, parseYearMonth, parseYen, pctFromRate, rateFromPct, sameRate, shiftDecimal, toPeriod, wareki } from "../src/workspace/input/units.ts";
+import { formatYen, fromPeriod, parseYearMonth, parseYen, pctFromRate, periodYenText, rateFromPct, sameRate, shiftDecimal, toPeriod, typedPeriodYen, wareki } from "../src/workspace/input/units.ts";
 import { withRefreshedEstimates } from "../src/workspace/input/estimates.ts";
 import { sameWhen } from "../src/workspace/input/when.ts";
 import { modelHousehold, preview } from "./helpers.ts";
@@ -90,6 +90,37 @@ describe("単位と書式", () => {
     expect(fromPeriod(300000, "monthly", "annual")).toBe(25000);
     expect(toPeriod(1000000, "annual", "monthly")).toBeNull();
     expect(toPeriod(1200000, "annual", "monthly")).toBe(100000);
+  });
+  it("年額で持つ欄を月額で見る: 12で割り切れない額は、年額の数字のままにせず小数を付ける（0275 の3）", () => {
+    expect(periodYenText(1200000, "annual", "monthly", "man")).toBe("10");
+    // 100万円の年額 → 月 83,333.33円（1円未満は小数2桁で四捨五入）
+    expect(periodYenText(1000000, "annual", "monthly", "man")).toBe("8.333333");
+    expect(periodYenText(1000000, "annual", "monthly", "yen")).toBe("83,333.33");
+    expect(periodYenText(1000001, "annual", "monthly", "yen")).toBe("83,333.42");
+    expect(periodYenText(13000000, "annual", "monthly", "man")).toBe("108.333333");
+    expect(periodYenText(1000000, "annual", "annual", "man")).toBe("100");
+    expect(periodYenText(25000, "monthly", "annual", "man")).toBe("30");
+    // 見せた文字を打ち直さずに読むと、月額の1円未満は四捨五入（万円の欄）
+    expect(parseYen("8.333333", "man")).toBe(83333);
+  });
+  it("月額で持つ欄を年額で打つ: 打った年額を見せる（「100」万円が 99.9996 にならない。0275 の3）", () => {
+    const stored = fromPeriod(1000000, "monthly", "annual");
+    expect(stored).toBe(83333);
+    expect(periodYenText(stored, "monthly", "annual", "man")).toBe("99.9996");
+    const typed = typedPeriodYen("100", "man", "monthly", "annual", stored);
+    expect(typed).toEqual({ stored: 83333, period: "annual", yen: 1000000 });
+    expect(periodYenText(stored, "monthly", "annual", "man", typed)).toBe("100");
+    expect(periodYenText(stored, "monthly", "annual", "yen", typed)).toBe("1,000,000");
+    // 保存の額が変わった（ほかの所で直した）・月額で見るときは、覚えた年額を使わない
+    expect(periodYenText(83334, "monthly", "annual", "man", typed)).toBe("100.0008");
+    expect(periodYenText(stored, "monthly", "monthly", "man", typed)).toBe("8.3333");
+    // 割り切れる額・同じ期間で打ったときは覚えない
+    expect(typedPeriodYen("120", "man", "monthly", "annual", 100000)).toBeNull();
+    expect(typedPeriodYen("100", "man", "monthly", "monthly", 1000000)).toBeNull();
+    // 欄（FieldViews.tsx）はこの書き方で見せ、打った年額を覚える
+    const views = readFileSync(join(REPO_DIR, "app", "src", "workspace", "input", "FieldViews.tsx"), "utf8");
+    expect(views).toContain("return periodYenText(val as number, f.basis, period, unit, typedYen.current);");
+    expect(views).toContain("typedYen.current = f.kind === \"yen\" && typeof r.v === \"number\" ? typedPeriodYen(t, unit, f.basis, period, r.v) : null;");
   });
   it("率は10進の文字列のまま百分率にする", () => {
     expect(pctFromRate("0.0065")).toBe("0.65");

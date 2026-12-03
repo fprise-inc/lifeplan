@@ -14,7 +14,7 @@
 
 use crate::basis::{ai_documents_use, ai_use, AiUse};
 use crate::consent::{
-    self, current_external_ai, explanation_ref, verify_consents_append_only, Author, ConsentRecord,
+    self, explanation_ref, verify_consents_append_only, Author, ConsentRecord,
     ExternalAiConsentInput, EXTERNAL_AI_EXPLANATION, EXTERNAL_AI_EXPLANATION_VERSION,
     HEARING_SHEET_EXTERNAL_AI_TEXT,
 };
@@ -153,6 +153,9 @@ pub struct HouseholdAiView {
     pub notes_count: usize,
     /// 今の説明文（版3）を出した日。これより前の日付の同意は、メモと面談の記録を含まない同意として記録する（0249 の追記）
     pub explanation_since: String,
+    /// ヒアリング（URL・Excel）で外部AIへの提供に「同意しない」と答えていて、その後に正式の「同意あり」を記録していない（0274）。
+    /// このときは正式の記録にかかわらず渡せない（`consent_state` は `refused`）
+    pub hearing_refused: Option<consent::HearingAnswer>,
 }
 
 /// 画面の入力の進み具合（保存した入力項目と足した入力項目の数・仮の値を入れた欄のキー。0222 の追記 2026-11-19）。文は写さない
@@ -604,9 +607,14 @@ impl HouseholdBook {
         }
     }
 
-    /// 外部AIへの提供の同意の今の状態
+    /// 外部AIへの提供の同意の今の状態（正式の記録に、ヒアリングで「同意しない」と答えたことを重ねたもの。0274）
     pub fn consent(&self) -> Option<ConsentRef> {
-        current_external_ai(&self.consents)
+        consent::effective_external_ai(&self.consents, &self.body)
+    }
+
+    /// ヒアリングで「同意しない」と答えていて、その後に正式の「同意あり」を記録していない（0274。画面に出す）
+    pub fn hearing_refusal(&self) -> Option<consent::HearingAnswer> {
+        consent::hearing_refusal(&self.consents, &self.body)
     }
 
     /// 共有の元（復号した後の世帯。AIに渡すのは、ここから縮約の部品が作ったものだけ）。
@@ -657,7 +665,8 @@ impl HouseholdBook {
         now: &str,
         author: Option<Author>,
     ) -> Result<ConsentRecord, &'static str> {
-        let mut r = consent::new_external_ai_record(&self.consents, input, today, now)?;
+        // 今の状態は、ヒアリングで「同意しない」と答えたことを含めた状態（断った後に同意を記録し直せるように。0274）
+        let mut r = consent::new_external_ai_record_from(self.consent(), input, today, now)?;
         r.recorded_by = author;
         // 見せた文（シートの同意欄の文か、アプリの今の説明文）を1回だけ写す（0014 の4・0172）
         let shown = consent::explanation_shown(r.method, &r.obtained_on);
@@ -785,6 +794,7 @@ impl HouseholdBook {
             ai_notes_use,
             notes_count,
             explanation_since: consent::EXTERNAL_AI_EXPLANATION_V3_SINCE.to_owned(),
+            hearing_refused: self.hearing_refusal(),
         }
     }
 }

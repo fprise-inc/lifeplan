@@ -13,7 +13,7 @@ import { hearingCheck, hearingOptions } from "../src/connector/hearing.ts";
 import { AiHearingBand, AiHearingPanel, AiUnassignedLink, staleArrival } from "../src/workspace/ai/AiHearingIssued.tsx";
 import { HearingTools } from "../src/workspace/hearing/HearingTools.tsx";
 import type { HearingWebHost, SheetHost } from "../src/engine/host.ts";
-import { arrivedNow, assignTo, EMPTY_OFFICE_HEARING, issuedCount, markSeen, unassignedArrived, moveInto, pendingFor, pruned, readOfficeHearing, readTemplateProposal, relayMessage, runIssueJob, scrubSelection, UNASSIGNED_LIMIT, unassignedAccepting, unseenCount, withIssued, withPending, type IssueJob, type OfficeHearing } from "../src/workspace/hearing/aiHearing.ts";
+import { arrivedNow, assignTo, EMPTY_OFFICE_HEARING, issuedCount, markSeen, unassignedArrived, moveInto, pendingFor, pruned, readOfficeHearing, readTemplateProposal, relayMessage, removeOnServerAll, runIssueJob, scrubSelection, UNASSIGNED_LIMIT, unassignedAccepting, unseenCount, withIssued, withoutHousehold, withPending, type IssueJob, type OfficeHearing } from "../src/workspace/hearing/aiHearing.ts";
 import { aiSelection, hearingOptions as options, type AiSelectionArgs, type AiSelectionContext } from "../src/workspace/hearing/aiSelection.ts";
 import { checkAnswered, enteredKeys, estimateOf, filledCount, noteArrival, prefillOf, receiveWeb, selectedCount, sheetOf, statusOf, templateSelection, webLog, withWebEntry, type WebLogEntry } from "../src/workspace/hearing/web.ts";
 import { baseSheet } from "../src/workspace/hearing/selection.ts";
@@ -306,6 +306,40 @@ describe("画面の発行（runIssueJob）", () => {
     expect(webLog(moved).map((e) => e.record.requestId)).toEqual([out.entry!.record.requestId]);
     // 同じ依頼番号がもう世帯にあれば、世帯の方を残す
     expect(webLog(moveInto(moved, take, [out.entry!.record.requestId]))).toHaveLength(1);
+  });
+
+  it("完全削除した世帯の依頼: 事務所データから外し（依頼の記録の行も）、受け付けのサーバーからも消す。ほかの世帯・世帯の決まっていない依頼は残す（0273）", async () => {
+    const r = relayFor();
+    const s = sel({ template: "simple" });
+    const issue = async (householdId: string | null) => {
+      const out = await runIssueJob(job(s, { householdId, customerNumber: householdId === null ? null : `C-${householdId}` }), { transport: r.t, config, office: { name: "", color: null }, privacyContact: "", opened: null, now: NOW }, EMPTY_OFFICE_HEARING);
+      return out;
+    };
+    const a = await issue("hh-a");
+    const b = await issue("hh-b");
+    const n = await issue(null);
+    let store: OfficeHearing = EMPTY_OFFICE_HEARING;
+    store = withIssued(store, a.entry, "hh-a", "C-hh-a", a.log);
+    store = withIssued(store, b.entry, "hh-b", "C-hh-b", b.log);
+    store = withIssued(store, n.entry, null, null, n.log);
+    // 世帯ファイルにもう移した依頼の記録の行
+    store = { ...store, log: [...store.log, { ...a.log!, requestId: "R-FILE01" }] };
+    const { rest, servers } = withoutHousehold(store, "hh-a", ["R-FILE01"]);
+    expect(rest.requests.map((x) => x.householdId)).toEqual(["hh-b", null]);
+    expect(rest.log.map((l) => l.requestId)).toEqual([b.entry!.record.requestId, n.entry!.record.requestId]);
+    expect(JSON.stringify(rest)).not.toContain("C-hh-a");
+    expect(servers).toEqual([{ serverId: a.entry!.record.serverId, pickupToken: a.entry!.record.secrets.pickupToken }]);
+    // サーバーから消す（取り消しと同じ仕組み）: お客さまの URL はもう開けない。ほかの依頼は開ける
+    expect(await removeOnServerAll(servers, r.t)).toBe(1);
+    await expect(openRequest(new URL(a.entry!.record.url).hash, r.t)).rejects.toThrow();
+    await expect(openRequest(new URL(b.entry!.record.url).hash, r.t)).resolves.toBeDefined();
+    // つながらなくても止めない
+    const down: RelayTransport = async () => {
+      throw new Error("E_RELAY_UNREACHABLE");
+    };
+    expect(await removeOnServerAll(servers, down)).toBe(0);
+    // 取り消した依頼はサーバーにもう無いので消しに行かない
+    expect(withoutHousehold(withPending(store, { ...a.entry!, state: "cancelled" }), "hh-a", []).servers).toEqual([]);
   });
 
   it("世帯の決まっていない依頼の上限: 19件までなら発行し、20件で断る。取り消した依頼は数えない", async () => {
