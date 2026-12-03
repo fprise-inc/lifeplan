@@ -10,5 +10,5 @@ export { bsHouseholdOf, bsSeries, groupTotal, BS_REAL_ESTATE_KEYS, BS_ASSET_GROU
 export { DEFAULT_MONEY_THREE, MONEY_THREE_LIST_MAX, MONEY_THREE_NAME_CHOICES, moneyThreeModel, moneyThreeResult, placementOf, readMoneyThree, type MoneyThreeModel, type MoneyThreeSettings } from "./moneyThree.ts";
 export { childScholarshipNotes, childScholarshipsOf, type ChildScholarship } from "./childScholarships.ts";
 export { fillName, ROW_NAME_VARS, ROW_NAMES, rowName, rowNameId, sameRowName, type OfficeRowNames } from "./rowNames.ts";
-export { EXTENSION_CONTRACT, GROUP_ORDER, man, type BalanceView, type ChapterData, type ExtColumn, type ExtFieldDecl, type ExtFieldsDecl, type ExtFieldType, type ExtInput, type ExtManifest, type ExtProvide, type ExtSection, type ExtValue, type ExtensionPoint, type HouseholdNow } from "./sdk.ts";
+export { EXTENSION_CONTRACT, GROUP_ORDER, man, type BalanceView, type ChapterData, type ExtColumn, type ExtFieldDecl, type ExtFieldHint, type ExtFieldsDecl, type ExtFieldType, type ExtInput, type ExtMark, type ExtManifest, type ExtProvide, type ExtSection, type ExtTable, type ExtValue, type ExtensionPoint, type HouseholdNow } from "./sdk.ts";
 export { SURRENDER_CAUTIONS, SURRENDER_LEAD, SURRENDER_RATE_NOTE, surrenderCautionNotes, surrendersVariable } from "./variableSurrender.ts";
