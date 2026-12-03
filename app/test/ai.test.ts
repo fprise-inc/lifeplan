@@ -132,6 +132,33 @@ describe("AI接続口の状態（既定はオフ・同意が無ければ渡さ�
     expect(renewed).toContain("書類の読み取りを含む");
   });
 
+  it("同意の欄のお客さまに見せる文は「AI と共有する」にそろえる。版3（言い回しだけ違う前の版）の同意は取り直さず、記録に前の版の説明と出す（2026-12-03）", () => {
+    const panel = (v: AiHouseholdView) => renderToString(h(AiSharePanel, { ai: host, householdId: "h", customerNo: "A0001", status: status({ enabled: true }), view: v, onView: () => undefined, onOpenConnector: () => undefined, onClose: () => undefined }));
+    const none = panel(view({ explanationVersion: 4 }));
+    const form = none.slice(none.indexOf("data-ai-consent-form"), none.indexOf("</form>", none.indexOf("data-ai-consent-form")));
+    expect(form).toContain("共有してよい範囲");
+    expect(form).toContain("共有する項目を見る");
+    expect(form).toContain("顧客番号・相談内容の文章・呼び名・ほかの世帯は共有しません");
+    expect(form).toContain("FPが共有するときに印を付けたときだけ、お名前を伏せて共有します");
+    expect(form).toContain("お名前・ご住所・番号を伏せた書類を、読み取りのために AI と共有することがあります");
+    // 書類の段落は説明の4段落目（版3で面談の記録やメモの段落が3段落目に入った）
+    expect(form).toContain("（説明の4段落目）");
+    expect(form).toContain("使う AI サービスで、共有した情報がAIの学習に使われない設定であることを確認しました");
+    expect(form).not.toContain("渡");
+    // 版3の説明（今の版と範囲が同じ）で記録した同意: 取り直しの欄を出さず、記録に「前の版の説明」と出す
+    const v3 = { id: "c-v3", kind: "externalAi" as const, decision: "given" as const, obtainedOn: "2026-11-30", method: "paper" as const, explanationRef: "sha256:v3", externalAi: { noTrainingConfirmed: true }, scope: "reduced", documents: true, notes: true, fpConfirmed: true, recordedAt: NOW, origin: "thisOffice" as const };
+    const current = view({ consentState: "given", consentDocuments: true, consentNotes: true, explanationRef: "sha256:v4", explanationVersion: 4, aiUse: "consent", aiDocumentsUse: "consent", aiNotesUse: "consent", consents: [v3] });
+    const given = panel(current);
+    expect(given).not.toContain("data-ai-consent-renew");
+    expect(given).not.toContain("data-ai-consent-form");
+    expect(given).toContain("前の版の説明・範囲は今の説明と同じ");
+    expect(renderToString(h(AiRecords, { view: current }))).toContain("前の版の説明・範囲は今の説明と同じ");
+    // 今の説明で記録した行には出さない
+    const v4 = { ...v3, id: "c-v4", explanationRef: "sha256:v4" };
+    expect(panel({ ...current, consents: [v4] })).not.toContain("前の版の説明");
+    expect(renderToString(h(AiRecords, { view: { ...current, consents: [v4] } }))).not.toContain("前の版の説明");
+  });
+
   it("同意は外部の AI サービスに渡すことへの同意1つ: どの AI の会社かは聞かない。前の版の記録の会社はそのまま出す（0172）", () => {
     const panel = (v: AiHouseholdView) => renderToString(h(AiSharePanel, { ai: host, householdId: "h", customerNo: "A0001", status: status({ enabled: true }), view: v, onView: () => undefined, onOpenConnector: () => undefined, onClose: () => undefined }));
     const none = panel(view());

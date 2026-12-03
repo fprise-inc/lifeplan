@@ -372,7 +372,7 @@ export const WEB_LABELS: Readonly<Record<string, string>> = {
   "hs.consult.topics": "ご相談したいこと・気になっていることを、自由にお書きください",
   // 同意の文の「このことに同意します」は、ボタンの言葉（同意する・同意しない）と重なるので外す。お客さまに見える言葉は「お答え」でなく「回答」
   // （0192 の追記 2026-11-17。Excel の票の言葉は変えない）
-  "hs.consent.externalAi": "（任意）担当の FP が、AI を使って回答を整理することがあります（お名前は渡しません）。",
+  "hs.consent.externalAi": "（任意）担当の FP が、AI を使って回答を整理することがあります（お名前は AI と共有しません）。",
   "hs.pension.notice.type": "お手元にある年金の書類はどれですか",
   "hs.loan.debtor": "このローンを借りている方（名義）",
   "hs.education.elementary": "小学校は公立・私立のどちらですか（予定を含む）",

@@ -403,7 +403,7 @@ fn consents_on_the_first_explanation_need_renewal_for_documents() {
     let view = b.view(&[], None, false);
     assert_eq!(view.consent_state, "given");
     assert!(!view.consent_documents);
-    assert_eq!(view.explanation_version, 3);
+    assert_eq!(view.explanation_version, 4);
     assert_ne!(view.explanation_ref, v1_ref);
 
     // 計算の項目は渡せる・読める。書類の候補は受けない（共有は閉じない）
@@ -446,6 +446,56 @@ fn consents_on_the_first_explanation_need_renewal_for_documents() {
             .unwrap_err(),
         "E_AI_CONSENT_ALREADY"
     );
+}
+
+/// 版3の説明（言い回しが「AI に渡す」の文）で同意した世帯（2026-12-03 に版4にした）: 版4と範囲が同じなので、書類もメモと面談の履歴も
+/// 今までどおり渡せて、取り直しにしない。前の行と前の版の説明文は、書き戻しても変わらない
+#[test]
+fn consents_on_the_third_explanation_stay_valid_for_documents_and_notes() {
+    let v3 = ai_share::consent::EXTERNAL_AI_EXPLANATION_V3;
+    let v3_ref = ai_share::consent::explanation_ref(v3);
+    let mut file: Value = serde_json::from_str(&body("salariedCoupleTwoKids")).unwrap();
+    file["consents"] = json!([{
+        "id": "c-v3", "kind": "externalAi", "decision": "given", "obtainedOn": TODAY, "method": "paper",
+        "explanationRef": v3_ref, "externalAi": { "noTrainingConfirmed": true },
+        "scope": "reduced", "documents": true, "notes": true, "fpConfirmed": true,
+        "recordedAt": "2026-11-30T00:00:00Z", "origin": "thisOffice"
+    }]);
+    file["consentExplanations"] = json!({ v3_ref.clone(): v3 });
+    let (mut b, _) =
+        HouseholdBook::from_opened(HOUSEHOLD_ID, Some(CUSTOMER_NO.into()), 1, &file.to_string())
+            .unwrap();
+    let (reg, _) = registry();
+    let view = b.view(&[], None, false);
+    assert_eq!(view.consent_state, "given");
+    assert!(view.consent_documents && view.consent_notes);
+    assert_eq!(view.explanation_version, 4);
+    assert_ne!(view.explanation_ref, v3_ref);
+    assert_eq!(view.ai_use, ai_share::basis::AiUse::Consent);
+    assert_eq!(view.ai_documents_use, ai_share::basis::AiUse::Consent);
+    assert_eq!(view.ai_notes_use, ai_share::basis::AiUse::Consent);
+    // 書類の候補も受ける
+    let g = reg.grant(b.source().unwrap(), opts()).unwrap();
+    let answer: Value = serde_json::from_str(
+        &std::fs::read_to_string(
+            repo().join("crates/lifeplan/tests/fixtures/propose-inputs/answer.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    reg.handle_propose_documents(&g.share_id, &answer, &Caller::default())
+        .unwrap();
+    // 取り直しにしない（今の版の同意と同じ範囲なので、2回は記録しない）
+    assert_eq!(
+        b.record_consent(&consent(ConsentDecision::Given), TODAY, NOW, None)
+            .unwrap_err(),
+        "E_AI_CONSENT_ALREADY"
+    );
+    // 書き戻しても、前の行と版3の説明文はそのまま
+    let composed: Value =
+        serde_json::from_str(&b.compose(&reg.records(HOUSEHOLD_ID)).unwrap()).unwrap();
+    assert_eq!(composed["consents"], file["consents"]);
+    assert_eq!(composed["consentExplanations"], file["consentExplanations"]);
 }
 
 /// 事務所で共有しているときは、同意の記録とAIの候補の判断に、書いた人（メンバー）が残る（0023 の6）
