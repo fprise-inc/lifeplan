@@ -5,6 +5,7 @@
 //   通知（行動を求める）: 本体が返す保存先と同期の通知（復元キーの保管・復元キーで加わった人／PC・参加の申請・衝突の写し など）と、ほかの人が開いていること
 // 一覧の入れ物（お知らせの一覧。0087）に入れるときの種類（世帯・事務所）・急ぎ具合・見出しも、ここで決める（文と開く画面は前のまま）
 import type { StorageNotice } from "../../engine/host.ts";
+import type { ShareState } from "../ai/model.ts";
 import type { NoticeUrgency } from "../notices/center.ts";
 import type { SaveState } from "../store/autosave.ts";
 import { storageNoticeText } from "../store/storage.ts";
@@ -60,11 +61,14 @@ export interface NoticeSpec {
   todo: boolean;
 }
 
+/** 閲覧だけで開いているので保存しない失敗の符号（上の帯の状態の印と、開いている世帯の状態の印で同じ） */
+const READ_ONLY_CODES: ReadonlySet<string> = new Set(["E_STORE_READ_ONLY", "E_OFFICE_VIEW_ONLY", "E_STORE_OFFICE_DATA_TOO_NEW"]);
+
 export function barAlerts(i: BarInputs): AlertSpec[] {
   const out: AlertSpec[] = [];
   if (i.opened && i.stored) {
     if (i.paused) out.push({ kind: "paused", text: "自動保存を止めています", short: "保存停止中", title: "ほかの人がこの世帯を開いているため、「編集を始める」を押すまでこの画面の変更は保存しません", tone: "warn" });
-    else if (i.save.kind === "error" && (i.save.code === "E_STORE_READ_ONLY" || i.save.code === "E_OFFICE_VIEW_ONLY" || i.save.code === "E_STORE_OFFICE_DATA_TOO_NEW")) out.push({ kind: "readOnly", text: "閲覧だけ（保存しません）", short: "閲覧だけ", title: i.message(i.save.code), tone: "warn" });
+    else if (i.save.kind === "error" && READ_ONLY_CODES.has(i.save.code)) out.push({ kind: "readOnly", text: "閲覧だけ（保存しません）", short: "閲覧だけ", title: i.message(i.save.code), tone: "warn" });
     else if (i.save.kind === "error") out.push({ kind: "saveError", text: "保存できませんでした", short: "保存の失敗", title: i.message(i.save.code), tone: "err" });
   }
   if (i.opened && i.aiSharing) out.push({ kind: "aiSharing", text: "AIと共有中", short: "AI共有", title: "この世帯をAIと共有しています（縮約版・期限つき）。押すと、同意と共有の画面を開きます", tone: "ai" });
@@ -293,24 +297,76 @@ export function unsavedNewHousehold(i: { opened: boolean; stored: boolean; sampl
 }
 
 /**
- * 直した版をまだ作っていないセットの見本を開いているときの、保存の状態の文（0247 の5）。blocked は作れない理由（閲覧だけなど。変えても保存しない）
+ * 開いている世帯の状態（header/HouseholdNow.tsx）の印の色合い。色だけに頼らず、印には必ず短い文字を添える。
+ * 色はアプリのほかの印と同じ決め事: ok＝済み（--good）・info＝基調の色（AIとの共有の画面の「同意あり」と同じ）・
+ * warn＝注意（上の帯の状態の印「閲覧だけ」「AIと共有中」と同じ）・err＝失敗（上の帯の状態の印「保存の失敗」と同じ塗り）・
+ * stop＝断られた（AIとの共有の画面の「同意しない」「撤回」と同じ）・idle＝灰（ふつう・まだ何もしていない）
  */
-export function pendingSampleSaveText(blocked: string | null, st: SaveState, message: (code: string) => string): { text: string; cls: string } {
-  if (blocked !== null) return { text: `${message(blocked)}（見本を変えても保存しません）`, cls: "unsaved" };
-  if (st.kind === "pending" || st.kind === "saving") return { text: "保存しています…", cls: "" };
-  if (st.kind === "error") return { text: message(st.code), cls: "err" };
-  return { text: "数字を変えると、変えた内容をこの見本に保存します", cls: "unsaved" };
+export type NowTone = "ok" | "info" | "warn" | "err" | "stop" | "idle";
+
+/** 開いている世帯の状態の1項目: 色つきの小さな印（label・tone）と、その横の短い文（text） */
+export interface NowMark {
+  label: string;
+  tone: NowTone;
+  /** 短い文（幅 1440・文字の大きさ中で、操作のリンクと並んで1行に収まる長さ） */
+  text: string;
+  /** 文に入りきらない詳しい理由（文にマウスを乗せると出す） */
+  title?: string;
 }
 
-/** 世帯の選択のメニューに出す保存の状態の文 */
-export function saveText(stored: boolean, st: SaveState, message: (code: string) => string, paused = false): { text: string; cls: string } {
-  if (!stored) return { text: "保存していません（見本・新しい世帯は、「この世帯を保存」で保存できます）", cls: "unsaved" };
-  if (paused) return { text: "ほかの人が開いているため、編集を始めるまで保存しません", cls: "unsaved" };
-  if (st.kind === "pending" || st.kind === "saving") return { text: "保存しています…", cls: "" };
-  if (st.kind === "error") return { text: message(st.code), cls: "err" };
+/** 閲覧だけの失敗の符号ごとの短い文（詳しい文は title に出す） */
+const READ_ONLY_SHORT: Readonly<Record<string, string>> = {
+  E_STORE_READ_ONLY: "新しい版のアプリで保存された世帯なので、保存しません",
+  E_OFFICE_VIEW_ONLY: "閲覧だけの役割なので、保存しません",
+  E_STORE_OFFICE_DATA_TOO_NEW: "事務所データが新しい版なので保存しません。アプリを更新してください",
+};
+
+/**
+ * 直した版をまだ作っていないセットの見本を開いているときの、保存の状態（0247 の5）。blocked は作れない理由（閲覧だけなど。変えても保存しない）
+ */
+export function pendingSampleSaveText(blocked: string | null, st: SaveState, message: (code: string) => string): NowMark {
+  if (blocked !== null) return { label: "保存しない", tone: "warn", text: "この見本は、変えても保存しません", title: message(blocked) };
+  if (st.kind === "pending" || st.kind === "saving") return { label: "保存中", tone: "idle", text: "保存しています…" };
+  if (st.kind === "error") return { label: "保存できない", tone: "err", text: message(st.code) };
+  return { label: "変えると保存", tone: "idle", text: "数字を変えると、変えた内容をこの見本に保存します" };
+}
+
+/** 世帯の選択のメニューに出す保存の状態（印と文） */
+export function saveText(stored: boolean, st: SaveState, message: (code: string) => string, paused = false): NowMark {
+  if (!stored) return { label: "保存していない", tone: "warn", text: "見本・新しい世帯は、「この世帯を保存」で保存できます" };
+  if (paused) return { label: "保存停止中", tone: "warn", text: "ほかの人が開いているため、編集を始めるまで保存しません" };
+  if (st.kind === "pending" || st.kind === "saving") return { label: "保存中", tone: "idle", text: "保存しています…" };
+  if (st.kind === "error") return READ_ONLY_CODES.has(st.code) ? { label: "閲覧だけ", tone: "warn", text: READ_ONLY_SHORT[st.code] ?? "閲覧だけで開いているので、保存しません", title: message(st.code) } : { label: "保存できない", tone: "err", text: message(st.code) };
   if (st.kind === "saved") {
     const d = new Date(st.at);
-    return { text: Number.isNaN(d.getTime()) ? "自動で保存しています（保存済み）" : `自動で保存しています（${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")} に保存）`, cls: "" };
+    return { label: "保存済み", tone: "ok", text: Number.isNaN(d.getTime()) ? "自動で保存しています" : `自動で保存しています（${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")} に保存）` };
   }
-  return { text: "自動で保存しています", cls: "" };
+  return { label: "自動保存", tone: "ok", text: "自動で保存しています" };
+}
+
+/**
+ * 開いている世帯の状態の「AIとの共有」（印と文）。共有中は残りの時間（remaining。例「残り1時間30分」）があれば文に入れる。
+ * 色は AIとの共有の画面の状態の枠（.ai-state）と同じ: 同意あり・事務所のポリシー・架空は基調の色、共有中は注意、断られた・撤回は赤、ほかは灰
+ */
+export function aiNowMark(state: ShareState, remaining: string | null = null): NowMark {
+  switch (state) {
+    case "sharing":
+      return { label: "共有中", tone: "warn", text: `この世帯をAIと共有しています（縮約版・${remaining ?? "期限つき"}）` };
+    case "given":
+      return { label: "同意あり", tone: "info", text: "いまはAIと共有していません" };
+    case "office":
+      return { label: "事務所のポリシー", tone: "info", text: "事務所のポリシーで共有できます。いまは共有していません" };
+    case "fictional":
+      return { label: "架空の世帯", tone: "info", text: "架空の世帯なので同意なしで共有できます。いまは共有していません" };
+    case "refused":
+      return { label: "同意しない", tone: "stop", text: "お客さまが「同意しない」と答えました。AIと共有できません" };
+    case "withdrawn":
+      return { label: "同意を撤回", tone: "stop", text: "お客さまが同意を撤回しました。AIと共有できません" };
+    case "none":
+      return { label: "同意なし", tone: "idle", text: "同意を記録すると、AIと共有できます" };
+    case "unsaved":
+      return { label: "共有できない", tone: "idle", text: "保存していない世帯はAIと共有できません" };
+    case "off":
+      return { label: "使わない", tone: "idle", text: "AI との接続はオフです（事務所の設定）" };
+  }
 }

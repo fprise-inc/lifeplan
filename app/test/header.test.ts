@@ -10,7 +10,8 @@ import { chooseFit, FIT_MAX } from "../src/workspace/header/fit.ts";
 import { DROP_MAX_W, dropPlace, HouseholdDrop } from "../src/workspace/header/HouseholdDrop.tsx";
 import { BasisLine, HouseholdNow } from "../src/workspace/header/HouseholdNow.tsx";
 import type { StorageNotice } from "../src/engine/host.ts";
-import { barAlerts, barNotices, noticeTarget, saveText, type BarInputs } from "../src/workspace/header/status.ts";
+import { aiNowMark, barAlerts, barNotices, noticeTarget, pendingSampleSaveText, saveText, type BarInputs } from "../src/workspace/header/status.ts";
+import type { ShareState } from "../src/workspace/ai/model.ts";
 import { storageNoticeText } from "../src/workspace/store/storage.ts";
 import { TextSizePick, TopBar } from "../src/workspace/header/TopBar.tsx";
 import { NoticeCenter } from "../src/workspace/notices/NoticeCenter.tsx";
@@ -185,24 +186,105 @@ describe("文字の大きさ「文字 [中] [大]」", () => {
 
 describe("世帯の選択のメニューの頭と、結果の画面の頭", () => {
   it("保存の状態の文: 保存した世帯は自動で保存している旨と時刻、失敗はその文、止めているときはその旨", () => {
-    expect(saveText(false, { kind: "idle" }, message).cls).toBe("unsaved");
+    expect(saveText(false, { kind: "idle" }, message)).toMatchObject({ label: "保存していない", tone: "warn" });
     expect(saveText(true, { kind: "saving" }, message).text).toBe("保存しています…");
-    expect(saveText(true, { kind: "error", code: "E_STORE_IO" }, message)).toEqual({ text: "失敗（E_STORE_IO）", cls: "err" });
+    expect(saveText(true, { kind: "error", code: "E_STORE_IO" }, message)).toEqual({ label: "保存できない", tone: "err", text: "失敗（E_STORE_IO）" });
     expect(saveText(true, { kind: "saved", at: "x" }, message).text).toContain("自動で保存しています");
     expect(saveText(true, { kind: "saved", at: "2026-10-19T05:03:00.000Z" }, message).text).toMatch(/\d\d:\d\d に保存/);
     expect(saveText(true, { kind: "saved", at: "2026-10-19T05:03:00.000Z" }, message, true).text).toContain("編集を始めるまで保存しません");
   });
 
   it("開いている世帯の状態: 年齢・計算の基準・保存・（AIを使う設定のときだけ）AIとの共有と同意の入口", () => {
-    const props = { title: "顧客番号 D0001", members: "ご本人 45歳・配偶者 43歳", asOf: "2026年10月時点", save: { text: "自動で保存しています", cls: "", state: "saved" } };
+    const props = { title: "顧客番号 D0001", members: ["ご本人 45歳", "配偶者 43歳"], asOf: "2026年10月時点", save: { label: "保存済み", tone: "ok" as const, text: "自動で保存しています", state: "saved" } };
     const off = renderToString(h(HouseholdNow, { ...props, ai: null }));
     expect(off).toContain("ご本人 45歳");
     expect(off).toContain("2026年10月時点の計算");
     expect(off).toContain('data-save-state="saved"');
     expect(off).not.toContain("AIとの共有");
-    const on = renderToString(h(HouseholdNow, { ...props, ai: { text: "同意があります", sharing: false, onOpen: noop } }));
+    const on = renderToString(h(HouseholdNow, { ...props, ai: { state: "given", onOpen: noop } }));
     expect(on).toContain("AIとの共有");
     expect(on).toContain("data-open-ai-share");
+  });
+
+  it("保存の状態は色つきの小さな印（文字入り）と短い文: 保存済み・自動保存・保存中・閲覧だけ・保存できない・保存停止中・保存していない", () => {
+    expect(saveText(true, { kind: "saved", at: "2026-10-19T05:03:00.000Z" }, message)).toMatchObject({ label: "保存済み", tone: "ok" });
+    expect(saveText(true, { kind: "idle" }, message)).toEqual({ label: "自動保存", tone: "ok", text: "自動で保存しています" });
+    expect(saveText(true, { kind: "saving" }, message)).toMatchObject({ label: "保存中", tone: "idle" });
+    // 閲覧だけで開いている（失敗の符号が閲覧だけの物）は注意の色、ほかの失敗は失敗の色（上の帯の状態の印と同じ分け方）
+    for (const code of ["E_STORE_READ_ONLY", "E_OFFICE_VIEW_ONLY", "E_STORE_OFFICE_DATA_TOO_NEW"]) expect(saveText(true, { kind: "error", code }, message)).toMatchObject({ label: "閲覧だけ", tone: "warn", title: `失敗（${code}）` });
+    expect(saveText(true, { kind: "saved", at: "x" }, message, true)).toMatchObject({ label: "保存停止中", tone: "warn" });
+    // 印が「保存していない」と言うので、文は保存の仕方だけ（同じことを2回書かない）
+    expect(saveText(false, { kind: "idle" }, message).text).toBe("見本・新しい世帯は、「この世帯を保存」で保存できます");
+    expect(pendingSampleSaveText(null, { kind: "idle" }, message)).toMatchObject({ label: "変えると保存", tone: "idle" });
+    expect(pendingSampleSaveText("E_OFFICE_VIEW_ONLY", { kind: "idle" }, message)).toEqual({ label: "保存しない", tone: "warn", text: "この見本は、変えても保存しません", title: "失敗（E_OFFICE_VIEW_ONLY）" });
+    expect(pendingSampleSaveText(null, { kind: "error", code: "E_STORE_IO" }, message)).toMatchObject({ label: "保存できない", tone: "err" });
+  });
+
+  it("AIとの共有の状態は印と短い文。色は AIとの共有の画面と同じ分け方で、文は「AIと共有」と言う（「渡す」と言わない）", () => {
+    const tone: Record<ShareState, string> = { sharing: "warn", given: "info", office: "info", fictional: "info", refused: "stop", withdrawn: "stop", none: "idle", unsaved: "idle", off: "idle" };
+    for (const [state, t] of Object.entries(tone) as [ShareState, string][]) {
+      const m = aiNowMark(state);
+      expect(m.tone, state).toBe(t);
+      expect(m.label, state).not.toBe("");
+      expect(m.text, state).not.toMatch(/渡/);
+    }
+    expect(aiNowMark("given")).toEqual({ label: "同意あり", tone: "info", text: "いまはAIと共有していません" });
+    expect(aiNowMark("sharing").text).toBe("この世帯をAIと共有しています（縮約版・期限つき）");
+    expect(aiNowMark("sharing", "残り1時間30分").text).toBe("この世帯をAIと共有しています（縮約版・残り1時間30分）");
+  });
+
+  it("状態の文は短く（幅 1440・文字の大きさ中で、操作のリンクと並んで1行）。詳しい理由はマウスを乗せると出す", () => {
+    // 1行に収まる長さの目安: 34文字まで（値の列は約 740px、文字の大きさ中の1文字は約 14px、印の幅を除く）
+    const states: ShareState[] = ["sharing", "given", "office", "fictional", "refused", "withdrawn", "none", "unsaved", "off"];
+    const texts = [
+      ...states.map((s) => aiNowMark(s, "残り23時間59分").text),
+      ...[{ kind: "idle" as const }, { kind: "saving" as const }, { kind: "saved" as const, at: "2026-10-19T05:03:00.000Z" }].map((st) => saveText(true, st, message).text),
+      ...["E_STORE_READ_ONLY", "E_OFFICE_VIEW_ONLY", "E_STORE_OFFICE_DATA_TOO_NEW"].map((code) => saveText(true, { kind: "error", code }, message).text),
+      saveText(true, { kind: "idle" }, message, true).text,
+      saveText(false, { kind: "idle" }, message).text,
+      pendingSampleSaveText(null, { kind: "idle" }, message).text,
+      pendingSampleSaveText("E_OFFICE_VIEW_ONLY", { kind: "idle" }, message).text,
+    ];
+    for (const t of texts) expect([...t].length, t).toBeLessThanOrEqual(34);
+    expect(aiNowMark("office").text).toBe("事務所のポリシーで共有できます。いまは共有していません");
+    expect(aiNowMark("fictional").text).toBe("架空の世帯なので同意なしで共有できます。いまは共有していません");
+    expect(aiNowMark("none").text).toBe("同意を記録すると、AIと共有できます");
+    expect(aiNowMark("refused").text).toBe("お客さまが「同意しない」と答えました。AIと共有できません");
+    expect(aiNowMark("withdrawn").text).toBe("お客さまが同意を撤回しました。AIと共有できません");
+    // 閲覧だけの詳しい理由は、文にマウスを乗せると出す
+    const html = renderToString(h(HouseholdNow, { title: "顧客番号 C0004", members: null, asOf: null, save: { ...saveText(true, { kind: "error", code: "E_OFFICE_VIEW_ONLY" }, message), state: "error" }, ai: null }));
+    expect(html).toContain('title="失敗（E_OFFICE_VIEW_ONLY）"');
+  });
+
+  it("開いている世帯の状態の並び: 家族は1人ずつ区切り、印に文字を入れ、操作のリンクは右の列にそろえる", () => {
+    const html = renderToString(
+      h(HouseholdNow, {
+        title: "顧客番号 C0004",
+        members: ["ご本人 45歳", "配偶者 43歳", "第1子 14歳"],
+        asOf: "2026年10月時点",
+        save: { ...saveText(true, { kind: "idle" }, message), state: "idle" },
+        ai: { state: "sharing", remaining: "残り2時間", onOpen: noop },
+        onClose: noop,
+      }),
+    );
+    expect(html).toContain("<li>ご本人 45歳</li><li>配偶者 43歳</li><li>第1子 14歳</li>");
+    expect(html).not.toContain("ご本人 45歳・配偶者");
+    expect(html).toContain('<span class="hh-now-mark t-ok">自動保存</span>');
+    expect(html).toContain('<span class="hh-now-mark t-warn">共有中</span>');
+    expect(html).toContain("この世帯をAIと共有しています（縮約版・残り2時間）");
+    expect(html).toContain('data-ai-now="sharing"');
+    // 閉じる・同意と共有のリンクはどちらも操作の列（hh-now-act）に置く
+    expect(html.match(/<dd class="hh-now-act"><button type="button" class="link-btn"/g)?.length).toBe(2);
+    expect(html).not.toMatch(/渡/);
+  });
+
+  it("開いている世帯の状態の見た目: 項目名は小さく淡く・値は読みやすく・印の色はアプリの決め事の色・狭い幅は縦に積む", () => {
+    const css = readFileSync(join(APP_DIR, "src/styles/header.css"), "utf8");
+    expect(css).toMatch(/\.hh-now dt \{[^}]*font-size: var\(--type-5\);[^}]*color: var\(--ink-2\)/);
+    expect(css).toMatch(/\.hh-now \.hh-now-val \{[^}]*font-size: var\(--type-4\);[^}]*color: var\(--ink\)/);
+    for (const [tone, color] of [["ok", "--good"], ["info", "--prop"], ["warn", "--est"], ["err", "--short-ink"], ["stop", "--short"], ["idle", "--field"]]) expect(css, tone).toMatch(new RegExp(`\\.hh-now-mark\\.t-${tone} \\{ border-color: var\\(${color}\\)`));
+    expect(css).toMatch(/@media \(max-width: 760px\) \{\n {2}\.hh-now dl \{ grid-template-columns: max-content minmax\(0, 1fr\)/);
+    expect(css).toMatch(/@media \(max-width: 480px\) \{\n {2}\.hh-now dl \{ grid-template-columns: minmax\(0, 1fr\)/);
   });
 
   it("結果の画面の頭に、年齢と基準の月を小さく出す", () => {

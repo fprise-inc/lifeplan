@@ -189,17 +189,46 @@
 /* タブが6つ（収益不動産のある世帯）で2行目にも入らない幅では、タブの並びも折り返す */
 .top[data-fit="3"] .tabs { flex-wrap: wrap; }
 
-/* 世帯の選択のメニューの頭: 開いている世帯の状態（header/HouseholdNow.tsx） */
+/* 世帯の選択のメニューの頭: 開いている世帯の状態（header/HouseholdNow.tsx。見た目は 0270 の追記 2026-12-03）
+   3つの列: 項目名（小さく淡い。文字の段5）・値（読みやすく。段4）・操作のリンク（右にそろえる）。各行の div は格子に溶かして列をそろえる */
 .hh-now { margin: 0 0 10px; padding: 10px 18px; }
-.hh-now dl { display: flex; flex-wrap: wrap; gap: 6px 32px; margin: 0; }
-.hh-now dl > div { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; min-width: 0; }
-.hh-now dt { font-size: 0.8rem; font-weight: 700; color: var(--ink-2); white-space: nowrap; }
-.hh-now dd { margin: 0; display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; font-size: 0.9rem; }
-.hh-now-members { color: var(--ink-2); }
-.save-state { color: var(--ink-2); }
-.save-state.err { color: var(--short-ink); font-weight: 700; }
-.save-state.unsaved { color: var(--est-ink); }
-.hh-now-ai.on { color: var(--est-ink); font-weight: 700; }
+.hh-now dl { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; align-items: baseline; gap: 8px 16px; margin: 0; }
+.hh-now dl > div { display: contents; }
+.hh-now dt { grid-column: 1; font-size: var(--type-5); font-weight: 400; color: var(--ink-2); white-space: nowrap; }
+.hh-now dd { margin: 0; }
+.hh-now .hh-now-val { grid-column: 2; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; font-size: var(--type-4); color: var(--ink); }
+.hh-now .hh-now-act { grid-column: 3; justify-self: end; white-space: nowrap; }
+.hh-now-title { display: inline-flex; align-items: baseline; gap: 0 2px; }
+.hh-now-title b { font-size: 1rem; }
+/* 家族: 1人ずつ枠で区切る（「ご本人 45歳」） */
+.hh-now-members { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.hh-now-members li { border: 1px solid var(--line); border-radius: 4px; padding: 0 7px; background: var(--card); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.hh-now-asof { color: var(--ink-2); border-color: var(--line); font-weight: 400; }
+/* 印と文の行: 文が長いときは、印の右で折り返す（印の下に回り込ませない） */
+.hh-now .hh-now-state { flex-wrap: nowrap; }
+.hh-now-note { min-width: 0; }
+/* 状態の小さな印（上の帯の状態の印 .bar-alert と同じ形。色は status.ts の NowTone の決め事）: 頭の点＋短い文字 */
+.hh-now-mark { flex: none; display: inline-flex; align-items: center; gap: 5px; border: 1.5px solid; border-radius: 999px; padding: 0 9px; font-size: var(--type-mark); font-weight: 700; line-height: 1.6; white-space: nowrap; }
+.hh-now-mark::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.hh-now-mark.t-ok { border-color: var(--good); background: var(--good-bg); color: var(--good); }
+.hh-now-mark.t-info { border-color: var(--prop); background: var(--prop-bg); color: var(--prop-ink); }
+.hh-now-mark.t-warn { border-color: var(--est); background: var(--est-bg); color: var(--est-ink); }
+.hh-now-mark.t-err { border-color: var(--short-ink); background: var(--short-ink); color: var(--on-fill); }
+.hh-now-mark.t-stop { border-color: var(--short); background: var(--short-bg); color: var(--short-ink); }
+.hh-now-mark.t-idle { border-color: var(--field); background: var(--base-bg); color: var(--base-ink); }
+/* 注意・失敗の印のときは、横の文も同じ色で読む（印だけが目立って文を読み落とさないように） */
+.hh-now [data-save-state] .t-err + .hh-now-note { color: var(--short-ink); font-weight: 700; }
+.hh-now .t-warn + .hh-now-note { color: var(--est-ink); }
+/* 狭い幅: 操作のリンクは値の下（値の列の左）に置く。もっと狭いときは項目名を値の上に積む（横にはみ出さない） */
+@media (max-width: 760px) {
+  .hh-now dl { grid-template-columns: max-content minmax(0, 1fr); gap: 6px 12px; }
+  .hh-now .hh-now-act { grid-column: 2; justify-self: start; margin-top: -2px; }
+}
+@media (max-width: 480px) {
+  .hh-now dl { grid-template-columns: minmax(0, 1fr); gap: 2px 0; }
+  .hh-now dt, .hh-now .hh-now-val, .hh-now .hh-now-act { grid-column: 1; }
+  .hh-now dl > div:not(:first-child) > dt { margin-top: 8px; }
+}
 
 /* 世帯の選択の出方（header/HouseholdDrop.tsx）: 箱のすぐ下から一覧が下へ伸びて出る。後ろの画面は薄く暗くして残す（箱だけは暗くしない）。
    上端の小さな三角が箱を指す（--arrow-x）。高さが窓に収まらないときは .hh-drop-in の中だけ縦に送る。位置・幅・高さは部品が箱から測って決める */
@@ -265,4 +294,3 @@
 .rc-mark-list { margin: 4px 0 0; padding-left: 1.2em; }
 .rc-add { margin: 8px 0 0; }
 @media (max-width: 640px) { .rc-meta { grid-template-columns: auto 1fr; } }
-.hh-now-close { margin-left: 6px; }

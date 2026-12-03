@@ -42,7 +42,7 @@ import { useAiHearing } from "./hearing/useAiHearing.ts";
 import { AiHearingTemplateBand } from "./office/HearingTemplateProposals.tsx";
 import { approvalAt, noteMemo, withAiOrigin, type HouseholdKind, type ReadHousehold } from "./ai/households.ts";
 import { AiSharePanel } from "./ai/AiSharePanel.tsx";
-import { acceptCandidate as acceptAiCandidate, aiMessage, candidatePlanName, candidateRows, candidateValues, combinedBsShared, savedInputOf, shareState, SHARE_STATE_TEXT, unsavedForAi } from "./ai/model.ts";
+import { acceptCandidate as acceptAiCandidate, aiMessage, candidatePlanName, candidateRows, candidateValues, combinedBsShared, remainingText, savedInputOf, shareState, unsavedForAi } from "./ai/model.ts";
 import { AI_POLL_MS, useAi } from "./ai/useAi.ts";
 import { demoHousehold, KNOWN_DEMOS, type DemoHousehold } from "./catalog.ts";
 import { firstSampleId, SAMPLE_SETS, shownSampleSets } from "./samples/sets.ts";
@@ -3685,10 +3685,10 @@ export function App() {
                   <HouseholdNow
                     title={storedInfo?.sample !== undefined ? `見本「${storedInfo.sample.name}」` : storedInfo !== null ? `顧客番号 ${storedInfo.customerNo}` : opened.demo !== null ? `見本「${opened.demo.title}」` : "新しい世帯"}
                     fictional={currentFictional}
-                    members={basis?.members ?? null}
+                    members={model === null ? null : model.members.map((m) => `${m.label} ${m.age}歳`)}
                     asOf={basis?.asOf ?? null}
                     save={{ ...save, state: !savingStored ? (storedInfo === null && samplePending !== null && samplePending.blocked === null && saveState.kind !== "idle" ? saveState.kind : "unsaved") : presence !== null ? "paused" : saveState.kind }}
-                    ai={ai.status?.enabled === true ? { text: SHARE_STATE_TEXT[aiShare].long, sharing: aiShare === "sharing", onOpen: storedInfo !== null ? openAiShare : null } : null}
+                    ai={ai.status?.enabled === true ? { state: aiShare, remaining: aiShare === "sharing" && storedInfo !== null && ai.view?.share != null ? remainingText(ai.view.share.expiresInSec) : null, onOpen: storedInfo !== null ? openAiShare : null } : null}
                     // 閉じても・やめても、世帯の一覧は開いたまま（閉じた後は、そこから次の世帯を選ぶ）
                     onClose={() =>
                       void guard(async () => {
