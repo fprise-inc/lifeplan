@@ -146,7 +146,7 @@ import { SnapshotTools } from "./snapshots/SnapshotTools.tsx";
 import { FpMenu, fpMenuGroups, fpMenuWithoutHousehold, officeShareText, storageText, type FpMenuAction } from "./header/FpMenu.tsx";
 import { reviewTiming } from "./tools/FpTools.tsx";
 import { formatYearMonth } from "./input/units.ts";
-import { describeSnap, sameSnap, useHistoryBook, type AppSnap } from "./undo/appHistory.ts";
+import { describeSnap, sameSnap, useHistoryBook, withoutInSnap, type AppSnap } from "./undo/appHistory.ts";
 import { reopenHistory, sameBodyContent } from "./undo/reopen.ts";
 import { version as APP_VERSION } from "../../package.json";
 import { installUndo, undoController } from "./undo/controller.ts";
@@ -1511,6 +1511,7 @@ export function App() {
       savedBodies.current.set(r.id, body);
       // 元に戻すの履歴は、作った世帯の履歴として続ける（開き直したときに続きから使う。0097）
       history.rename(`stored:${r.id}`);
+      if (stripped) history.rewrite(withoutInSnap((wh) => strippedForPersist(strip, wh)));
       autosaver.current?.reset(body, nowIso());
       setStoredList(await host.store.list());
       void host.store.listSamples().then(setStoredSamples, () => undefined);
@@ -3401,6 +3402,8 @@ export function App() {
         openedRef.current = n;
         setOpened(n);
       },
+      // 元に戻すの履歴の中の世帯からも外す（開き直したときに続きから使う履歴で、外した物が戻らないように。0275 の1）
+      forget: (f) => history.rewrite(withoutInSnap(f)),
       save: saveNow,
       message: (e) => storeMessage(codeOf(e)),
     });
