@@ -42,9 +42,9 @@ pub use store::{
 };
 pub use store::{
     Clock, CreateOptions, CreateRequest, ForkChoice, ForkInfo, HearingPeek, HouseholdEntry,
-    MemberView, NoticeView, OfficeStatus, Opened, PresenceView, PreviousGeneration, RemovedView,
-    RenameOutcome, RequestView, SampleRename, SampleReset, Saved, Status, StatusState,
-    StorageNotice, Store, SystemClock,
+    MemberView, NoticeView, OfficeBackup, OfficeBackupPreview, OfficeStatus, Opened, PresenceView,
+    PreviousGeneration, RemovedView, RenameOutcome, RequestView, SampleRename, SampleReset, Saved,
+    Status, StatusState, StorageNotice, Store, SystemClock,
 };
 
 #[cfg(feature = "os-keyring")]
@@ -218,6 +218,10 @@ impl StoreError {
     pub const OFFICE_HEARING: StoreError = StoreError("E_STORE_OFFICE_HEARING");
     /// この PC の事務所データが、このアプリより新しい版で書かれている（閲覧だけ。保存しない。アプリを更新する。0222）
     pub const OFFICE_DATA_TOO_NEW: StoreError = StoreError("E_STORE_OFFICE_DATA_TOO_NEW");
+    /// この PC の事務所データが開けない（壊れた。鍵置き場は同じ親鍵で開けている）。毎日のバックアップから戻せる（0279 の2）
+    pub const OFFICE_DATA_CORRUPT: StoreError = StoreError("E_STORE_OFFICE_DATA_CORRUPT");
+    /// 指定の写し（事務所データの毎日のバックアップ）が無い・開けない（0279 の2）
+    pub const NO_BACKUP: StoreError = StoreError("E_STORE_NO_BACKUP");
     /// 機能を有効にするコードの数・長さ・形が合わない（0110）
     pub const FEATURE_CODES: StoreError = StoreError("E_STORE_FEATURE_CODES");
     /// 事務所の見た目（名前・色・明るさ）の形が合わない（0121）

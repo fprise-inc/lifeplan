@@ -214,6 +214,8 @@ describe("「やめる」のままにする所（消す・外す・捨てる・�
       "workspace/input/InputPanel.tsx": 1,
       // 要望・不具合を送るの「すべて消す」
       "workspace/notices/FeedbackPanel.tsx": 1,
+      // 毎日のバックアップから戻す確認画面（後で変えた設定が失われる。0279 の2）
+      "workspace/store/BackupPanel.tsx": 1,
       // 説明の文（カスタム層）の「公式に戻す」
       "workspace/office/CustomTextsSection.tsx": 1,
       // 機能のコードを「外す」（事務所の見た目と機能の画面）

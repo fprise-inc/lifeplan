@@ -65,7 +65,7 @@ import { settleBeforeLeave, settleInput } from "./input/pendingInput.ts";
 import { withRefreshedEstimates } from "./input/estimates.ts";
 import { withOfficeSources } from "./input/officeSource.ts";
 import { applyLook, brandOf, EMPTY_BRANDING, readBranding, resolveMode, setBrandingNow, usesStandardColor, type Appearance, type OfficeBranding } from "./office/branding.ts";
-import { applyOfficeDefaults, DEFAULT_OFFICE_SETTINGS, isRemovedSample, layoutOf, loadOfficeStart, opensLast, publishOfficeSettings, readOfficeSettings, withHearingTemplates, withOfficeItems, withRemovedSample, withRestoredSamples, type OfficeSettings } from "./office/settings.ts";
+import { applyOfficeDefaults, DEFAULT_OFFICE_SETTINGS, isRemovedSample, layoutOf, loadOfficeStart, opensLast, publishOfficeSettings, readOfficeSettings, storedOfficeSettings, unknownOfficeFields, withHearingTemplates, withOfficeItems, withRemovedSample, withRestoredSamples, type OfficeSettings } from "./office/settings.ts";
 import { checkBase } from "../presentation/theme.ts";
 import { keepWebLog } from "./hearing/web.ts";
 import { OfficeSettingsPanel } from "./office/OfficeSettingsPanel.tsx";
@@ -133,6 +133,7 @@ import { SAMPLE_STALE_TEXT, SampleBand, SampleExistsDialog, SampleResetDialog, S
 import { OfficePanel } from "./store/OfficePanel.tsx";
 import { RecoveryPanel, type RecoveryMode } from "./store/RecoveryPanel.tsx";
 import { StoragePanel } from "./store/StoragePanel.tsx";
+import { BackupPanel } from "./store/BackupPanel.tsx";
 import { keepSnapshots, makeSnapshot, type Snapshot, type SnapshotDraft } from "./snapshots/snapshots.ts";
 import { keepStatements, withLog } from "./statement/model.ts";
 import { AiDocumentBand, DocumentEntry, DocumentReview, withSamples, type DocChange } from "./documents/DocumentReview.tsx";
@@ -557,6 +558,10 @@ export function App() {
   const storeTooNewRef = useRef(false);
   storeTooNewRef.current = storeStatus?.officeTooNew === true;
   const [storeUnavailable, setStoreUnavailable] = useState<string | null>(null);
+  /** 事務所データが壊れて保存の部品を使えない（毎日のバックアップから戻す案内を出す。0279 の2） */
+  const [officeDataBroken, setOfficeDataBroken] = useState(false);
+  /** 毎日のバックアップから戻す画面（0279 の2） */
+  const [backupsOpen, setBackupsOpen] = useState(false);
   const [storeChecked, setStoreChecked] = useState(false);
   const [storedList, setStoredList] = useState<StoredHousehold[]>([]);
   const [storedInfo, setStoredInfo] = useState<Omit<StoredRef, "carry"> | null>(null);
@@ -603,6 +608,8 @@ export function App() {
   /** 事務所の既定値（0073。事務所データから読む。新しい世帯に写す・ホームの並び） */
   const [officeSettings, setOfficeSettings] = useState<OfficeSettings>(DEFAULT_OFFICE_SETTINGS);
   const officeSettingsRef = useRef<OfficeSettings>(DEFAULT_OFFICE_SETTINGS);
+  /** 読んだ事務所の既定値のうち、この版が知らない欄（新しい版のアプリが足した欄）。保存のときにそのまま書き戻す（0279 の3） */
+  const officeUnknownRef = useRef<Record<string, unknown>>({});
   // 事務所の既定値の画面（true は前回の画面で開く。画面の id はその画面で開く。0261）
   const [officeSettingsOpen, setOfficeSettingsOpen] = useState<boolean | OfficePageId>(initial.officeDefaults ?? false);
   /** 結果のタブ・資産と負債のタブの表示の設定の事務所の既定値（0213 の段C。全部の欄を埋めた値） */
@@ -713,9 +720,12 @@ export function App() {
     if (host === null) return;
     let live = true;
     loadBranding();
-    void loadOfficeStart(host.office).then(({ settings, features }) => {
+    void loadOfficeStart(host.office).then(({ settings, unknown, features }) => {
       if (!live) return;
-      if (settings !== null) putOfficeSettings(settings);
+      if (settings !== null) {
+        officeUnknownRef.current = unknown;
+        putOfficeSettings(settings);
+      }
       if (features !== null) putFeatureStatus(features);
       setOfficeLoaded(true);
     });
@@ -884,6 +894,7 @@ export function App() {
           else if (st.firstRun && !st.recoveryAcknowledged) setRecovery("first");
         } catch (e) {
           setStoreUnavailable(storeMessage(codeOf(e)));
+          setOfficeDataBroken(codeOf(e) === "E_STORE_OFFICE_DATA_CORRUPT");
         }
         void h.office.status().then(setOfficeStatus, () => undefined);
         void h.office.notices().then(setStorageNotices, () => undefined);
@@ -1767,7 +1778,7 @@ export function App() {
         history.drop(`stored:${editedId}`);
       }
       const next = withRemovedSample(officeSettingsRef.current, item.group, item.id);
-      await host.office.putDefaults(next as unknown as Record<string, unknown>);
+      await host.office.putDefaults(storedOfficeSettings(next, officeUnknownRef.current));
       putOfficeSettings(next);
       setStoredSamples(await host.store.listSamples());
       if (isOpen) {
@@ -1791,7 +1802,7 @@ export function App() {
     if (n === 0) return null;
     try {
       const next = withRestoredSamples(officeSettingsRef.current, (r) => removedShown.some((x) => x.set === r.set && x.id === r.id));
-      await host.office.putDefaults(next as unknown as Record<string, unknown>);
+      await host.office.putDefaults(storedOfficeSettings(next, officeUnknownRef.current));
       putOfficeSettings(next);
       say(`削除したファイナンシアの見本を${n}件戻しました（最初の状態です）`);
       return null;
@@ -1810,15 +1821,20 @@ export function App() {
       setStoreStatus(st);
       setStoredList(st.state === "ready" ? await host.store.list() : []);
       if (st.state === "ready") {
-        void host.office.defaults().then((v) => putOfficeSettings(readOfficeSettings(v)), () => undefined);
+        void host.office.defaults().then((v) => {
+          officeUnknownRef.current = unknownOfficeFields(v);
+          putOfficeSettings(readOfficeSettings(v));
+        }, () => undefined);
         void host.office.featureStatus().then(putFeatureStatus, () => undefined);
         loadBranding();
         setStoredSamples(await host.store.listSamples());
         applyCategories(await host.store.categories());
       }
       setStoreUnavailable(null);
+      setOfficeDataBroken(false);
     } catch (e) {
       setStoreUnavailable(storeMessage(codeOf(e)));
+      setOfficeDataBroken(codeOf(e) === "E_STORE_OFFICE_DATA_CORRUPT");
     }
   }, [host]);
   // 復元キー・事務所の共有・保存先の画面を閉じたら、保存先と同期の通知を取り直す（保管した・見た通知を上の帯の通知から消す）
@@ -3704,6 +3720,7 @@ export function App() {
               }
               status={storeStatus}
               unavailable={storeUnavailable}
+              onBackups={officeDataBroken && host?.store.officeBackups !== undefined ? () => setBackupsOpen(true) : null}
               error={hhError}
               list={storedList}
               currentId={storedInfo?.id ?? null}
@@ -3867,7 +3884,7 @@ export function App() {
                       items: officeSettings.items,
                       onSave: async (items) => {
                         const next = withOfficeItems(officeSettingsRef.current, items);
-                        await host.office.putDefaults(next as unknown as Record<string, unknown>);
+                        await host.office.putDefaults(storedOfficeSettings(next, officeUnknownRef.current));
                         putOfficeSettings(next);
                       },
                     },
@@ -3987,7 +4004,7 @@ export function App() {
                                   templates: officeSettings.hearingTemplates ?? [],
                                   onTemplates: async (list) => {
                                     const next = withHearingTemplates(officeSettingsRef.current, list);
-                                    await host.office.putDefaults(next as unknown as Record<string, unknown>);
+                                    await host.office.putDefaults(storedOfficeSettings(next, officeUnknownRef.current));
                                     putOfficeSettings(next);
                                   },
                                   persisted: storedInfo !== null && !storedInfo.readOnly,
@@ -4500,7 +4517,7 @@ export function App() {
             const removedNow = officeSettingsRef.current.removedSamples;
             const v: OfficeSettings = removedNow !== undefined ? { ...rest, removedSamples: removedNow } : rest;
             const estimatesChanged = JSON.stringify(v.estimates ?? null) !== JSON.stringify(officeSettingsRef.current.estimates ?? null);
-            await host.office.putDefaults(v as unknown as Record<string, unknown>);
+            await host.office.putDefaults(storedOfficeSettings(v, officeUnknownRef.current));
             putOfficeSettings(v);
             if (estimatesChanged) {
               reqCache.current.clear();
@@ -4554,7 +4571,7 @@ export function App() {
               const next = applyDisplayValue(officeSettingsRef.current, id, value, new Date().toISOString(), "ai");
               if (next === null) throw "E_DISPLAY_PROPOSAL_INVALID";
               if (next !== officeSettingsRef.current) {
-                await host.office.putDefaults(next as unknown as Record<string, unknown>);
+                await host.office.putDefaults(storedOfficeSettings(next, officeUnknownRef.current));
                 putOfficeSettings(next);
               }
               setDisplayCands(await host.ai.takeDisplayChange(candidate, id));
@@ -4569,7 +4586,7 @@ export function App() {
               const next = restoreDisplayValue(officeSettingsRef.current, id, index, new Date().toISOString());
               if (next === null) throw "E_DISPLAY_HISTORY_UNKNOWN";
               if (next !== officeSettingsRef.current) {
-                await host.office.putDefaults(next as unknown as Record<string, unknown>);
+                await host.office.putDefaults(storedOfficeSettings(next, officeUnknownRef.current));
                 putOfficeSettings(next);
               }
               return next;
@@ -4583,7 +4600,7 @@ export function App() {
               const list = [...(cur.hearingTemplates ?? []).filter((t) => t.name !== name), { name, selection: templateForSave(sel, name) }];
               if (list.length > TEMPLATE_MAX) throw "E_HEARING_TEMPLATES_FULL";
               const next = withHearingTemplates(cur, list);
-              await host.office.putDefaults(next as unknown as Record<string, unknown>);
+              await host.office.putDefaults(storedOfficeSettings(next, officeUnknownRef.current));
               putOfficeSettings(next);
               if (host.ai.takeHearingTemplate !== undefined) setHearingTemplateCands(await host.ai.takeHearingTemplate(candidate));
               void ai.refresh();
@@ -4669,8 +4686,31 @@ export function App() {
             setStorageOpen(null);
             setOfficeOpen(true);
           }}
+          {...(host.store.officeBackups !== undefined
+            ? {
+                onBackups: () => {
+                  setStorageOpen(null);
+                  setBackupsOpen(true);
+                },
+              }
+            : {})}
           onClose={() => {
             setStorageOpen(null);
+            void refreshStore();
+          }}
+        />
+      ) : null}
+      {backupsOpen && host !== null ? (
+        <BackupPanel
+          store={host.store}
+          onRestored={() => {
+            // 事務所データを戻した: 世帯の一覧・事務所の既定値を読み直し、開いていた世帯は開き直す（本体は開いた状態を作り直す）
+            void refreshStore();
+            const sr = storedRef.current;
+            if (sr !== null) void openStored(sr.id).catch((e: unknown) => setHhError(openMessage(codeOf(e))));
+          }}
+          onClose={() => {
+            setBackupsOpen(false);
             void refreshStore();
           }}
         />

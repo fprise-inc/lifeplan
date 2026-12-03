@@ -609,6 +609,61 @@ fn daily_backups_keep_thirty_generations() {
     }
 }
 
+/// 毎日の写しは、前の日の写しから変わっていない世帯ファイルを丸ごと写し直さず、前の日の写しを使い回す（同じファイルを指す。0279 の4）。
+/// 変わった世帯は新しく写す。使い回した写しも、その日の写しとして読める
+#[test]
+fn daily_backups_reuse_unchanged_household_files() {
+    let env = Env::new();
+    let store = env.store();
+    store.status().unwrap();
+    let same = create(&store, 1);
+    let changed = create(&store, 2);
+    // 次の日: 2つの世帯の写しを作ってから、片方だけ直す。その次の日の写し
+    env.clock.advance_days(1);
+    let s = env.store();
+    s.status().unwrap();
+    s.open(&changed.id).unwrap();
+    s.save(&changed.id, &body(3), "").unwrap();
+    env.clock.advance_days(1);
+    let s = env.store();
+    s.status().unwrap();
+    let mut dirs: Vec<_> = std::fs::read_dir(env.root.join("backups"))
+        .unwrap()
+        .map(|d| d.unwrap().path())
+        .collect();
+    dirs.sort();
+    assert_eq!(dirs.len(), 3);
+    let dirs = &dirs[1..];
+    let file = |d: &std::path::Path, id: &str| d.join("households").join(format!("{id}.lphf"));
+    // 中身はどれもその日の世帯ファイルと同じ
+    assert_eq!(
+        std::fs::read(file(&dirs[0], &same.id)).unwrap(),
+        std::fs::read(file(&dirs[1], &same.id)).unwrap()
+    );
+    assert!(
+        std::fs::read(file(&dirs[0], &changed.id)).unwrap()
+            != std::fs::read(file(&dirs[1], &changed.id)).unwrap()
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let ino = |p: std::path::PathBuf| std::fs::metadata(p).unwrap().ino();
+        assert_eq!(
+            ino(file(&dirs[0], &same.id)),
+            ino(file(&dirs[1], &same.id)),
+            "変わっていない世帯は前の日の写しを使い回す"
+        );
+        assert_ne!(
+            ino(file(&dirs[0], &changed.id)),
+            ino(file(&dirs[1], &changed.id))
+        );
+    }
+    // 古い日の写しを完全削除で消しても、新しい日の写しは残る（使い回した写しの片方だけを消す）
+    s.delete(&same.id, &same.customer_no).unwrap();
+    assert!(!file(&dirs[0], &same.id).exists() && !file(&dirs[1], &same.id).exists());
+    assert!(file(&dirs[0], &changed.id).exists() && file(&dirs[1], &changed.id).exists());
+}
+
 #[test]
 fn rename_changes_only_the_display_number() {
     let env = Env::new();

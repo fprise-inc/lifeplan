@@ -28,6 +28,10 @@ const COMMANDS: &[&str] = &[
     // 0011 の7: 開けない世帯ファイルを直前の世代で開き直す
     "store_previous_generation",
     "store_open_previous",
+    // 0279 の2: 事務所データを毎日のバックアップから戻す（写しは日付などの名前だけで指す。パスは受け取らない・返さない）
+    "store_office_backups",
+    "store_office_backup_preview",
+    "store_office_backup_restore",
     "store_save",
     "store_rename",
     "store_delete",
