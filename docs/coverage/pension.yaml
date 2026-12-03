@@ -415,7 +415,7 @@ entries:
       - 「年金」の入力項目の入るお金の行の「外国の年金」
     rows: [cf.income.pension]
     components:
-      income.flows: 3
+      income.flows: 4
     related:
       - tax.publicPensionDeduction
 

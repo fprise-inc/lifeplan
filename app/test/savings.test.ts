@@ -77,6 +77,27 @@ describe("期間を分けた積立と積立をやめる年", () => {
       { from: { at: "2033-07" }, to: null, monthly: 20000 },
     ]);
   });
+
+  it("前から積み立てている始まり（計算基準月より前）は書き戻しても残し、iDeCo・小規模企業共済は加入の始まりから書く（0277）", () => {
+    const req = structuredClone(open().request);
+    const h = req.input.household;
+    const base = req.input.baseMonth;
+    const dep = accountsOf(h).find((a) => a.kind === "deposit")!;
+    dep.contributions = [{ from: { at: "2020-04" }, to: null, monthly: 10000 }];
+    writeSteps(h, base, dep, "all", [{ fromAge: 45, monthly: 15000 }], null);
+    expect(dep.contributions).toEqual([{ from: { at: "2020-04" }, to: null, monthly: 15000 }]);
+    // 読むときは今の年齢の期間（今の形と同じ）
+    expect(stepsOf(h, base, dep, "all")).toEqual([{ fromAge: 45, monthly: 15000 }]);
+    const ideco = { id: "00000000-0000-4000-8000-0000000277a1", kind: "ideco", owner: dep.owner, marketValue: { value: 1000000, state: "confirmed", origin: { kind: "manual" } }, asOf: base, enrolledSince: "2015-01", contributions: [] } as unknown as typeof dep;
+    (h.accounts ??= []).push(ideco);
+    writeSteps(h, base, ideco, "all", [{ fromAge: 45, monthly: 23000 }], null);
+    expect(ideco.contributions).toEqual([{ from: { at: "2015-01" }, to: null, monthly: 23000 }]);
+    // 加入の始まりが無ければ今までどおり計算基準月から
+    const fresh = { ...ideco, id: "00000000-0000-4000-8000-0000000277a2", contributions: [] } as typeof dep;
+    delete (fresh as { enrolledSince?: string }).enrolledSince;
+    writeSteps(h, base, fresh, "all", [{ fromAge: 45, monthly: 23000 }], null);
+    expect(fresh.contributions).toEqual([{ from: { at: base }, to: null, monthly: 23000 }]);
+  });
 });
 
 describe("NISA の枠の見込み", () => {

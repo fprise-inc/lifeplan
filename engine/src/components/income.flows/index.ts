@@ -17,6 +17,10 @@
 // - 約束の版 1.1（改訂3。0086）: 所得は課税の扱いの所得の区分（INCOME_CATEGORY_OF。表の行とは別）で集める。公的年金等以外の雑所得
 //   （業務・その他を1つの区分として差し引いた額）を miscellaneousNet、事業所得を businessNet で、赤字（マイナス）のまま添える（その区分の行が
 //   ある年だけ）。雑所得の赤字の差し引き・事業所得の損益通算は tax.totalIncome がする。前の欄（区分ごとに0円で止めた額）はそのまま出す
+// - 改訂4（0277）: くり返す行（毎月・n年ごとの行。1回だけの行は除く）の所得は、計算基準年の2年前の1月から数える（給与・事業所得と同じ。
+//   前年・前々年の所得の住民税・国民健康保険料と、計算基準年の計算基準月より前の月の所得のため）。計算基準月より前の受け取りはお金の動きに
+//   しない（表は計算基準月から）。額は段階・例外の年を反映した計算基準年の価格（伸び方はかけない。前の年の額は入れていないので）。
+//   前は計算基準月からだけで、計算基準月が12月なら計算基準年の所得が1か月分になっていた
 import {
   COUNTERPARTY_DEATH_TOPIC,
   counterpartyStop,
@@ -25,10 +29,13 @@ import {
   incomeCategory,
   incomeRow,
   incomeTreatment,
+  isOnceRow,
   isOutside,
   monthIndex,
   moneyRowPayments,
   boxValue,
+  addMonths,
+  stagedYen,
   yearOf,
   yen,
   type ContingencyEvent,
@@ -38,6 +45,7 @@ import {
   type IncomeFlowsOutput,
   type IncomeFlowsTaxRow,
   type MemberInput,
+  type MonthIndex,
   type Yen,
 } from "../../sdk/index.ts";
 
@@ -52,13 +60,35 @@ const P = {
   rtTaxable: "residentTax.taxableIncome.rounding",
 };
 
+/**
+ * 計算基準月より前の受け取り（くり返す行の、計算基準年の2年前の1月から計算基準月の前の月まで。所得の計算だけに使う。改訂4）。
+ * 額は段階・例外の年を反映した計算基準年の価格
+ */
+function pastPayments(ctx: Parameters<typeof incomeRow>[0], f: IncomeFlowInput, from: MonthIndex): { month: MonthIndex; base: Yen; amount: Yen }[] {
+  const { base } = ctx.time;
+  if (isOnceRow(ctx, f)) return [];
+  const amount = boxValue(f.amount) ?? yen(0);
+  const staged = stagedYen(ctx, amount, f, "conv.expense.share");
+  if (amount <= 0 && !staged.anyPositive) return [];
+  const first = ctx.time.resolve(f.from);
+  const to = f.to === undefined || f.to === null ? null : ctx.time.resolve(f.to);
+  const step = f.monthly === true ? 1 : 12 * f.everyYears;
+  const out: { month: MonthIndex; base: Yen; amount: Yen }[] = [];
+  for (let m = first; m < base && (to === null || m <= to); m = addMonths(m, step)) {
+    if (m < from) continue;
+    const a = staged.plain ? amount : staged.at(m);
+    if (a > 0) out.push({ month: m, base: a, amount: a });
+  }
+  return out;
+}
+
 type Sums = { temporary: number; miscBusiness: number; miscOther: number; salary: number; business: number; capitalGains: number; misc: boolean; biz: boolean };
 
 export default defineComponent<Record<string, never>, IncomeFlowsOutput>({
   id: "income.flows",
   title: "入るお金の行",
   contract: "1.1",
-  revision: 3,
+  revision: 4,
   requires: { "contingency.event": ">=1 <2" },
   params: Object.values(P),
   reads: [
@@ -112,6 +142,19 @@ export default defineComponent<Record<string, never>, IncomeFlowsOutput>({
       return household;
     };
     const sums = new Map<string, Sums>();
+    // 所得の区分ごとに足す（net は必要経費・取得費を引いた額）
+    const add = (s: Sums, category: NonNullable<ReturnType<typeof incomeCategory>>, tax: ReturnType<typeof incomeTreatment>, amount: number, net: number) => {
+      if (category === "temporary") s.temporary += net;
+      else if (category === "miscellaneous") {
+        s.misc = true;
+        if (tax === "miscBusiness") s.miscBusiness += net;
+        else s.miscOther += net;
+      } else if (category === "salary") s.salary += amount;
+      else if (category === "business") {
+        s.biz = true;
+        s.business += net;
+      } else s.capitalGains += net;
+    };
     const sumOf = (member: string, year: number): Sums => {
       const k = `${member}|${year}`;
       let s = sums.get(k);
@@ -122,6 +165,8 @@ export default defineComponent<Record<string, never>, IncomeFlowsOutput>({
       return s;
     };
     let inheritanceSeen = false;
+    const { base } = ctx.time;
+    const calcStart = monthIndex(yearOf(base) - 2, 1);
     for (const f of list) {
       const recipient = f.recipient === undefined ? undefined : members.find((m) => m.id === f.recipient);
       // 世帯の外の家族が受け取る行は、世帯のお金に入れない
@@ -136,27 +181,22 @@ export default defineComponent<Record<string, never>, IncomeFlowsOutput>({
       const stop = afterDeath ? null : counterpartyStop(ctx, members, f.counterparty);
       const pays = stop === null ? all : all.filter((p) => p.month < stop);
       if (pays.length < all.length && f.counterparty !== undefined) ctx.notice("N_LIMIT_APPLIED", [COUNTERPARTY_DEATH_TOPIC, f.counterparty]);
-      if (pays.length === 0) continue;
-      if (tax === "inheritance") inheritanceSeen = true;
       const subject = recipient?.id ?? self?.id;
       const cost = boxValue(f.cost) ?? yen(0);
+      // 計算基準月より前の受け取りは所得だけに数える（改訂4。相続税で見る行は所得にしないので数えない）
+      const past = category === null || subject === undefined ? [] : pastPayments(ctx, f, calcStart).filter((p) => stop === null || p.month < stop);
+      for (const p of past) {
+        const c = cost > 0 && p.base > 0 ? ctx.money.mulRatio(cost, p.amount, p.base, "conv.expense.share") : 0;
+        add(sumOf(subject as string, yearOf(p.month)), category as NonNullable<typeof category>, tax, p.amount, p.amount - c);
+      }
+      if (pays.length === 0) continue;
+      if (tax === "inheritance") inheritanceSeen = true;
       for (const p of pays) {
         flows.push({ row, ym: formatYm(p.month), amount: p.amount, accrualYear: yearOf(p.month), ...(recipient !== undefined ? { member: recipient.id } : {}), object: f.id, formula: p.contingency ? "income.flows.contingency" : "income.flows.receipt" });
         if (subject === undefined || category === null) continue;
         // 必要経費・取得費は、受け取る額と同じ割合で伸ばす（段階・例外の年・万一の割合も同じ）
         const c = cost > 0 && p.base > 0 ? ctx.money.mulRatio(cost, p.amount, p.base, "conv.expense.share") : 0;
-        const s = sumOf(subject, yearOf(p.month));
-        const net = p.amount - c;
-        if (category === "temporary") s.temporary += net;
-        else if (category === "miscellaneous") {
-          s.misc = true;
-          if (tax === "miscBusiness") s.miscBusiness += net;
-          else s.miscOther += net;
-        } else if (category === "salary") s.salary += p.amount;
-        else if (category === "business") {
-          s.biz = true;
-          s.business += net;
-        } else s.capitalGains += net;
+        add(sumOf(subject, yearOf(p.month)), category, tax, p.amount, p.amount - c);
       }
     }
     if (inheritanceSeen) ctx.notice("N_NOT_SUPPORTED", ["incomeFlow.inheritanceTax"]);
@@ -195,8 +235,11 @@ export default defineComponent<Record<string, never>, IncomeFlowsOutput>({
       };
       const it = at.money.round(yen(baseTax + surtax(P.recon) + surtax(P.defense)), P.itAmount);
       const rt = ctx.money.mulRate(at.money.round(capitalGains, P.rtTaxable), rtRate, "conv.tax.exact");
-      if (it > 0) flows.push({ row: "cf.taxSi.incomeTax.capitalGains", ym: formatYm(monthIndex(year + 1, 3)), amount: it, accrualYear: year, member, formula: "income.flows.capitalGainsTax" });
-      if (rt > 0) flows.push({ row: "cf.taxSi.residentTax.capitalGains", ym: formatYm(monthIndex(year + 1, 6)), amount: rt, accrualYear: year, member, formula: "income.flows.capitalGainsResidentTax" });
+      // 計算基準月より前の納付はお金の動きにしない（改訂4）
+      const itYm = monthIndex(year + 1, 3);
+      const rtYm = monthIndex(year + 1, 6);
+      if (it > 0 && itYm >= base) flows.push({ row: "cf.taxSi.incomeTax.capitalGains", ym: formatYm(monthIndex(year + 1, 3)), amount: it, accrualYear: year, member, formula: "income.flows.capitalGainsTax" });
+      if (rt > 0 && rtYm >= base) flows.push({ row: "cf.taxSi.residentTax.capitalGains", ym: formatYm(monthIndex(year + 1, 6)), amount: rt, accrualYear: year, member, formula: "income.flows.capitalGainsResidentTax" });
     }
     if (missing) ctx.notice("N_PARAM_MISSING", [P.it, P.rt]);
     return { flows, byMember };
