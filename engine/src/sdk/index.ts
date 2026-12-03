@@ -93,8 +93,15 @@ export { ageMonth, estimateUnemploymentClaim, UNEMPLOYMENT_ESTIMATE_MIN_IDLE_MON
 export type { ExemptionCounts } from "./helpers.ts";
 export { currentOutlook, deriveHealthStatus, HEALTH_STATUS_PARAMS, HEALTH_STATUS_READS, type OutlookEntry } from "./dependent.ts";
 export {
+  ACCRUAL_DEN,
+  ACCRUAL_RATE_PARAMS,
+  employeeAccrualBefore,
   legalExemptionWindow,
+  longTermAssumed,
+  MONTHS_ASSUMED_NOTICE,
+  noticeLongTermAssumed,
   oldAgeClaimMonths,
+  recordMonthsMissing,
   claimInput,
   recordEmployeeMonths,
   specialOldAgeStart,
