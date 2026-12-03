@@ -50,6 +50,9 @@
 //     その時より前の月の分を数える（前は0）
 // - 改訂7（0233）: 変額保険の円の目安の形の死亡保険金は、基本保険金額（主契約の死亡保障の額）を最低保証に、数表の死亡保障と、その時に解約した
 //   ときの解約返戻金の多い方（積立金は解約返戻金を下回らない。数表の解約返戻金が基本保険金額を超えた年に、死亡保険金が基本保険金額のままだった）
+// - 改訂8（0278）: 貯蓄型の返戻率から求める解約返戻金（数表の行の無い年）は、年金（年数か保障の終わりのある年金の保障）を受け取り始めたら、
+//   払込の終わりの値×まだ受け取っていない年金の額÷年金の総額に減らし、受け取り終えたら0にする（前は受け取り終えた後も払込の終わりの値のまま
+//   残り、年金と解約返戻金の両方を資産に数えていた）。終身年金（年数も保障の終わりも無い）は回の数が決まらないので前のまま
 // - 改訂4（0137）: 預金の利回り（assumptions.depositReturn）を読む。預金・外貨預金の資産クラス（cash.deposit・cash.foreign）が前提の資産クラスごとの利回りに無いときの利回り（省略は運用利回りで、前の要求は今までどおり。0137）
 import {
   addMonths,
@@ -128,7 +131,7 @@ export default defineComponent<{ object: string }, InsurancePolicyOutput>({
   id: "insurance.policy",
   title: "保険契約（保険年度ごとの値と受け取り）",
   contract: "1.3",
-  revision: 7,
+  revision: 8,
   requires: { "insurance.term": ">=1 <2", "insurance.premiumPayment": ">=1 <2", "contingency.event": ">=1 <2" },
   params: Object.values(P),
   reads: [
@@ -275,13 +278,40 @@ export default defineComponent<{ object: string }, InsurancePolicyOutput>({
       .filter((p) => payEndM !== null && p.m > payEndM)
       .sort((a, b) => a.m - b.m);
     let noticedRate = false;
-    const surrenderAt = (py: number): Yen => {
+    // 年金の回（年数か保障の終わりのある年金の保障。終身年金は回の数が決まらないので入れない）。貯蓄型の解約返戻金を、受け取った分だけ減らす（改訂8）
+    const annuityPays: Pay[] = [];
+    for (const x of coverages) {
+      if (x.benefit !== "annuity") continue;
+      const years = x.years ?? null;
+      const to = covTo(x);
+      if (years === null && to === null) continue;
+      const from = covFrom(x);
+      for (let k = 0; years === null || k < years; k++) {
+        const m = addMonths(from, 12 * k);
+        if (to !== null && m > to) break;
+        annuityPays.push({ m, amount: x.amount });
+      }
+    }
+    const annuityTotal = annuityPays.reduce((t, p) => t + p.amount, 0);
+    /** 年金を受け取り始めた後の解約返戻金: 払込の終わりの値×まだ受け取っていない年金の額÷年金の総額（受け取り終えたら0。改訂8） */
+    const afterAnnuity = (v: Yen, at: MonthIndex): Yen => {
+      if (annuityTotal <= 0) return v;
+      let made = 0;
+      for (const p of annuityPays) if (p.m <= at) made += p.amount;
+      return made <= 0 ? v : ctx.money.mulRatio(v, annuityTotal - made, annuityTotal, "conv.investment.return");
+    };
+    /** 保険年度 py の終わりの解約返戻金（at は年金を受け取った回を数える月。省略は保険年度の終わり） */
+    const surrenderAt = (py: number, at?: MonthIndex): Yen => {
       if (py <= 0) return yen(0);
       const s = sched(py, "surrenderValue");
       if (s !== null) return s;
       if (account !== undefined) return accountAt(addMonths(start, 12 * py - 1));
       if (FUND.has(c.template)) return grows ? (fund.get(py) ?? yen(0)) : yen(0);
       if (!SAVINGS.has(c.template)) return yen(0);
+      return afterAnnuity(savingsAt(py), at ?? addMonths(start, 12 * py - 1));
+    };
+    /** 貯蓄型（終身・学資・個人年金）の返戻率から求める解約返戻金 */
+    const savingsAt = (py: number): Yen => {
       if (c.simple?.returnRate === undefined) {
         // 6.8 の形（保障の明細・数表・解約）で入れた契約だけ、返戻率を求める（保険料控除のためだけの契約には知らせない）
         if (!noticedRate && (c.coverages !== undefined || c.schedule !== undefined)) ctx.notice("N_INPUT_REQUIRED", [c.id, "insurance.simple.returnRate"]);
@@ -618,7 +648,7 @@ export default defineComponent<{ object: string }, InsurancePolicyOutput>({
     // 解約（アカウント型の払込の後は、その時の積立金。払込の終わりの月は value）
     const surrenderValueAt = (m: MonthIndex): Yen => {
       if (account !== undefined && payEndM !== null && m >= payEndM) return m === payEndM ? yen(account.value) : accountAt(addMonths(m, -1));
-      return surrenderAt(Math.floor((m - start) / 12));
+      return surrenderAt(Math.floor((m - start) / 12), addMonths(m, -1));
     };
     if (term.cause === "surrender" && endsAt !== null && endsAt >= start) add(endsAt, "surrender", surrenderValueAt(endsAt), c.policyholder, "temporary", null);
     receipts.sort((a, b) => (a.ym < b.ym ? -1 : a.ym > b.ym ? 1 : 0));
@@ -663,7 +693,7 @@ export default defineComponent<{ object: string }, InsurancePolicyOutput>({
         premium: yen(premium),
         deathBenefit: live ? deathAt(dec) : yen(0),
         start: { month: formatYm(first), deathBenefit: active(first) ? deathAt(first) : yen(0), ...(firstOthers.length > 0 ? { others: firstOthers } : {}) },
-        surrenderValue: live ? surrenderAt(Math.floor((dec - start + 1) / 12)) : yen(0),
+        surrenderValue: live ? surrenderAt(Math.floor((dec - start + 1) / 12), dec) : yen(0),
         paid: paidUpTo(dec),
         ...(others.length > 0 ? { others } : {}),
       });
