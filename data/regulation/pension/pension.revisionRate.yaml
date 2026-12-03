@@ -1,4 +1,4 @@
-# 公的年金（老齢年金・年金生活者支援給付金）の制度データ。原本を取得できず、公式のドメインに限った検索の抜粋で読んだ値なので原本での確認待ち（pendingReview）
+# 公的年金（老齢年金・年金生活者支援給付金）の制度データ。令和3〜6年度の行（rev 5〜10）は、その年度に作った定期便・年金額の通知の額を読むために足した（0281）。原本を取得できず、公式のドメインに限った検索の抜粋で読んだ値なので原本での確認待ち（pendingReview）
 id: pension.revisionRate
 title: 年金額の改定率（平成16年改正法の額に掛ける率。昭和31年4月1日以前生まれは既裁定者の率）
 unit: rate
@@ -70,3 +70,97 @@ entries:
     recordedIn: "2026.1.0"
     supersededIn: null
     approval: {method: "reviewed", paths: 2, note: "政令の率と公表の満額が一致（780,900円×1.082→844,900円（月額70,408円））。施行日はその年度の改定率を定めた政令の施行日。照合: Claude Opus 5.5（原本の本文・sha256 を機械で照合）"}
+  - rev: 5
+    appliesFrom: "2024-04-01"
+    appliesTo: "2025-03-31"
+    enforcedOn: "2024-04-01"
+    status: "enacted"
+    jurisdiction: "national"
+    conditions:
+      - {key: "birthDate", from: "1956-04-02", to: null}
+    value: "1.045"
+    sources:
+      - {type: "web", url: "https://laws.e-gov.go.jp/api/2/law_data/417CO0000000092_20240401_506CO0000000127?response_format=xml", retrievedAt: "2026-12-03", sha256: "1d7fa5b1dbd97aad9ffbde38a1140ab9c6c1b1e14fd4d68b8bcde20df7d5a620", locator: "国民年金法による改定率の改定等に関する政令 第1条", quote: "令和六年度における国民年金法第二十七条に規定する改定率は、昭和三十一年四月一日以前に生まれた者については一・〇四二とし、同月二日以後に生まれた者については一・〇四五とする"}
+      - {type: "web", url: "https://www.nenkin.go.jp/oshirase/taisetu/2024/202404/0401.html", retrievedAt: "2026-12-03", sha256: "340ad051926d69b53fdd55f0883368545d09725939fa5a96fe9064ce75f26dff", locator: "日本年金機構「令和6年4月分からの年金額等について」", quote: "68,000円"}
+      - {type: "law", lawNumber: "平成十七年政令第九十二号", egovRevisionId: "417CO0000000092_20240401_506CO0000000127"}
+    recordedIn: "2026.12.0"
+    supersededIn: null
+    approval: {method: "reviewed", paths: 2, note: "政令の率と公表の満額が一致（780,900円×1.045→816,000円（月額68,000円））。施行日はその年度の改定率を定めた政令の施行日。照合: Claude Opus 5.5（原本の本文・sha256 を機械で照合）"}
+  - rev: 6
+    appliesFrom: "2024-04-01"
+    appliesTo: "2025-03-31"
+    enforcedOn: "2024-04-01"
+    status: "enacted"
+    jurisdiction: "national"
+    conditions:
+      - {key: "birthDate", from: null, to: "1956-04-01"}
+    value: "1.042"
+    sources:
+      - {type: "web", url: "https://laws.e-gov.go.jp/api/2/law_data/417CO0000000092_20240401_506CO0000000127?response_format=xml", retrievedAt: "2026-12-03", sha256: "1d7fa5b1dbd97aad9ffbde38a1140ab9c6c1b1e14fd4d68b8bcde20df7d5a620", locator: "国民年金法による改定率の改定等に関する政令 第1条", quote: "令和六年度における国民年金法第二十七条に規定する改定率は、昭和三十一年四月一日以前に生まれた者については一・〇四二とし、同月二日以後に生まれた者については一・〇四五とする"}
+      - {type: "web", url: "https://www.nenkin.go.jp/oshirase/taisetu/2024/202404/0401.html", retrievedAt: "2026-12-03", sha256: "340ad051926d69b53fdd55f0883368545d09725939fa5a96fe9064ce75f26dff", locator: "日本年金機構「令和6年4月分からの年金額等について」", quote: "令和6年度の昭和31年4月1日以前生まれの方の老齢基礎年金（満額）は、月額67,808円です"}
+      - {type: "law", lawNumber: "平成十七年政令第九十二号", egovRevisionId: "417CO0000000092_20240401_506CO0000000127"}
+    recordedIn: "2026.12.0"
+    supersededIn: null
+    approval: {method: "reviewed", paths: 2, note: "政令の率と公表の満額が一致（780,900円×1.042→813,700円（月額67,808円））。施行日はその年度の改定率を定めた政令の施行日。照合: Claude Opus 5.5（原本の本文・sha256 を機械で照合）"}
+  - rev: 7
+    appliesFrom: "2023-04-01"
+    appliesTo: "2024-03-31"
+    enforcedOn: "2023-04-01"
+    status: "enacted"
+    jurisdiction: "national"
+    conditions:
+      - {key: "birthDate", from: "1956-04-02", to: null}
+    value: "1.018"
+    sources:
+      - {type: "web", url: "https://laws.e-gov.go.jp/api/2/law_data/417CO0000000092_20230401_505CO0000000117?response_format=xml", retrievedAt: "2026-12-03", sha256: "3eff23206a400fc880ba176062470997e6701b83175a8e44ddf3fdc348fe66fc", locator: "国民年金法による改定率の改定等に関する政令 第1条", quote: "令和五年度における国民年金法第二十七条に規定する改定率は、昭和三十一年四月一日以前に生まれた者については一・〇一五とし、同月二日以後に生まれた者については一・〇一八とする"}
+      - {type: "web", url: "https://www.nenkin.go.jp/oshirase/taisetu/2023/202304/0401.html", retrievedAt: "2026-12-03", sha256: "cbbbba4a90bcdeae176cd35006e2b6f7e110447781c02ae83f174862505f96c7", locator: "日本年金機構「令和5年4月分からの年金額等について」", quote: "66,250円"}
+      - {type: "law", lawNumber: "平成十七年政令第九十二号", egovRevisionId: "417CO0000000092_20230401_505CO0000000117"}
+    recordedIn: "2026.12.0"
+    supersededIn: null
+    approval: {method: "reviewed", paths: 2, note: "政令の率と公表の満額が一致（780,900円×1.018→795,000円（月額66,250円））。施行日はその年度の改定率を定めた政令の施行日。照合: Claude Opus 5.5（原本の本文・sha256 を機械で照合）"}
+  - rev: 8
+    appliesFrom: "2023-04-01"
+    appliesTo: "2024-03-31"
+    enforcedOn: "2023-04-01"
+    status: "enacted"
+    jurisdiction: "national"
+    conditions:
+      - {key: "birthDate", from: null, to: "1956-04-01"}
+    value: "1.015"
+    sources:
+      - {type: "web", url: "https://laws.e-gov.go.jp/api/2/law_data/417CO0000000092_20230401_505CO0000000117?response_format=xml", retrievedAt: "2026-12-03", sha256: "3eff23206a400fc880ba176062470997e6701b83175a8e44ddf3fdc348fe66fc", locator: "国民年金法による改定率の改定等に関する政令 第1条", quote: "令和五年度における国民年金法第二十七条に規定する改定率は、昭和三十一年四月一日以前に生まれた者については一・〇一五とし、同月二日以後に生まれた者については一・〇一八とする"}
+      - {type: "web", url: "https://www.nenkin.go.jp/oshirase/taisetu/2023/202304/0401.html", retrievedAt: "2026-12-03", sha256: "cbbbba4a90bcdeae176cd35006e2b6f7e110447781c02ae83f174862505f96c7", locator: "日本年金機構「令和5年4月分からの年金額等について」", quote: "令和5年度の68歳以上の老齢基礎年金（満額）は、月額66,050円です"}
+      - {type: "law", lawNumber: "平成十七年政令第九十二号", egovRevisionId: "417CO0000000092_20230401_505CO0000000117"}
+    recordedIn: "2026.12.0"
+    supersededIn: null
+    approval: {method: "reviewed", paths: 2, note: "政令の率と公表の満額が一致（780,900円×1.015→792,600円（月額66,050円）。68歳以上は昭和31年4月1日以前生まれ）。施行日はその年度の改定率を定めた政令の施行日。照合: Claude Opus 5.5（原本の本文・sha256 を機械で照合）"}
+  - rev: 9
+    appliesFrom: "2022-04-01"
+    appliesTo: "2023-03-31"
+    enforcedOn: "2022-04-01"
+    status: "enacted"
+    jurisdiction: "national"
+    conditions: []
+    value: "0.996"
+    sources:
+      - {type: "web", url: "https://laws.e-gov.go.jp/api/2/law_data/417CO0000000092_20220401_504CO0000000115?response_format=xml", retrievedAt: "2026-12-03", sha256: "56b51b7a5ded1cbc7cb94f86be86ebd7d7418d2f855d30f3ad975a6196afd86d", locator: "国民年金法による改定率の改定等に関する政令 第1条", quote: "令和四年度における国民年金法第二十七条に規定する改定率は、〇・九九六とする"}
+      - {type: "web", url: "https://www.nenkin.go.jp/oshirase/taisetu/2022/202204/040103.html", retrievedAt: "2026-12-03", sha256: "917a6f70998e87519253be7ef85c577e241ae1934410a0f0280dc384fd8af4fd", locator: "日本年金機構「令和4年4月分からの年金額等について」", quote: "64,816円"}
+      - {type: "law", lawNumber: "平成十七年政令第九十二号", egovRevisionId: "417CO0000000092_20220401_504CO0000000115"}
+    recordedIn: "2026.12.0"
+    supersededIn: null
+    approval: {method: "reviewed", paths: 2, note: "政令の率と公表の満額が一致（780,900円×0.996→777,800円（月額64,816円））。生年月日によらず同じ率。施行日はその年度の改定率を定めた政令の施行日。照合: Claude Opus 5.5（原本の本文・sha256 を機械で照合）"}
+  - rev: 10
+    appliesFrom: "2021-04-01"
+    appliesTo: "2022-03-31"
+    enforcedOn: "2021-04-01"
+    status: "enacted"
+    jurisdiction: "national"
+    conditions: []
+    value: "1.000"
+    sources:
+      - {type: "web", url: "https://laws.e-gov.go.jp/api/2/law_data/417CO0000000092_20210401_503CO0000000100?response_format=xml", retrievedAt: "2026-12-03", sha256: "e4669b34253e3eed5931c06c4e5319cfe1eaf642083689ea53af97c4c6ef971e", locator: "国民年金法による改定率の改定等に関する政令 第1条", quote: "令和三年度における国民年金法第二十七条に規定する改定率は、一・〇〇〇とする"}
+      - {type: "web", url: "https://www.nenkin.go.jp/oshirase/taisetu/2022/202204/040103.html", retrievedAt: "2026-12-03", sha256: "917a6f70998e87519253be7ef85c577e241ae1934410a0f0280dc384fd8af4fd", locator: "日本年金機構「令和4年4月分からの年金額等について」", quote: "65,075円"}
+      - {type: "law", lawNumber: "平成十七年政令第九十二号", egovRevisionId: "417CO0000000092_20210401_503CO0000000100"}
+    recordedIn: "2026.12.0"
+    supersededIn: null
+    approval: {method: "reviewed", paths: 2, note: "政令の率と公表の令和3年度の満額が一致（780,900円×1.000→780,900円（月額65,075円））。生年月日によらず同じ率。施行日はその年度の改定率を定めた政令の施行日。照合: Claude Opus 5.5（原本の本文・sha256 を機械で照合）"}

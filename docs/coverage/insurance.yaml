@@ -43,7 +43,7 @@ entries:
       - "「保険」の入力項目の「保障の終わり」"
     rows: [cf.income.lumpSum.insurance]
     components:
-      insurance.policy: 8
+      insurance.policy: 9
       insurance.term: 2
     related: [insurance.benefitTax, contingency.protectionNeed]
 
@@ -65,7 +65,7 @@ entries:
       - "「保険」の入力項目の「給付の種類」"
     rows: [cf.income.lumpSum.insurance]
     components:
-      insurance.policy: 8
+      insurance.policy: 9
     related: [contingency.scenarios, contingency.medical]
 
   - id: insurance.incomeProtection
@@ -82,7 +82,7 @@ entries:
     items: [insurance.coverages, insurance.template, contingency.recovery]
     rows: [cf.income.other.insuranceBenefit]
     components:
-      insurance.policy: 8
+      insurance.policy: 9
       insurance.income: 3
     related: [insurance.benefitTax, contingency.protectionNeed]
 
@@ -97,17 +97,19 @@ entries:
       受取人が契約者でない年金は、年金を受け取る権利（定期金に関する権利）を1年当たりの平均額×予定利率の複利年金現価率（解約返戻金があれば
       多い方）で評価して贈与税の対象とし、毎回の年金は課税部分（初年は0、2年目から階段状に増える）だけを総収入金額に入れます。
       雑所得が赤字の年（元本割れなど）は、その赤字をほかの公的年金等以外の雑所得と差し引きます。
+      年金の始まりの前に被保険者が亡くなったときは、入れた死亡給付金（空欄は払った保険料の合計）を死亡保険金と同じく受取人が受け取ります。
     keywords: [個人年金保険, 年金保険, 雑所得, 必要経費, 定期金に関する権利, 終身年金, 確定年金]
     items: [insurance.coverages, insurance.annuitant, insurance.policyholder]
     fields:
       - "「保険」の入力項目の「年金の年数」"
+      - "「保険」の入力項目の「始まる前の死亡給付金」"
     rules:
       - 所得税法施行令183条1項
       - 所得税法施行令185条
       - 相続税法24条（定期金に関する権利の評価）
     rows: [cf.income.corporatePension.privateAnnuity]
     components:
-      insurance.policy: 8
+      insurance.policy: 9
       insurance.income: 3
     related: [insurance.benefitTax]
 
@@ -154,7 +156,7 @@ entries:
       - "「保険」の入力項目の「払込が終わった後」"
     rows: [cf.balance.account.insurance, cf.income.lumpSum.surrender, cf.income.lumpSum.maturity]
     components:
-      insurance.policy: 8
+      insurance.policy: 9
       insurance.term: 2
     related: [insurance.benefitTax]
 
@@ -180,7 +182,7 @@ entries:
       - 相続税法5条・6条3項（保険金・年金の受給権の贈与）
     rows: [cf.taxSi.incomeTax, cf.taxSi.residentTax, cf.taxSi.giftTax]
     components:
-      insurance.policy: 8
+      insurance.policy: 9
       insurance.income: 3
       gift.received: 5
       gift.tax: 4

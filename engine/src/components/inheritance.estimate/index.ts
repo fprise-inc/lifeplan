@@ -61,6 +61,10 @@
 // - 改訂8（0278）: 計算基準年のうちに亡くなる万一の想定の時点は、年末の残高の行（物件の土地・建物、車、保険の契約の権利）の名義を入力
 //   （器・車の owner、保険の契約者 policyholder）から読む。想定の表の行は亡くなった月の翌月から相続する人の名義に変わっているので、
 //   前は12月より前に亡くなる想定で、亡くなる人の物件・車・保険の契約の権利が財産から抜けた
+// - 改訂9（0281）: 計算基準年のうちに亡くなる万一の想定の時点で、万一の想定で手放したとみなす車（万一のときの扱いを入れていない亡くなる人の車・
+//   「やめる」の車）は、その年の年末の行が無いので、手放した月の評価額（asset.car の disposed）で数える（前は財産から抜けた）。
+//   二人とも亡くなった後の時点の二次の相続人は、後に亡くなる人の子（親子の関係・誰の家族かでたどる）だけにする（民法887条1項。前は夫婦の
+//   どちらかの子を数え、先に亡くなる人の前の結婚の子〔後に亡くなる人と養子縁組をしていない子〕が相続人に入った）
 import {
   RATE_ONE,
   type Rate,
@@ -80,6 +84,7 @@ import {
   type BuildingStructure,
   type ContingencyEventOutput,
   type CarOutput,
+  type CarValuationOutput,
   type DebtInput,
   type DebtScheduleOutput,
   type HousingValuationOutput,
@@ -390,7 +395,7 @@ export default defineComponent<{ request: Request }, { points: PointResult[]; no
   id: "inheritance.estimate",
   title: "相続税の目安（基礎控除・法定相続人・非課税・速算表・配偶者の軽減・精算課税の足し戻し）",
   contract: "1.3",
-  revision: 8,
+  revision: 9,
   requires: {
     "plan.cashflow": ">=1 <2",
     "insurance.policy": ">=1 <2",
@@ -404,6 +409,7 @@ export default defineComponent<{ request: Request }, { points: PointResult[]; no
     "asset.realEstate": ">=1 <2",
     "debt.schedule": ">=1 <2",
     "expense.car": ">=1 <2",
+    "asset.car": ">=1 <2",
   },
   params: Object.values(P),
   reads: [
@@ -644,6 +650,9 @@ export default defineComponent<{ request: Request }, { points: PointResult[]; no
       const first = c.purchase === undefined ? null : resolveTp(c.purchase.first);
       carHeld.set(c.id, c.purchase !== undefined && (c.purchase.owned === true || (first !== null && first < S)));
     }
+    // 万一の想定で手放したとみなす車の、手放した月の評価額（計算基準年のうちに亡くなる想定で、年末の行の代わりに数える。改訂9）
+    const carDisposed = new Map<string, { month: MonthIndex; value: Yen }>();
+    for (const c of ctx.call<CarValuationOutput>("asset.car", {}).cars) if (c.disposed !== undefined) carDisposed.set(c.object, { month: parseYm(c.disposed.month), value: c.disposed.value });
     // ほかの部品が作った自動車ローンの借りた月
     const carLoanStart = new Map<string, MonthIndex>();
     for (const m of members) for (const l of ctx.call<CarOutput>("expense.car", { member: m.id }).loans) if (l.start !== undefined) carLoanStart.set(l.object, parseYm(l.start));
@@ -1010,7 +1019,9 @@ export default defineComponent<{ request: Request }, { points: PointResult[]; no
         const bb = byId.get(b.id)?.birth ?? 0;
         return bb - ba || (a.kind === "spouse" ? -1 : 1);
       })[0]?.id;
-    const coupleKids = (): string[] => inOrder(new Set(adults.flatMap((a) => childrenOfX(a.id))));
+    // 二次（二人とも亡くなった後・推移の二次）の子は、後に亡くなる人の子だけ（民法887条1項。先に亡くなる人の前の結婚の子は、後に亡くなる人と
+    // 養子縁組をしていなければ〔親子の関係 parentOf が無ければ〕相続人でない。改訂9。前は夫婦のどちらかの子を数えた）
+    const survivorKids = (last: string): string[] => childrenOfX(last);
     const nowJob = (id: string): Job => ({ point: "now", kind: "now", decedent: id, D: base, V: baseYear, opening: true, owners: new Set([id]), spouseAllowed: true, childrenFrom: null });
     if (contingencyDeath !== null) {
       if (wanted("contingency")) {
@@ -1025,7 +1036,7 @@ export default defineComponent<{ request: Request }, { points: PointResult[]; no
       }
       if (wanted("bothAfter") && adults.length > 0) {
         const last = lastOf();
-        if (last !== undefined) jobs.push({ point: "bothAfter", kind: "bothAfter", decedent: last, D: monthIndex(endYear, 12), V: endYear, opening: false, owners: new Set(adults.map((a) => a.id)), spouseAllowed: false, childrenFrom: coupleKids() });
+        if (last !== undefined) jobs.push({ point: "bothAfter", kind: "bothAfter", decedent: last, D: monthIndex(endYear, 12), V: endYear, opening: false, owners: new Set(adults.map((a) => a.id)), spouseAllowed: false, childrenFrom: survivorKids(last) });
       }
     }
 
@@ -1208,6 +1219,14 @@ export default defineComponent<{ request: Request }, { points: PointResult[]; no
       // 計算基準年のうちに亡くなる万一の想定は、行の名義を入力から読む（想定の表の行は亡くなった月の翌月から相続する人の名義。改訂8）
       const ownerFromInput = opening && job.kind === "contingency";
       const memberOf = (a: AnnualRow): string | null | undefined => (ownerFromInput && a.object !== undefined && inputOwner.has(a.object) ? inputOwner.get(a.object) : a.member);
+      // 計算基準年のうちに亡くなる想定で手放した車（年末の行が無い）は、手放した月の評価額で数える（改訂9。計算基準月に持っている車だけ）
+      if (ownerFromInput) {
+        const withRow = new Set(rows.filter((a) => a.row === "cf.balance.account.car" && a.object !== undefined).map((a) => a.object as string));
+        for (const [object, d] of carDisposed) {
+          if (withRow.has(object) || carHeld.get(object) !== true || d.month < S || yearOf(d.month) !== baseYear) continue;
+          other += part(d.value, shareOf(inputOwner.get(object), owners, unassigned));
+        }
+      }
       for (const a of rows) {
         const kind = a.row.slice("cf.balance.".length);
         if (kind.startsWith("account.")) {
@@ -1745,7 +1764,7 @@ export default defineComponent<{ request: Request }, { points: PointResult[]; no
       if (second === undefined || first === undefined) return undefined;
       const D2 = monthIndex(endYear, 12);
       const step = Math.min(10, Math.max(1, Math.floor(req.timeline.step ?? 1)));
-      const kids = coupleKids();
+      const kids = survivorKids(second);
       const series: { key: string; division: Division | undefined }[] = [
         { key: "entered", division: req.division },
         ...(req.timeline.alternatives ?? []).map((a) => ({ key: a.key, division: { ...(req.division?.shares !== undefined ? { shares: req.division.shares } : {}), ...(a.spouseShare !== undefined ? { spouseShare: a.spouseShare } : {}) } as Division })),

@@ -8,7 +8,7 @@ import { allFields } from "../src/workspace/input/form.ts";
 import { buildStage } from "../src/workspace/input/stages/index.ts";
 import { lastsMatches, lastsText, maxDrawdown, maxMatches, USE_TARGETS, usedText, useOfLasts, useOfMax, useTargetKeys, useTargetText, withDrawdown, type CalcInputs, type LastsAnswer } from "../src/workspace/invest/DrawdownCalc.tsx";
 import { DEFAULT_DISPLAY_SETTINGS } from "../src/workspace/settings.ts";
-import { bandOf, breakdownOf, donutShown, investVerdict, lastsAge, stressRequests } from "../src/workspace/invest/present.ts";
+import { bandOf, breakdownOf, donutShown, investVerdict, lastsAge, stressLabel, stressRequests } from "../src/workspace/invest/present.ts";
 import { buildCatalog } from "../src/workspace/plans/items.ts";
 import { modelHousehold } from "./helpers.ts";
 
@@ -188,6 +188,17 @@ describe("資産の推移の値", () => {
     expect(sr.drop.input.stressTest).toEqual({ template: "marketDropAtRetirement", params: { year: 2041, drop: "0.3", assetClasses: ["equity.domestic", "equity.global", "equity.emerging", "reit.domestic", "reit.global"] } });
     expect(sr.low.input.stressTest).toEqual({ template: "lowReturnPeriod", params: { year: 2046, years: 10, cap: "0.005" } });
     expect(sr.minus1.input.stressTest).toEqual({ template: "returnShortfall", params: { add: "-0.01" } });
+    expect(stressLabel(open().request, "drop")).toBe("退職の直後に株などが3割下がる");
+  });
+
+  it("退職済みの世帯（退職の年が計算基準年より前）は、計算基準年の年末に下げ、文にその年を書く（前は過ぎた年に下げて何も変わらなかった。0281）", () => {
+    const req = modelHousehold("pensionCouple");
+    expect(req.input.baseMonth).toBe("2026-10");
+    const sr = stressRequests(req);
+    expect((sr.drop.input.stressTest as { params: { year: number } }).params.year).toBe(2026);
+    expect((sr.low.input.stressTest as { params: { year: number } }).params.year).toBe(2026);
+    expect(stressLabel(req, "drop")).toBe("2026年の年末に株などが3割下がる");
+    expect(stressLabel(req, "low")).toBe("2026年から10年間、利回りが低いまま（年0.5%）");
   });
 });
 

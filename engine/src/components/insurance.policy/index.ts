@@ -53,6 +53,10 @@
 // - 改訂8（0278）: 貯蓄型の返戻率から求める解約返戻金（数表の行の無い年）は、年金（年数か保障の終わりのある年金の保障）を受け取り始めたら、
 //   払込の終わりの値×まだ受け取っていない年金の額÷年金の総額に減らし、受け取り終えたら0にする（前は受け取り終えた後も払込の終わりの値のまま
 //   残り、年金と解約返戻金の両方を資産に数えていた）。終身年金（年数も保障の終わりも無い）は回の数が決まらないので前のまま
+// - 改訂9（0281）: 年金の保障（annuity）の受け取りの始まりの前に被保険者が亡くなったときの死亡給付金。保障の deathBeforeStart（入れた額。0 なら無し）、
+//   省略は個人年金保険（insurance.privateAnnuity）なら亡くなった月までの払込保険料の累計（既払込保険料相当額。一般の商品の始まりの前の死亡給付金）、
+//   ほかの型は0。死亡保険金（一時金）と同じく受取人の割合で受け取り、税の区分も同じ（契約者＝被保険者ならみなし相続財産）。年末・その年の最初の月の
+//   死亡保障額（deathBenefit・start）にも入る（必要保障額の加入中の死亡保険金・相続税の目安のいまの時点）。前は入れる欄が無く、何も受け取らなかった
 // - 改訂4（0137）: 預金の利回り（assumptions.depositReturn）を読む。預金・外貨預金の資産クラス（cash.deposit・cash.foreign）が前提の資産クラスごとの利回りに無いときの利回り（省略は運用利回りで、前の要求は今までどおり。0137）
 import {
   addMonths,
@@ -131,7 +135,7 @@ export default defineComponent<{ object: string }, InsurancePolicyOutput>({
   id: "insurance.policy",
   title: "保険契約（保険年度ごとの値と受け取り）",
   contract: "1.3",
-  revision: 8,
+  revision: 9,
   requires: { "insurance.term": ">=1 <2", "insurance.premiumPayment": ">=1 <2", "contingency.event": ">=1 <2" },
   params: Object.values(P),
   reads: [
@@ -358,6 +362,11 @@ export default defineComponent<{ object: string }, InsurancePolicyOutput>({
       }
       // アカウント型: 払込の後に終身保険に移したなら終身保険の死亡保険金、ほかはその時の積立金を足す
       if (own && account !== undefined) total += payEndM !== null && m >= payEndM && account.after === "wholeLife" ? (account.deathBenefit ?? 0) : accountAt(m);
+      // 年金の受け取りの始まりの前の死亡給付金（改訂9。入れた額、個人年金保険の省略は払込保険料の累計）
+      for (const x of coverages) {
+        if (x.benefit !== "annuity" || covInsured(x) !== who || m >= covFrom(x)) continue;
+        total += x.deathBeforeStart ?? (c.template === "insurance.privateAnnuity" ? paidUpTo(m) : 0);
+      }
       return total;
     };
     const deathAt = (m: MonthIndex, who: string = c.insured): Yen => {

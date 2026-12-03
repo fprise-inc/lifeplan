@@ -1220,6 +1220,26 @@ function coverageGroup(wh: WorkingHousehold, c: InsuranceContract, cov: Coverage
   if (cov.benefit === "incomeProtection") fields.push(intField("minimumMonths", "最低保証の月数", "か月", 600, 0, "亡くなった月から保障の終わりまでがこの月数より短くても、この月数は受け取ります"));
   if (cov.benefit === "incapacity") fields.push(intField("waitingMonths", "免責の月数", "か月", 120, 0, "働けなくなった月の翌月から、この月数の後に給付が始まります"));
   if (cov.benefit === "annuity") fields.push(intField("years", "年金の年数", "年", 100, undefined, "入れなければ保障の終わりまで"));
+  // 年金の始まりの前に亡くなったときの死亡給付金（個人年金保険の空欄は払った保険料の合計。0281）
+  if (cov.benefit === "annuity")
+    fields.push(
+      withAddress(
+        plain({
+          key: `${kc}/deathBeforeStart`,
+          item: "insurance.coverages",
+          label: "始まる前の死亡給付金",
+          level: "detail",
+          kind: "yen",
+          basis: "once",
+          find: findCov,
+          path: ["deathBeforeStart"],
+          optional: true,
+          blankMeans: c.template === "insurance.privateAnnuity" ? "払った保険料の合計" : "0円",
+          help: "年金を受け取り始める前に亡くなったときに受け取る額です",
+        }),
+        () => at(c.id, "insurance.coverages", [cov.id, "deathBeforeStart"]),
+      ),
+    );
   if (cov.benefit === "survival") fields.push(intField("everyYears", "祝金の間隔", "年", 50, undefined, "保障の始まりから、この年ごとに受け取ります"));
   if (cov.benefit === "hospitalDaily") fields.push(intField("maxDays", "入院の1回の限度日数", "日", 1095, defaultMaxDays(), "病気の想定の入院の日数がこれを超えた分は受け取りません"));
   const who = cov.insured !== undefined && cov.insured !== c.insured ? `・被保険者: ${memberLabel(wh, cov.insured)}` : "";

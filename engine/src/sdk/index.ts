@@ -101,6 +101,7 @@ export {
   MONTHS_ASSUMED_NOTICE,
   noticeLongTermAssumed,
   oldAgeClaimMonths,
+  DEFERRAL_MAX_MONTHS,
   recordMonthsMissing,
   claimInput,
   recordEmployeeMonths,

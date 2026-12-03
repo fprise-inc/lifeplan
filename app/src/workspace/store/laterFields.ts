@@ -78,6 +78,7 @@ export const LATER_FIELD_ENTRIES: readonly ReadingEntry[] = [
   {"from":"field:ins/{object}/acct/deathBenefit","until":"0.52","to":{"target":"object","item":"insurance.simple","at":["account","deathBenefit"]}},
   {"from":"field:ins/{object}/acct/value","until":"0.52","to":{"target":"object","item":"insurance.simple","at":["account","value"]}},
   {"from":"field:ins/{object}/acct/years","until":"0.52","to":{"target":"object","item":"insurance.simple","at":["account","years"]}},
+  {"from":"field:ins/{object}/cov/{id}/deathBeforeStart","until":"0.95","to":{"target":"object","item":"insurance.coverages","at":[{"id":1},"deathBeforeStart"]}},
   {"from":"field:ins/{object}/cov/{id}/everyYears","until":"0.35","to":{"target":"object","item":"insurance.coverages","at":[{"id":1},"everyYears"]}},
   {"from":"field:ins/{object}/cov/{id}/maxDays","until":"0.35","to":{"target":"object","item":"insurance.coverages","at":[{"id":1},"maxDays"]}},
   {"from":"field:ins/{object}/cov/{id}/minimumMonths","until":"0.35","to":{"target":"object","item":"insurance.coverages","at":[{"id":1},"minimumMonths"]}},

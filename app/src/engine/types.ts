@@ -654,6 +654,8 @@ export interface Coverage {
   waitingMonths?: number;
   years?: number;
   everyYears?: number;
+  /** 年金の始まりの前に亡くなったときの死亡給付金（年金の保障。個人年金保険の省略は払った保険料の合計。0281） */
+  deathBeforeStart?: number;
   [key: string]: unknown;
 }
 

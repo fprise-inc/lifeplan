@@ -11,12 +11,15 @@
 // 改訂3: 計算基準月の年度の3年前より後に制度データの年度が1つも無い（データの最後の年度より4年以上後の計算基準月）ときは、
 // 値のある最後の年度まで前へさかのぼって探し、その年度から前提で延ばす（前は値が見つからず JS の例外で止まった）。表はその年度から出す。
 // 値が1つも無いデータの組（架空の見本など）では E_PARAM_NO_VALUE で止める
+// 改訂4（0281）: 加入の記録の時点（asOf）の年度が計算基準月の年度の3年前より前なら、表をその年度から出す（定期便・年金額の通知の額を、その年度の
+// 改定率の水準として読むため。pension.oldAgeBase の記録の年度 K）。前は表の最初の年度の値とみなし、令和6年度以前の定期便の額を令和7年度の水準で読んだ
 import {
   ageMonth,
   defineComponent,
   fail,
   fiscalYearOf,
   fiscalYearStart,
+  parseYm,
   rate,
   RATE_ONE,
   type Birth,
@@ -53,16 +56,19 @@ export default defineComponent<{ member: string }, { byFiscalYear: Row[] }>({
   id: "pension.revision",
   title: "年金額の改定率",
   contract: "1.1",
-  revision: 3,
+  revision: 4,
   requires: {},
   params: [RATE_ID, EXISTING_AGE, EMP_FACTOR],
-  reads: ["assumptions.inflation", "assumptions.wageGrowth", "assumptions.pensionMacroSlide", "assumptions.pensionMacroSlideEmployee"],
+  reads: ["assumptions.inflation", "assumptions.wageGrowth", "assumptions.pensionMacroSlide", "assumptions.pensionMacroSlideEmployee", "pensionRecord.member", "pensionRecord.asOf"],
+  memberScope: ["pensionRecord"],
   input: "member.input",
   output: "pension.revision.output",
   compute(input, ctx) {
     const { base, end } = ctx.time;
     const member = input.member;
-    const windowFirst = fiscalYearOf(base) - 3;
+    // 加入の記録の時点の年度まで（改訂4）
+    const asOf = ctx.list<{ member: string; asOf?: string }>("pensionRecord").find((r) => r.member === member)?.asOf;
+    const windowFirst = Math.min(fiscalYearOf(base) - 3, asOf === undefined ? Infinity : fiscalYearOf(parseYm(asOf)));
     const lastFy = fiscalYearOf(end);
     const existingFrom = fiscalYearOf(ageMonth(ctx, base, EXISTING_AGE, member));
     const out: Row[] = [];
