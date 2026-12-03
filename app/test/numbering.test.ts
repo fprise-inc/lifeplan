@@ -237,6 +237,12 @@ describe("世帯の一覧の画面", () => {
     onRecovery: () => undefined,
     onClose: () => undefined,
   };
+  it("新しく作る: 空の世帯を作るボタンの文は「新規作成」（前の「空から作る」は使わない）。横の「見本から作る」はそのまま", () => {
+    const html = renderToString(h(HouseholdPanel, base));
+    expect(html).toMatch(/data-create-blank[^>]*>\s*新規作成\s*</);
+    expect(html).not.toContain("空から作る");
+    expect(html).toContain("見本から作る");
+  });
   it("顧客の一覧: 区分の列・番号で探す・区分の絞り込み・自由な番号の印。見本は混ぜない", () => {
     const html = renderToString(h(HouseholdPanel, base));
     expect(html).toContain("data-household-search");

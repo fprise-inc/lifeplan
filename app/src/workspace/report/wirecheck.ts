@@ -91,7 +91,7 @@ export async function runWireCheck(host: string): Promise<void> {
     else {
       clickTab("入力");
       await waitFor(".ih");
-      // 上の帯の「世帯」から「空から作る」（開発用のサーバーの保存はメモリの中だけ）
+      // 上の帯の「世帯」から「新規作成」（開発用のサーバーの保存はメモリの中だけ）
       (await waitFor<HTMLButtonElement>("[data-household-button]")).click();
       (await waitFor<HTMLButtonElement>("[data-create-blank]")).click();
       await sleep(1200);
