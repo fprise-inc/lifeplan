@@ -1,7 +1,7 @@
 // 打ち手（主画面の右のスライダー）を世帯の入力に当てはめる。
 // いまは「現状の世帯に打ち手を当てた要求」を直接作る。0008 の5 のプランの層（提案＝差分の列）ができたら、
 // ここは「打ち手 → 差分」を作る部品に置き換える（作る差分の中身はここと同じ）。
-import type { EmploymentPeriod, EngineRequest, Household, LivingExpense, Member, Timepoint } from "../engine/types.ts";
+import type { Account, EmploymentPeriod, EngineRequest, Household, LivingExpense, Member, Timepoint } from "../engine/types.ts";
 import { group } from "../presentation/format.ts";
 import { resolveTimepoint } from "./timepoint.ts";
 
@@ -93,6 +93,20 @@ export function retireOffAge(req: EngineRequest, memberId: string): string | nul
   return r.lastEnd === addMonths(ageReachedMonth(memberOf(req, memberId), r.age), -1) ? null : r.lastEnd;
 }
 
+/**
+ * 対策「NISAの積立額（月）」が読み・動かす積立の期間（0282 の2）: 成長投資枠の分を除き、計算基準月より前に終わった期間（終わりの月が
+ * 計算基準月の前月まで）も除いて、始まりの早い順。先頭が今の期間（無ければ、これから始まる最初の期間）。どれも過去なら空
+ */
+export function leverNisaPeriods(h: Household, a: Account, baseMonth: string): NonNullable<Account["contributions"]> {
+  return (a.contributions ?? [])
+    .filter((c) => c.tranche !== "growth")
+    .filter((c) => {
+      const to = c.to === null ? null : atOf(h, c.to);
+      return to === null || to >= baseMonth;
+    })
+    .sort((x, y) => ((atOf(h, x.from) ?? "") < (atOf(h, y.from) ?? "") ? -1 : 1));
+}
+
 /** 世帯の今の打ち手の値（現状）。分からない打ち手は undefined */
 export function readLevers(req: EngineRequest, memberId: string): Partial<LeverValues> {
   const h = req.input.household;
@@ -105,7 +119,7 @@ export function readLevers(req: EngineRequest, memberId: string): Partial<LeverV
   const claim = atOf(h, rec !== undefined ? rec.claim?.basic : member.pensionClaim?.basic);
   out.pensionAge = claim === null ? 65 : ageAt(member, addMonths(claim, -1));
   const nisa = (h.accounts ?? []).find((a) => a.kind === "nisa" && a.owner === memberId);
-  if (nisa !== undefined) out.nisaMonthly = (nisa.contributions ?? []).filter((c) => c.tranche !== "growth").sort((x, y) => ((atOf(h, x.from) ?? "") < (atOf(h, y.from) ?? "") ? -1 : 1))[0]?.monthly ?? 0;
+  if (nisa !== undefined) out.nisaMonthly = leverNisaPeriods(h, nisa, req.input.baseMonth)[0]?.monthly ?? 0;
   const living = leverLivingOf(h, req.input.baseMonth);
   const lm = living === undefined ? null : livingTotalOf(living);
   if (lm !== null) out.livingMonthly = lm;
@@ -297,11 +311,12 @@ function retireAt(req: EngineRequest, memberId: string, lastMonth: string, stage
 function applyRest(req: EngineRequest, memberId: string, values: Partial<LeverValues>, current: Partial<LeverValues>): EngineRequest {
   const h = req.input.household;
   if (values.nisaMonthly !== undefined && values.nisaMonthly !== current.nisaMonthly) {
-    // 期間を分けた積立は、どの期間も同じだけ増減する（0026）。積立が無ければ今から（終わりは空＝退職の年まで）
+    // 期間を分けた積立は、今とこれからのどの期間も同じだけ増減する（0026。計算基準月より前に終わった期間は変えない。0282 の2）。
+    // 今とこれからの積立が無ければ今から（終わりは空＝退職の年まで）
     const delta = values.nisaMonthly - (current.nisaMonthly ?? 0);
     for (const a of h.accounts ?? []) {
       if (a.kind !== "nisa" || a.owner !== memberId) continue;
-      const own = (a.contributions ?? []).filter((c) => c.tranche !== "growth");
+      const own = leverNisaPeriods(h, a, req.input.baseMonth);
       if (own.length === 0) {
         if (values.nisaMonthly > 0) a.contributions = [...(a.contributions ?? []), { from: { at: req.input.baseMonth }, to: null, monthly: values.nisaMonthly }];
         continue;

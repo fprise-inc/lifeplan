@@ -214,7 +214,7 @@ describe("世帯の選択のメニューの頭と、結果の画面の頭", () =
     for (const code of ["E_STORE_READ_ONLY", "E_OFFICE_VIEW_ONLY", "E_STORE_OFFICE_DATA_TOO_NEW"]) expect(saveText(true, { kind: "error", code }, message)).toMatchObject({ label: "閲覧だけ", tone: "warn", title: `失敗（${code}）` });
     expect(saveText(true, { kind: "saved", at: "x" }, message, true)).toMatchObject({ label: "保存停止中", tone: "warn" });
     // 印が「保存していない」と言うので、文は保存の仕方だけ（同じことを2回書かない）
-    expect(saveText(false, { kind: "idle" }, message).text).toBe("見本・新しい世帯は、「この世帯を保存」で保存できます");
+    expect(saveText(false, { kind: "idle" }, message).text).toBe("見本・新しい世帯は、「この世帯を保存して使う」で保存できます");
     expect(pendingSampleSaveText(null, { kind: "idle" }, message)).toMatchObject({ label: "変えると保存", tone: "idle" });
     expect(pendingSampleSaveText("E_OFFICE_VIEW_ONLY", { kind: "idle" }, message)).toEqual({ label: "保存しない", tone: "warn", text: "この見本は、変えても保存しません", title: "失敗（E_OFFICE_VIEW_ONLY）" });
     expect(pendingSampleSaveText(null, { kind: "error", code: "E_STORE_IO" }, message)).toMatchObject({ label: "保存できない", tone: "err" });
