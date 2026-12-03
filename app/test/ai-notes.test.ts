@@ -28,7 +28,7 @@ describe("メモと面談の履歴の印", () => {
     expect(html).toContain("伏せる言葉（お客さまの名字など。「、」で区切る）");
     expect(html).toContain(MASK_WORDS_NOTE);
     expect(html).toContain("保存しません");
-    expect(html).toContain("AI に渡す中身の確認画面を開く");
+    expect(html).toContain("AI と共有する中身の確認画面を開く");
     // 印を外していれば、伏せる言葉の欄は出さない
     expect(renderToString(h(NotesOptions, { ...base, on: false }))).not.toContain("data-ai-notes-words");
   });
@@ -49,7 +49,7 @@ describe("メモと面談の履歴の印", () => {
     expect(maskWords("  ")).toEqual([]);
     expect(maskWords(Array.from({ length: 60 }, (_, i) => `w${i}`).join("、"))).toHaveLength(50);
   });
-  it("AI に渡す中身の確認画面: 伏せた所に印。名前らしい所が残っていそうな世帯は開いて先に（本体の並び）", () => {
+  it("AI と共有する中身の確認画面: 伏せた所に印。名前らしい所が残っていそうな世帯は開いて先に（本体の並び）", () => {
     expect(renderToString(h(MaskedText, { text: "（名前）さんのご主人", spans: [[0, 4]] }))).toBe('<span class="ai-notes-text"><mark class="ai-masked" title="伏せた所">（名前）</mark>さんのご主人</span>');
     const list: AiNotesPreview[] = [
       { id: "a", customerNo: "A0002", texts: [{ item: "note.fp", author: "FP（メモ）", text: "ケンタが来年入学", spans: [] }], suspects: ["ケンタが来年"] },
@@ -58,7 +58,7 @@ describe("メモと面談の履歴の印", () => {
     const html = renderToString(h(NotesPreviewList, { list, showNo: true }));
     expect(html.indexOf("A0002")).toBeLessThan(html.indexOf("A0001"));
     expect(html).toContain("名前らしい所が残っていそうです: ケンタが来年");
-    expect(html).toContain("AI に渡す中身の確認画面です。伏せた所に印があります。");
+    expect(html).toContain("AI と共有する中身の確認画面です。伏せた所に印があります。");
     expect(html).toContain("FP（面談の記録・FPだけの欄）");
     expect(renderToString(h(NotesPreviewList, { list: [], showNo: false }))).toContain("メモと面談の記録はありません");
   });
@@ -91,21 +91,21 @@ describe("1件ずつ渡す画面と事務所の設定", () => {
   it("まとめて渡した後: メモと面談の履歴も渡した世帯と、渡さなかった世帯", () => {
     const o = { ready: [ { id: "a", customerNo: "A0001", basis: "consent" as const, alias: "共有中の世帯A", notes: "consent" as const, notesShared: true }, { id: "b", customerNo: "A0002", basis: "officePolicy" as const, alias: "共有中の世帯B", notes: "none" as const, notesShared: false } ], already: [], blocked: [], limit: 50, active: 0 };
     const html = renderToString(h(BulkOutcomeView, { o, done: true, notes: true }));
-    expect(html).toContain("メモと面談の履歴も渡した世帯: 1件（A0001）");
+    expect(html).toContain("メモと面談の履歴も共有した世帯: 1件（A0001）");
     expect(html).toContain("メモと面談の履歴は渡さなかった世帯（同意が前の版・同意の記録が無いなど。計算に要る項目だけ渡します）: 1件（A0002）");
   });
 });
 
 describe("名前・連絡先を書かない案内・確認画面を見てから渡す・同意の日付（0249 の追記）", () => {
-  it("メモと面談の記録の欄の近くと AI に渡す中身の確認画面に、名前・電話番号・メールアドレス・住所を書かない注意を出す（0249 の 10）", () => {
-    expect(PERSONAL_INFO_NOTE).toBe("お客さまの名前・電話番号・メールアドレス・住所（番地）は書かないでください。AI に渡すときに一部は自動で伏せますが、伏せきれないことがあります。");
+  it("メモと面談の記録の欄の近くと AI と共有する中身の確認画面に、名前・電話番号・メールアドレス・住所を書かない注意を出す（0249 の 10）", () => {
+    expect(PERSONAL_INFO_NOTE).toBe("お客さまの名前・電話番号・メールアドレス・住所（番地）は書かないでください。AI と共有するときに一部は自動で伏せますが、伏せきれないことがあります。");
     for (const f of ["src/workspace/MemoDrawer.tsx", "src/workspace/meetings/MeetingTools.tsx"]) {
       expect(readFileSync(join(APP_DIR, f), "utf8"), f).toContain("{PERSONAL_INFO_NOTE}");
     }
     const list: AiNotesPreview[] = [{ id: "a", customerNo: "A0001", texts: [{ item: "note.fp", author: "FP（メモ）", text: "頭金の相談", spans: [] }], suspects: [] }];
     expect(renderToString(h(NotesPreviewList, { list, showNo: false }))).toContain(PERSONAL_INFO_NOTE);
   });
-  it("AI に渡す中身の確認画面を、いまの伏せる言葉で開くまでは、メモと面談の履歴を渡せない", () => {
+  it("AI と共有する中身の確認画面を、いまの伏せる言葉で開くまでは、メモと面談の履歴を渡せない", () => {
     const html = renderToString(h(NotesOptions, { ...base, looked: false }));
     expect(html).toContain(NOTES_LOOK_FIRST);
     expect(renderToString(h(NotesOptions, { ...base, looked: true }))).not.toContain("data-ai-notes-look-first");
@@ -122,8 +122,8 @@ describe("名前・連絡先を書かない案内・確認画面を見てから�
     const panel = (notesPaused: boolean) => renderToString(h(AiSharePanel, { ai: host, householdId: "h", customerNo: "A0001", status: status(), view: view({ share: { ...share, notesPaused } }), onView: () => undefined, onOpenConnector: () => undefined, onClose: () => undefined }));
     expect(panel(true)).toContain(NOTES_PAUSED_TEXT);
     expect(panel(false)).not.toContain("data-ai-sharing-notes-paused");
-    expect(NOTES_PAUSED_TEXT).toContain("AI に渡す中身の確認画面を開き直して");
-    expect(NOTES_PAUSED_TEXT).toContain("世帯の数字などは、そのまま渡しています");
+    expect(NOTES_PAUSED_TEXT).toContain("AI と共有する中身の確認画面を開き直して");
+    expect(NOTES_PAUSED_TEXT).toContain("世帯の数字などは、そのまま共有しています");
     const band = renderToString(h(AiShareBand, { shares: [{ ...share, notesPaused: true }, { ...share, shareId: "t" }], detailed: true, onStop: () => undefined, onOpen: () => undefined }));
     expect(band.match(/data-ai-band-notes-paused/g)).toHaveLength(1);
     expect(band).toContain(NOTES_PAUSED_SHORT);
@@ -132,19 +132,19 @@ describe("名前・連絡先を書かない案内・確認画面を見てから�
     expect(brief).toContain(`${NOTES_PAUSED_SHORT}（1件）`);
     expect(brief).not.toContain("A0001");
   });
-  it("AI に渡した記録に、メモと面談の履歴を止めたこと（いつ・何が変わったか）と渡し直したことを出す（0249 の 11）", () => {
+  it("AI と共有した記録に、メモと面談の履歴を止めたこと（いつ・何が変わったか）と渡し直したことを出す（0249 の 11）", () => {
     const rec = { id: "r", kind: "household", shareId: "s-1", grantedAt: "2026-11-24T00:00:00Z", expiresAt: "2026-11-24T01:00:00Z", endedAt: null, endReason: null, scope: "reduced", allowlistVersion: "reduced@1", fields: [], householdRevision: "1", destinationDeclared: "AIのアプリ", consentAtGrant: { state: "given", recordId: null, warned: false }, reads: [], proposals: [] };
     const paused = { ...rec, notesPaused: { at: "2026-11-24T00:30:00Z", changed: ["memo", "meetings"] as ("memo" | "meetings")[] } };
-    expect(notesRecordText(paused)).toContain("共有中にメモと面談の記録が変わったため、メモと面談の履歴を AI に渡すのを止めました（世帯の数字などは渡したまま）");
+    expect(notesRecordText(paused)).toContain("共有中にメモと面談の記録が変わったため、メモと面談の履歴を AI に渡すのを止めました（世帯の数字などは共有したまま）");
     const again = { ...rec, id: "r2", shareId: "s-2", notesResharedAfter: "s-1" };
-    expect(notesRecordText(again)).toBe("メモと面談の履歴を止めた後に、AI に渡す中身の確認画面で見直して、渡し直しました");
+    expect(notesRecordText(again)).toBe("メモと面談の履歴を止めた後に、AI と共有する中身の確認画面で見直して、共有し直しました");
     expect(notesRecordText(rec)).toBeNull();
     const html = renderToString(h(AiRecords, { view: view({ records: [paused, again] }) }));
     expect(html.match(/data-ai-record-notes/g)).toHaveLength(2);
   });
   it("見本・記録を書けなかった・確認画面を見ていないときの文", () => {
-    expect(aiMessage("E_AI_SAMPLE")).toBe("見本の世帯は AI に渡せません");
-    expect(aiMessage("E_AI_NOTES_NOT_LOOKED")).toContain("AI に渡す中身の確認画面を開く");
-    expect(aiMessage("E_AI_NOT_WRITTEN")).toContain("渡すのをやめました");
+    expect(aiMessage("E_AI_SAMPLE")).toBe("見本の世帯は AI と共有できません");
+    expect(aiMessage("E_AI_NOTES_NOT_LOOKED")).toContain("AI と共有する中身の確認画面を開く");
+    expect(aiMessage("E_AI_NOT_WRITTEN")).toContain("共有するのをやめました");
   });
 });

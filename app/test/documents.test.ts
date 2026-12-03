@@ -556,19 +556,45 @@ describe("書類の読み取りの確認画面", () => {
     const sample = renderToString(h(DocumentEntry, { wh, sample: true, onOpen: noop, onSamples: noop }));
     expect(sample).toContain("架空の保険証券の見本で試す");
     expect(sample).not.toContain("data-imports-ai-open");
-    expect(sample).toContain("見本の世帯は AI に渡せません");
+    expect(sample).toContain("見本の世帯は AI と共有できません");
     expect(sample).not.toContain("XML");
     expect(sample).not.toContain("貼り付け");
     const w = withDocumentLog(wh, withSamples(wh, AT, newId).log);
     expect(renderToString(h(DocumentEntry, { wh: w, sample: true, onOpen: noop, onSamples: noop }))).toMatch(/書類の読み取りの確認画面を開く（未決 \d+件）/u);
     expect(renderToString(h(DocumentEntry, { wh: w, sample: false, ai, onOpen: noop, onSamples: noop }))).toMatch(/書類の読み取りの確認画面を開く（未決 \d+件）/u);
-    // 保存した世帯: AI と接続していなければ「AI と接続する」、接続していれば「この世帯を AI に渡す」
+    // 保存した世帯: AI と接続していなければ「AI と接続する」、接続していれば「この世帯を AI と共有する」
     expect(renderToString(h(DocumentEntry, { wh, sample: false, ai, onOpen: noop, onSamples: noop }))).toContain("AI と接続する");
-    expect(renderToString(h(DocumentEntry, { wh, sample: false, ai: { connected: true, onOpen: noop }, onOpen: noop, onSamples: noop }))).toContain("この世帯を AI に渡す");
+    expect(renderToString(h(DocumentEntry, { wh, sample: false, ai: { connected: true, onOpen: noop }, onOpen: noop, onSamples: noop }))).toContain("この世帯を AI と共有する");
     // 保存していない新しい世帯: AI のボタンを出さず、保存してから使うことを書く
     const unsaved = renderToString(h(DocumentEntry, { wh, sample: false, onOpen: noop, onSamples: noop }));
     expect(unsaved).not.toContain("data-imports-ai-open");
-    expect(unsaved).toContain("保存していない世帯は AI に渡せません");
+    expect(unsaved).toContain("保存していない世帯は AI と共有できません");
+  });
+
+  it("入口「AI で書類を読み取る」は番号つきの3つの手順: ① この世帯を AI と共有する ② AI のアプリに書類を渡して頼む ③ 書類の読み取りの確認画面で承認する", () => {
+    const wh = open();
+    const noop = () => undefined;
+    const html = renderToString(h(DocumentEntry, { wh, sample: false, ai: { connected: true, onOpen: noop }, onOpen: noop, onSamples: noop }));
+    expect(html).toContain('<ol class="doc-ai-steps">');
+    const steps = [...html.matchAll(/data-ai-step="(\d)"/gu)].map((m) => m[1]);
+    expect(steps).toEqual(["1", "2", "3"]);
+    expect(html).toContain("この世帯を AI と共有する");
+    expect(html).toContain("保険証券・ご契約内容のお知らせ・設計書・課税明細書・路線価図");
+    expect(html).toContain("「この保険証券を読んで、ファイナンシアに候補を出して」");
+    expect(html).toContain("届いた候補を、書類の読み取りの確認画面で承認する");
+    // 候補がまだ無いうちは、③ のボタンは押せず「候補が届くと開けます」
+    expect(html).toMatch(/<button type="button" class="btn small" disabled[ =>][^>]*data-documents-open/u);
+    expect(html).toContain("候補が届くと開けます");
+    // 長い説明は要点だけを手順の下に残す（同意の条件・番号は読まない・メモは渡さない）
+    expect(html).toContain("書類を含む外部AIへの同意がある世帯と、架空の世帯だけ");
+    expect(html).toContain("個人番号などの番号・土地の所在は読みません・残しません");
+    expect(html).toContain("面談の履歴とメモは、書類の読み取りでは渡しません");
+    expect(html).not.toContain("AI に渡す");
+    // 届いた後は押せる
+    const w = withDocumentLog(wh, withSamples(wh, AT, newId).log);
+    const after = renderToString(h(DocumentEntry, { wh: w, sample: false, ai: { connected: true, onOpen: noop }, onOpen: noop, onSamples: noop }));
+    expect(after).not.toMatch(/disabled[ =>][^>]*data-documents-open/u);
+    expect(after).not.toContain("候補が届くと開けます");
   });
 
   it("共通の部品は、移行の画面の列（見出し・読んだ値・対応先・どこから決まったか）でも描ける。読んだ文字は文字のまま出す", () => {

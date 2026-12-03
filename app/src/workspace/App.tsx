@@ -2307,7 +2307,7 @@ export function App() {
         setStoredList(await host.store.list());
         setHhCands(null);
         void ai.refresh();
-        say(kind === "fictional" ? `架空の世帯 ${r.customerNo} を作りました（同意の記録が無くても AI に渡せます）。これからは自動で保存します` : `世帯 ${r.customerNo} を作りました。AI に渡すときは、外部AIへの提供の同意を記録してください`);
+        say(kind === "fictional" ? `架空の世帯 ${r.customerNo} を作りました（同意の記録が無くても AI と共有できます）。これからは自動で保存します` : `世帯 ${r.customerNo} を作りました。AI と共有するときは、外部AIへの提供の同意を記録してください`);
         return null;
       } catch (e) {
         return aiMessage(codeOf(e));
@@ -2343,7 +2343,7 @@ export function App() {
         }
         await refreshStore();
         void ai.refresh();
-        say("お客さまの世帯にしました。AI に渡すときは、外部AIへの提供の同意を記録してください");
+        say("お客さまの世帯にしました。AI と共有するときは、外部AIへの提供の同意を記録してください");
         return null;
       } catch (e) {
         return storeMessage(codeOf(e));
@@ -3892,7 +3892,7 @@ export function App() {
                                       if (!(await saveNow())) throw new Error("E_AI_NOT_SAVED");
                                       setAiView(await host.ai.recordConsent(id, input));
                                     } catch {
-                                      say("外部AIへの提供に「同意しない」と答えたことを、同意の記録に書けませんでした。この世帯は AI に渡しません。AI との共有の画面の「同意しなかったことを記録する」で記録してください");
+                                      say("外部AIへの提供に「同意しない」と答えたことを、同意の記録に書けませんでした。この世帯は AI と共有しません。AI との共有の画面の「同意しなかったことを記録する」で記録してください");
                                     }
                                   })();
                                 },
@@ -4332,6 +4332,11 @@ export function App() {
         <DocumentStart
           wh={opened.wh}
           start={docStart}
+          onReview={() => {
+            setDocStart(null);
+            setDocsInitial(undefined);
+            setDocsOpen(true);
+          }}
           {...(storedInfo !== null
             ? {
                 ai: {

@@ -38,11 +38,11 @@ interface ConsentForm {
   confirmed: boolean;
 }
 
-/** 渡せない世帯の「この世帯をAIに渡す」の欄の文（0226。理由ごと） */
+/** 渡せない世帯の「この世帯をAIと共有する」の欄の文（0226。理由ごと） */
 const BLOCKED_TEXT: Record<string, string> = {
-  refused: "お客さまが外部AIへの提供に「同意しない」と答えました。事務所の設定にかかわらず、この世帯は AI に渡せません。",
-  withdrawn: "お客さまが外部AIへの提供の同意を撤回しました。事務所の設定にかかわらず、この世帯は AI に渡せません。",
-  none: "外部AIへの提供の同意を記録するか、事務所の設定で事務所のプライバシーポリシーを確認すると、渡せるようになります。",
+  refused: "お客さまが外部AIへの提供に「同意しない」と答えました。事務所の設定にかかわらず、この世帯は AI と共有できません。",
+  withdrawn: "お客さまが外部AIへの提供の同意を撤回しました。事務所の設定にかかわらず、この世帯は AI と共有できません。",
+  none: "外部AIへの提供の同意を記録するか、事務所の設定で事務所のプライバシーポリシーを確認すると、共有できるようになります。",
 };
 
 /** 同意を得た日が、今の説明（版3）を出した日より前のときの注意（0249。その日付の同意は、メモと面談の記録を含まない同意として記録する） */
@@ -50,7 +50,7 @@ export const CONSENT_BEFORE_NOTES_TEXT =
   "この日付は、面談の記録やメモを AI に渡すことを含む今の説明を出した日より前のため、メモと面談の履歴を渡すことを含まない同意として記録します。今の説明を見せて同意をいただいたときは、その日付を入れてください。";
 
 /** 事務所のプライバシーポリシーで渡す世帯の注意（0226） */
-const OFFICE_POLICY_NOTE = "この世帯は、事務所のプライバシーポリシーに沿って渡します（同意の記録はありません。お客さまは「同意しない」と答えていません）。";
+const OFFICE_POLICY_NOTE = "この世帯は、事務所のプライバシーポリシーに沿って共有します（同意の記録はありません。お客さまは「同意しない」と答えていません）。";
 
 /** 書類を含まない同意（前の版の説明・ヒアリングシートの同意欄）の世帯を渡すときの注意（0157・0172） */
 const NO_DOCUMENTS_NOTE = "この世帯の同意は、書類を AI に渡すことを含みません。同意を記録し直すまで、書類は AI に渡さないでください（AI から書類の候補が届いても受け取りません）。";
@@ -158,13 +158,13 @@ export function AiSharePanel(p: AiSharePanelProps) {
             <h3>外部AIへの提供の同意</h3>
             {fictional ? (
               <p class="in-note" data-ai-fictional-note>
-                この世帯は、AIの候補から作った架空の世帯です（お客さまの情報を含みません）。同意の記録が無くても AI に渡せます。期限・取り消し・共有の記録・渡すのは計算に要る項目だけ（縮約版）は、お客さまの世帯と同じです。お客さまの世帯にしたら（世帯の一覧の「お客さまの世帯にする」）、同意を記録するまで渡せません。
+                この世帯は、AIの候補から作った架空の世帯です（お客さまの情報を含みません）。同意の記録が無くても AI と共有できます。期限・取り消し・共有の記録・共有するのは計算に要る項目だけ（縮約版）は、お客さまの世帯と同じです。お客さまの世帯にしたら（世帯の一覧の「お客さまの世帯にする」）、同意を記録するまで共有できません。
               </p>
             ) : null}
             {!fictional && v.hearingRefused != null ? (
               <p class="hh-warn" data-ai-consent-hearing-refused={v.hearingRefused.pending ? "pending" : "imported"}>
                 ヒアリングで、外部AIへの提供に「同意しない」と答えています（{v.hearingRefused.pending ? "受け取った回答（まだ取り込んでいません）" : "取り込んだ回答"}・{proseDateWritten(todayText(new Date(v.hearingRefused.at)))}
-                {v.hearingRefused.requestId !== undefined && v.hearingRefused.requestId !== "" ? `・依頼番号 ${v.hearingRefused.requestId}` : ""}）。事務所の設定にかかわらず、この世帯は AI に渡せません。お客さまから改めて同意をいただいたときは、下で同意を記録してください。
+                {v.hearingRefused.requestId !== undefined && v.hearingRefused.requestId !== "" ? `・依頼番号 ${v.hearingRefused.requestId}` : ""}）。事務所の設定にかかわらず、この世帯は AI と共有できません。お客さまから改めて同意をいただいたときは、下で同意を記録してください。
               </p>
             ) : null}
             {fictional ? null : latest !== undefined ? (
@@ -175,10 +175,10 @@ export function AiSharePanel(p: AiSharePanelProps) {
               </p>
             ) : v.hearingRefused != null ? null : use === "officePolicy" ? (
               <p class="in-note" data-ai-consent-office>
-                まだ記録がありません。事務所の設定で事務所のプライバシーポリシーを確認しているので、事務所のプライバシーポリシーに沿って AI に渡せます。お客さまが「同意しない」と答えたら、下の「同意しなかったことを記録する」で記録してください（記録すると、事務所の設定にかかわらず渡せなくなります）。
+                まだ記録がありません。事務所の設定で事務所のプライバシーポリシーを確認しているので、事務所のプライバシーポリシーに沿って AI と共有できます。お客さまが「同意しない」と答えたら、下の「同意しなかったことを記録する」で記録してください（記録すると、事務所の設定にかかわらず共有できなくなります）。
               </p>
             ) : (
-              <p class="in-note">まだ記録がありません。同意が無い世帯は、AIに渡せません（既定は「渡さない」）。事務所の設定で事務所のプライバシーポリシーを確認すると、同意の答えが無い世帯も渡せます。</p>
+              <p class="in-note">まだ記録がありません。同意が無い世帯は、AIと共有できません（既定は「共有しない」）。事務所の設定で事務所のプライバシーポリシーを確認すると、同意の答えが無い世帯も共有できます。</p>
             )}
             {renew && !noDocuments && !notesRenew ? (
               <p class="in-note" data-ai-consent-renew-office>
@@ -284,7 +284,7 @@ export function AiSharePanel(p: AiSharePanelProps) {
                   void run(() => p.ai.recordConsent(p.householdId, { decision: "withdrawn", obtainedOn: withdraw.date, method: withdraw.method, noTrainingConfirmed: false, fpConfirmed: withdraw.confirmed }), "撤回を記録しました。この世帯の共有は止めました").then((ok) => ok && setWithdraw(null));
                 }}
               >
-                <p>撤回を記録すると、この世帯の共有をすぐに止め、これからはAIに渡せません。すでに渡した内容は、AIの会社の側に残ることがあります。</p>
+                <p>撤回を記録すると、この世帯の共有をすぐに止め、これからはAIと共有できません。すでに共有した内容は、AIの会社の側に残ることがあります。</p>
                 <div class="ai-grid">
                   <label>
                     撤回の受け方
@@ -316,7 +316,7 @@ export function AiSharePanel(p: AiSharePanelProps) {
               </form>
             )}
 
-            <h3>この世帯をAIに渡す</h3>
+            <h3>この世帯をAIと共有する</h3>
             {!enabled ? (
               <p class="in-note">
                 AI と接続していません（既定）。
@@ -353,7 +353,7 @@ export function AiSharePanel(p: AiSharePanelProps) {
                   const withNotes = v.aiNotesUse !== undefined && notesOn && aiUseAllowed(aiNotesUseOf(v));
                   void run(
                     () => (withNotes ? p.ai.startShare(p.householdId, minutes, destination, true, maskWords(words)) : p.ai.startShare(p.householdId, minutes, destination)),
-                    withNotes ? "メモと面談の履歴も一緒に AI に渡しました。期限が来るか取り消すまで、接続した AI から読めます" : "AIに渡しました。期限が来るか取り消すまで、接続した AI から読めます",
+                    withNotes ? "メモと面談の履歴も一緒に AI と共有しました。期限が来るか取り消すまで、接続した AI から読めます" : "AIと共有しました。期限が来るか取り消すまで、接続した AI から読めます",
                   );
                 }}
                 data-ai-share-form
@@ -390,7 +390,7 @@ export function AiSharePanel(p: AiSharePanelProps) {
                   />
                 ) : null}
                 <ul class="ai-limits">
-                  <li>渡すのは計算に要る項目だけ（縮約版）です。メモと面談の履歴は、上の印を付けたときだけ渡します。物の ID は共有ごとの仮の ID に置き換えます。</li>
+                  <li>共有するのは計算に要る項目だけ（縮約版）です。メモと面談の履歴は、上の印を付けたときだけ渡します。物の ID は共有ごとの仮の ID に置き換えます。</li>
                   <li>許可は「このPCの AI との接続全体」に出すものです。申告したアプリの名前は確認できません（記録には申告として残ります）。</li>
                   <li>取り消しで止まるのは今後の読み取りだけです。すでに送った内容は、AIの会社の側に残ります。</li>
                   {noDocuments ? <li data-ai-share-no-documents>{NO_DOCUMENTS_NOTE}</li> : null}
@@ -399,7 +399,7 @@ export function AiSharePanel(p: AiSharePanelProps) {
                 </ul>
                 <div class="ai-actions">
                   <button type="submit" class="btn primary" disabled={busy || destination.trim() === "" || (v.aiNotesUse !== undefined && notesOn && aiUseAllowed(aiNotesUseOf(v)) && lookedWords !== words)} data-ai-share-start>
-                    この世帯をAIに渡す
+                    この世帯をAIと共有する
                   </button>
                 </div>
               </form>
@@ -426,12 +426,12 @@ export function AiRecords({ view }: { view: AiHouseholdView }) {
   return (
     <div class="ai-records" data-ai-records>
       <p class="in-note">接続先は FP の申告、呼び出し元は観測できた範囲の参考情報で、どちらも認証ではありません。記録は追記だけで、書き換え・削除はできません（世帯の完全削除のときだけ消えます）。</p>
-      <h3>AIに渡した記録（{view.records.length}件）</h3>
+      <h3>AIと共有した記録（{view.records.length}件）</h3>
       {records.length === 0 ? <p class="in-note">まだありません。</p> : null}
       {records.map((r) => (
         <section key={r.id} class="ai-record" data-ai-record={r.shareId}>
           <div class="ai-record-h">
-            <b>{dateTimeProse(r.grantedAt)} に渡した</b>
+            <b>{dateTimeProse(r.grantedAt)} に共有した</b>
             <span>{r.endedAt === null ? `共有中（期限 ${dateTimeProse(r.expiresAt)}）` : `${dateTimeProse(r.endedAt)} に終わり（${END_REASONS[r.endReason ?? ""] ?? r.endReason}）`}</span>
           </div>
           <dl class="ai-kv">
@@ -441,7 +441,7 @@ export function AiRecords({ view }: { view: AiHouseholdView }) {
             <dd>
               {r.scope === "reduced" ? "縮約版" : r.scope}（{r.allowlistVersion}・{r.fields.length}項目）
             </dd>
-            <dt>渡した時点の同意</dt>
+            <dt>共有した時点の同意</dt>
             <dd>{grantStateText(r.consentAtGrant.state)}</dd>
             <dt>読まれた回数</dt>
             <dd>{readCount(r)}回</dd>

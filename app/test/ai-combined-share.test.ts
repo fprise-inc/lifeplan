@@ -42,7 +42,7 @@ describe("合算BS の会社の数字も AI が読める世帯（0264）", () =>
     expect(combinedBsShared(act(on, officeOn), { [COMBINED_BS_EXTENSION]: { amounts: { retained: -1_000_000 } } })).toBe(true);
   });
 
-  it("「この世帯をAIに渡す」の注意と共有中の画面に1文。読めない世帯には出さない", () => {
+  it("「この世帯をAIと共有する」の注意と共有中の画面に1文。読めない世帯には出さない", () => {
     const before = panel(view(), true);
     expect(before).toContain("data-ai-share-combined");
     expect(before).toContain(COMBINED_SHARE_NOTE);
@@ -58,7 +58,7 @@ describe("合算BS の会社の数字も AI が読める世帯（0264）", () =>
     expect(COMBINED_SHARE_NOTE).not.toContain("コード");
   });
 
-  it("AI に渡す中身の確認画面: 合算BS の会社の数字も渡す世帯だけ1文（無い本体は出さない）", () => {
+  it("AI と共有する中身の確認画面: 合算BS の会社の数字も渡す世帯だけ1文（無い本体は出さない）", () => {
     const list: AiNotesPreview[] = [
       { id: "a", customerNo: "A0002", texts: [], suspects: [], combinedBs: true },
       { id: "b", customerNo: "A0001", texts: [], suspects: [], combinedBs: false },

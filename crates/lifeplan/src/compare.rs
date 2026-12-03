@@ -34,7 +34,7 @@ pub struct VariantArgs {
     /// 別の見本の世帯で比較する（list_sample_households の ID）。世帯（sample_household_id・share_id・input）を書かない通りは、基本の世帯に、基本の
     /// changes・plan_changes を当てた上に、この通りの changes・plan_changes を重ねる
     pub sample_household_id: Option<String>,
-    /// 別の、FPが渡した世帯で比較する（list_shared_households の共有 ID。アプリが起動していて共有が期限内のときだけ。読むとアプリの「AIに渡した記録」に残る）
+    /// 別の、FPが渡した世帯で比較する（list_shared_households の共有 ID。アプリが起動していて共有が期限内のときだけ。読むとアプリの「AIと共有した記録」に残る）
     pub share_id: Option<String>,
     /// 別の、AIが組み立てた入力で比較する（calculate の input と同じ形）
     pub input: Option<Value>,

@@ -77,7 +77,7 @@ describe("まとめて渡す画面", () => {
   it("閉じているときはボタンだけ。AI との接続がオフ・本体が対応していない・世帯が無いときは出さない", () => {
     const html = renderToString(h(AiBulkShare, base));
     expect(html).toContain("data-ai-bulk-open");
-    expect(html).toContain("選んだ世帯をまとめてAIに渡す");
+    expect(html).toContain("選んだ世帯をまとめてAIと共有する");
     expect(html).not.toContain("data-ai-bulk-panel");
     expect(renderToString(h(AiBulkShare, { ...base, status: status({ enabled: false }) }))).toBe("");
     const { bulkStart: _s, ...old } = host;
@@ -97,7 +97,7 @@ describe("まとめて渡す画面", () => {
     expect(html).toContain('data-ai-bulk-count="4"');
     expect(html).toContain('data-ai-bulk-pick="C0004"');
     expect(html).toContain('data-ai-bulk-ready="1"');
-    expect(html).toContain("渡せる世帯: <b>1件</b>（A0001）");
+    expect(html).toContain("共有できる世帯: <b>1件</b>（A0001）");
     expect(html).toContain("もう共有中の世帯: 1件（A0002）");
     expect(html).toContain('data-ai-bulk-blocked="2"');
     expect(html).toContain("お客さまが「同意しない」と答えた世帯（1件）: A0003");
@@ -105,7 +105,7 @@ describe("まとめて渡す画面", () => {
     expect(html).toContain("data-ai-bulk-destination");
     expect(html).toContain("1時間");
     expect(html).toContain("メモと面談の履歴は、上の印を付けたときだけ");
-    expect(html).toContain("選んだ世帯をAIに渡す（1件）");
+    expect(html).toContain("選んだ世帯をAIと共有する（1件）");
     expect(html).not.toContain("data-ai-bulk-over");
   });
   it("一覧が上限を超えるときは選ばずに始め、上限の文を出さない（選んだら出す）", () => {
@@ -123,17 +123,17 @@ describe("まとめて渡す画面", () => {
   it("開いている世帯に保存していない変更があれば、保存した内容を渡すことを添える", () => {
     const html = renderToString(h(AiBulkShare, { ...base, currentId: "id-A0002", currentUnsaved: true, initialOpen: true }));
     expect(html).toContain("data-ai-bulk-unsaved");
-    expect(html).toContain("開いている世帯（A0002）は、保存した内容を渡します。いまの入力の変更は、保存するまでAIの計算に入りません。");
+    expect(html).toContain("開いている世帯（A0002）は、保存した内容を共有します。いまの入力の変更は、保存するまでAIの計算に入りません。");
     expect(html).toContain("A0002（開いています）");
     expect(renderToString(h(AiBulkShare, { ...base, currentId: "id-A0002", currentUnsaved: false, initialOpen: true }))).not.toContain("data-ai-bulk-unsaved");
   });
   it("渡した後: 件数と、AI に見える仮名と顧客番号の対応", () => {
     const done = outcome({ ready: [{ id: "id-A0001", customerNo: "A0001", basis: "consent", alias: "共有中の世帯A" }], blocked: mixed.blocked });
     const html = renderToString(h(BulkOutcomeView, { o: done, done: true }));
-    expect(html).toContain("<b>1件</b>をAIに渡しました");
+    expect(html).toContain("<b>1件</b>をAIと共有しました");
     expect(html).toContain("A0001 → 共有中の世帯A");
-    expect(html).toContain("渡さなかった世帯: <b>2件</b>");
-    expect(renderToString(h(BulkOutcomeView, { o: outcome(), done: true }))).toContain("渡した世帯はありません");
+    expect(html).toContain("共有しなかった世帯: <b>2件</b>");
+    expect(renderToString(h(BulkOutcomeView, { o: outcome(), done: true }))).toContain("共有した世帯はありません");
   });
   it("合算BS の会社の数字も渡る世帯は、渡す前に件数と顧客番号を出す（0274）。渡した後は、渡した時に読めた世帯を出す", () => {
     const check = outcome({
@@ -145,10 +145,10 @@ describe("まとめて渡す画面", () => {
     });
     const html = renderToString(h(BulkOutcomeView, { o: check, done: false }));
     expect(html).toContain('data-ai-bulk-combined="2"');
-    expect(html).toContain("会社の数字も渡す世帯: 2件（A0001、A0003）");
-    expect(html).toContain("渡し直すまで読めません");
+    expect(html).toContain("会社の数字も共有する世帯: 2件（A0001、A0003）");
+    expect(html).toContain("共有し直すまで読めません");
     const done = renderToString(h(BulkOutcomeView, { o: { ...check, ready: check.ready.map((r) => ({ ...r, alias: "共有中の世帯A" })) }, done: true }));
-    expect(done).toContain("会社の数字も渡した世帯: 2件（A0001、A0003）");
+    expect(done).toContain("会社の数字も共有した世帯: 2件（A0001、A0003）");
     // 会社の数字を渡す世帯が無ければ出さない（無い本体も同じ）
     expect(renderToString(h(BulkOutcomeView, { o: mixed, done: false }))).not.toContain("data-ai-bulk-combined");
   });

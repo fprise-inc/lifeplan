@@ -33,7 +33,7 @@ pub const KINDS: &[&str] = &[
 pub struct CheckInputsArgs {
     /// 見本の世帯の ID（list_sample_households）。sample_household_id・share_id・input のどれか1つを指定する
     pub sample_household_id: Option<String>,
-    /// FPが渡した世帯の共有 ID（list_shared_households）。アプリが起動していて、共有が期限内のときだけ使える。読むとアプリの「AIに渡した記録」に残る
+    /// FPが渡した世帯の共有 ID（list_shared_households）。アプリが起動していて、共有が期限内のときだけ使える。読むとアプリの「AIと共有した記録」に残る
     pub share_id: Option<String>,
     /// AIが組み立てた計算の入力（calculate の input と同じ形）
     pub input: Option<Value>,

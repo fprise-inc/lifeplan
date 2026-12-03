@@ -103,7 +103,7 @@ const CUSTOMER_NO = /^[A-Za-z0-9_-]{1,16}$/;
 
 /** 架空の世帯をお客さまの世帯にするときの説明（一方向。お客さまの世帯を架空にはできない） */
 export const MAKE_CLIENT_TEXT =
-  "「架空」の印を外し、お客さまの世帯にします。外部AIへの提供の同意を記録するまで、AI には渡せなくなります（いま AI に渡していれば、その場で止めます）。お客さまの世帯を架空の世帯に戻すことはできません。顧客番号はそのままです。";
+  "「架空」の印を外し、お客さまの世帯にします。外部AIへの提供の同意を記録するまで、AI とは共有できなくなります（いま AI と共有していれば、その場で止めます）。お客さまの世帯を架空の世帯に戻すことはできません。顧客番号はそのままです。";
 
 export const STORE_MESSAGES: Record<string, string> = {
   E_STORE_OFFICE_DATA_TOO_NEW: "この PC の事務所データが、新しい版のアプリで保存されています。閲覧だけで開いています（保存しません）。アプリを更新してください",
@@ -661,7 +661,7 @@ export function HouseholdPanel(p: HouseholdPanelProps) {
                         {h.serial === undefined || h.fictional === true ? (
                           <div class="hh-tags">
                             {h.fictional === true ? (
-                              <span class="pl-tag hh-fictional-tag" title="AIの候補から作った架空の世帯（お客さまの世帯ではありません。同意の記録が無くても AI に渡せます）" data-household-fictional={h.customerNo}>
+                              <span class="pl-tag hh-fictional-tag" title="AIの候補から作った架空の世帯（お客さまの世帯ではありません。同意の記録が無くても AI と共有できます）" data-household-fictional={h.customerNo}>
                                 架空
                               </span>
                             ) : null}

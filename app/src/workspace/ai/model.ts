@@ -16,7 +16,7 @@ import type { ExtValues } from "../extensions/run.ts";
 
 /** 共有中にメモ・面談の記録が変わったので、メモと面談の履歴だけ AI に渡すのを止めたときの文（0249 の追記） */
 export const NOTES_PAUSED_TEXT =
-  "共有中にメモ・面談の記録が変わったため、メモと面談の履歴は AI に渡すのを止めています（世帯の数字などは、そのまま渡しています）。メモと面談の履歴も渡すときは、共有を取り消し、AI に渡す中身の確認画面を開き直してから、もう一度渡してください。";
+  "共有中にメモ・面談の記録が変わったため、メモと面談の履歴は AI に渡すのを止めています（世帯の数字などは、そのまま共有しています）。メモと面談の履歴も渡すときは、共有を取り消し、AI と共有する中身の確認画面を開き直してから、もう一度共有してください。";
 /** 共有中の帯の短い文 */
 export const NOTES_PAUSED_SHORT = "メモと面談の履歴は止めています";
 
@@ -24,9 +24,9 @@ export const NOTES_PAUSED_SHORT = "メモと面談の履歴は止めています
 export function notesRecordText(r: AiShareRecord): string | null {
   if (r.notesPaused !== undefined) {
     const what = r.notesPaused.changed.map((c) => (c === "memo" ? "メモ" : "面談の記録")).join("と") || "メモ・面談の記録";
-    return `${dateTimeProse(r.notesPaused.at)} に、共有中に${what}が変わったため、メモと面談の履歴を AI に渡すのを止めました（世帯の数字などは渡したまま）`;
+    return `${dateTimeProse(r.notesPaused.at)} に、共有中に${what}が変わったため、メモと面談の履歴を AI に渡すのを止めました（世帯の数字などは共有したまま）`;
   }
-  if (r.notesResharedAfter !== undefined) return "メモと面談の履歴を止めた後に、AI に渡す中身の確認画面で見直して、渡し直しました";
+  if (r.notesResharedAfter !== undefined) return "メモと面談の履歴を止めた後に、AI と共有する中身の確認画面で見直して、共有し直しました";
   return null;
 }
 
@@ -34,16 +34,16 @@ export function notesRecordText(r: AiShareRecord): string | null {
 export const AI_MESSAGES: Record<string, string> = {
   E_AI_OFF: "AI との接続がオフです。事務所の設定（世帯の一覧の「AI との接続」）でオンにしてください",
   E_AI_ENDPOINT: "AI との接続の受け口を開けませんでした。アプリを起動し直してください",
-  E_AI_NO_CONSENT: "外部AIへの提供の同意が記録されていない世帯は、AIに渡せません",
-  E_AI_NOT_SAVED: "保存していない世帯（見本）は、AIに渡せません。世帯を保存してから使ってください",
+  E_AI_NO_CONSENT: "外部AIへの提供の同意が記録されていない世帯は、AIと共有できません",
+  E_AI_NOT_SAVED: "保存していない世帯（見本）は、AIと共有できません。世帯を保存してから使ってください",
   E_AI_ALREADY_SHARED: "この世帯はもう共有中です",
-  E_AI_SAMPLE: "見本の世帯は AI に渡せません",
-  E_AI_NOTES_NOT_LOOKED: "メモと面談の履歴を渡す前に、「AI に渡す中身の確認画面を開く」で、いまの中身と伏せる言葉で AI に渡る文を見てください",
-  E_AI_NOT_WRITTEN: "AIに渡した記録を世帯ファイルに書けなかったため、渡すのをやめました（閲覧だけで開いている世帯か、保存できない状態です）",
+  E_AI_SAMPLE: "見本の世帯は AI と共有できません",
+  E_AI_NOTES_NOT_LOOKED: "メモと面談の履歴を渡す前に、「AI と共有する中身の確認画面を開く」で、いまの中身と伏せる言葉で AI に渡る文を見てください",
+  E_AI_NOT_WRITTEN: "AIと共有した記録を世帯ファイルに書けなかったため、共有するのをやめました（閲覧だけで開いている世帯か、保存できない状態です）",
   E_AI_NOTES_NOT_ALLOWED: "この世帯は、メモと面談の履歴を AI に渡せません。前の版の説明で同意した世帯は、今の説明で同意を記録し直すと渡せます。同意の記録が無い世帯は、事務所の設定で「面談の記録やメモを AI で扱うことも、事務所のプライバシーポリシーに書いている」を確認すると渡せます",
-  E_AI_SHARE_LIMIT: "AIに渡せるのは、共有中の世帯と合わせて50件までです。共有中の世帯を取り消してから渡してください",
-  E_AI_LIST_UNREADABLE: "世帯の一覧を読めなかったため、AIに渡しませんでした（ほかの人が開いているかを確認できません）。少し待ってから、もう一度試してください",
-  E_AI_OPEN_BY_OTHERS: "ほかの人（ほかのPC）がこの世帯を開いている間は、AIに渡せません（AIに渡した記録を書くと、相手の保存が分岐になるため）。閉じてから渡してください",
+  E_AI_SHARE_LIMIT: "AIと共有できるのは、共有中の世帯と合わせて50件までです。共有中の世帯を取り消してから共有してください",
+  E_AI_LIST_UNREADABLE: "世帯の一覧を読めなかったため、AIと共有しませんでした（ほかの人が開いているかを確認できません）。少し待ってから、もう一度試してください",
+  E_AI_OPEN_BY_OTHERS: "ほかの人（ほかのPC）がこの世帯を開いている間は、AIと共有できません（AIと共有した記録を書くと、相手の保存が分岐になるため）。閉じてから共有してください",
   E_AI_DURATION: "期限の選び方が違います",
   E_AI_DESTINATION: "使うAIのアプリの名前を入れてください（60文字まで）",
   E_AI_CONSENT_DATE: "日付の書き方が違います",
@@ -125,13 +125,13 @@ export { itemName } from "../plans/candidates.ts";
 export const combinedBsShared = (active: readonly LoadedExtension[], values: ExtValues | undefined): boolean =>
   active.some((x) => x.manifest.id === COMBINED_BS_EXTENSION) && hasCompanyAmounts(readCombinedInput(values?.[COMBINED_BS_EXTENSION]));
 
-/** 「この世帯をAIに渡す」の注意に足す、合算BS の1文（合算BS の会社の数字も AI が読める世帯だけ。0264） */
+/** 「この世帯をAIと共有する」の注意に足す、合算BS の1文（合算BS の会社の数字も AI が読める世帯だけ。0264） */
 export const COMBINED_SHARE_NOTE =
   "合算BS: この世帯は会社の数字が入っているので、接続した AI は合算BS（会社の数字と、家計と合わせた3つの段・相殺した組・純資産の内訳・何か月分）も読めます。家計の側は現状のプランの今の年だけです。読まれると、共有の記録に「会社の数字（合算BS）」と残ります。";
 
 /** まとめて渡す画面の「会社の数字も渡す世帯」に添える文（0274。1件ずつの COMBINED_SHARE_NOTE と同じ中身を短く） */
 export const COMBINED_BULK_NOTE =
-  "合算BS（法人経営者向けの機能）を使っていて、会社の数字を入れた世帯です。接続した AI は、計算に要る項目に加えて、合算BS（会社の数字と、家計と合わせたもの）も読めます。読まれると、共有の記録に「会社の数字（合算BS）」と残ります。渡した後に会社の数字を入れた世帯は、渡し直すまで読めません。";
+  "合算BS（法人経営者向けの機能）を使っていて、会社の数字を入れた世帯です。接続した AI は、計算に要る項目に加えて、合算BS（会社の数字と、家計と合わせたもの）も読めます。読まれると、共有の記録に「会社の数字（合算BS）」と残ります。共有した後に会社の数字を入れた世帯は、共有し直すまで読めません。";
 
 /** AI に渡す中身の確認画面の世帯ごとの1文（合算BS の会社の数字も AI が読める世帯だけ。0264） */
 export const COMBINED_PREVIEW_NOTE = "合算BS の会社の数字も渡します（接続した AI が、この世帯の合算BS を読めます）。";
@@ -193,15 +193,15 @@ export function shareState(status: AiStatus | null, view: AiHouseholdView | null
 }
 
 export const SHARE_STATE_TEXT: Record<ShareState, { short: string; long: string }> = {
-  off: { short: "AI: 使わない", long: "AI との接続はオフです（事務所の設定）。この世帯はAIに渡りません" },
-  unsaved: { short: "AI: 共有しない", long: "保存していない世帯はAIに渡せません" },
-  none: { short: "AI: 共有しない", long: "外部AIへの提供の同意が記録されていません。同意を記録するか、事務所の設定で事務所のプライバシーポリシーを確認するまで、AIに渡せません" },
-  refused: { short: "AI: 共有しない（同意なし）", long: "お客さまが外部AIへの提供に「同意しない」と答えました。事務所の設定にかかわらず、AIに渡せません" },
-  withdrawn: { short: "AI: 共有しない（撤回）", long: "お客さまが外部AIへの提供の同意を撤回しました。事務所の設定にかかわらず、AIに渡せません" },
-  given: { short: "AI: 同意あり・共有していない", long: "同意があります。いまはAIに渡していません" },
-  office: { short: "AI: 事務所のポリシー・共有していない", long: "同意の記録はありませんが、事務所のプライバシーポリシーに沿って AI に渡せます（お客さまは「同意しない」と答えていません）。いまはAIに渡していません" },
-  fictional: { short: "AI: 架空の世帯・共有していない", long: "架空の世帯なので、同意の記録が無くてもAIに渡せます。いまはAIに渡していません" },
-  sharing: { short: "AI: 共有中", long: "この世帯をAIに渡しています（縮約版。期限つき）" },
+  off: { short: "AI: 使わない", long: "AI との接続はオフです（事務所の設定）。この世帯はAIと共有しません" },
+  unsaved: { short: "AI: 共有しない", long: "保存していない世帯はAIと共有できません" },
+  none: { short: "AI: 共有しない", long: "外部AIへの提供の同意が記録されていません。同意を記録するか、事務所の設定で事務所のプライバシーポリシーを確認するまで、AIと共有できません" },
+  refused: { short: "AI: 共有しない（同意なし）", long: "お客さまが外部AIへの提供に「同意しない」と答えました。事務所の設定にかかわらず、AIと共有できません" },
+  withdrawn: { short: "AI: 共有しない（撤回）", long: "お客さまが外部AIへの提供の同意を撤回しました。事務所の設定にかかわらず、AIと共有できません" },
+  given: { short: "AI: 同意あり・共有していない", long: "同意があります。いまはAIと共有していません" },
+  office: { short: "AI: 事務所のポリシー・共有していない", long: "同意の記録はありませんが、事務所のプライバシーポリシーに沿って AI と共有できます（お客さまは「同意しない」と答えていません）。いまはAIと共有していません" },
+  fictional: { short: "AI: 架空の世帯・共有していない", long: "架空の世帯なので、同意の記録が無くてもAIと共有できます。いまはAIと共有していません" },
+  sharing: { short: "AI: 共有中", long: "この世帯をAIと共有しています（縮約版。期限つき）" },
 };
 
 /** AIに渡した記録の「渡したときの同意」の欄（0226。officePolicy は事務所のプライバシーポリシーで渡した記録） */

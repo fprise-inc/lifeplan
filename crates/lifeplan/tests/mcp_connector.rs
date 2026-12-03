@@ -473,7 +473,7 @@ async fn prompts_list_and_expand() {
                 "A 顧問契約",
                 "年末の見直しのご案内",
                 "summarize_shared_households",
-                "選んだ世帯をまとめてAIに渡す",
+                "選んだ世帯をまとめてAIと共有する",
                 "仮名",
                 "顧客番号",
                 "メールを送ったり",
@@ -667,7 +667,7 @@ async fn prompts_list_and_expand() {
                 "変えたいときは propose_display_settings で案を出す",
                 "householdProposable",
                 "この世帯だけの値",
-                "AIに渡した記録",
+                "AIと共有した記録",
                 "list_custom_texts",
                 "入力が足りない",
             ],
@@ -2083,7 +2083,7 @@ async fn calculate_key_figures_match_the_screen() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 渡された世帯の数字の根拠: 見本の世帯と同じ中身で、物の ID（仮名）を返さず、アプリの「AIに渡した記録」に explain_value として残る。取り消した後は使えない
+/// 渡された世帯の数字の根拠: 見本の世帯と同じ中身で、物の ID（仮名）を返さず、アプリの「AIと共有した記録」に explain_value として残る。取り消した後は使えない
 #[tokio::test(flavor = "multi_thread")]
 async fn explain_value_for_a_shared_household() {
     let dir = temp_dir("explain-share");
@@ -3313,7 +3313,7 @@ async fn plan_changes_match_the_screen() {
 
 /// プランの動かす項目を、渡された世帯で（0195）: 縮約版に定年後の働き方の条件が数と選択肢だけで入り、一覧の対象は共有の仮の ID で、
 /// その書き方で計算すると、画面で保存した世帯を開いて同じ値にしたときと同じ数字。
-/// 同じ書き方を propose_scenario に渡すと、アプリ本体は元の ID に戻して承認待ちに入れる。一覧を読んだこともアプリの「AIに渡した記録」に残る
+/// 同じ書き方を propose_scenario に渡すと、アプリ本体は元の ID に戻して承認待ちに入れる。一覧を読んだこともアプリの「AIと共有した記録」に残る
 #[tokio::test(flavor = "multi_thread")]
 async fn plan_items_for_a_shared_household() {
     let dir = temp_dir("plan-share");
@@ -4022,7 +4022,7 @@ async fn compare_matches_the_screen() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 比較の道具で、渡された世帯どうしを並べる: 世帯はアプリ本体に頼み（同意・期限・縮約を通す）、読んだことが世帯ごとに「AIに渡した記録」に
+/// 比較の道具で、渡された世帯どうしを並べる: 世帯はアプリ本体に頼み（同意・期限・縮約を通す）、読んだことが世帯ごとに「AIと共有した記録」に
 /// 道具の名前 compare で残る。取り消した共有の通りだけ理由を返し、ほかは計算する。縮約版で計算しても見本の世帯と同じ数字
 #[tokio::test(flavor = "multi_thread")]
 async fn compare_shared_households() {
@@ -4271,7 +4271,7 @@ async fn combined_bs_for_a_shared_household() {
 
 /// 顧客のフォローの要約（summarize_shared_households。0248）: 1世帯1行で、区分・前回の面談の日・控えと次の面談の目安・印の数・
 /// 資産が尽きる年と金融資産がいちばん少ない年（calculate の keyFigures と同じ）・計算のお知らせの件数を返す。面談の履歴が無い世帯・
-/// 計算できない世帯（失敗の印。全体は止めない）・期限切れ・取り消し後の世帯も確かめる。読むたびに世帯ごとの「AIに渡した記録」に残る
+/// 計算できない世帯（失敗の印。全体は止めない）・期限切れ・取り消し後の世帯も確かめる。読むたびに世帯ごとの「AIと共有した記録」に残る
 #[tokio::test(flavor = "multi_thread")]
 async fn summarize_shared_households_for_followup() {
     let dir = temp_dir("followup");
@@ -5016,7 +5016,7 @@ async fn later_plan_change_wins_even_at_the_current_value() {
 }
 
 /// 感度・境目探しで渡された世帯を使う: 世帯はアプリ本体に頼み（同意・期限・縮約を通す）、1回の呼び出しで1回だけ読み、道具の名前で
-/// 「AIに渡した記録」に残る。縮約版でも見本の世帯と同じ数字。人が書いた文・元の ID は答えに出ない。取り消した共有は読めない
+/// 「AIと共有した記録」に残る。縮約版でも見本の世帯と同じ数字。人が書いた文・元の ID は答えに出ない。取り消した共有は読めない
 #[tokio::test(flavor = "multi_thread")]
 async fn sweep_and_threshold_for_a_shared_household() {
     let dir = temp_dir("sweep-share");
@@ -7062,7 +7062,7 @@ async fn display_proposals_are_checked_before_they_reach_the_app() {
 
 /// 渡された世帯ごとの表示の設定の案（propose_display_settings の share_id。0213 の段B の後半）: 値は事務所の既定値の案と同じ関数で確かめ、
 /// 事務所の既定値だけの設定・対策に足した項目・選べない値・範囲の外は近い候補を添えて断る。共有の決まりは世帯を扱うほかの道具と同じで、
-/// 案を出したことはその世帯の「AIに渡した記録」に残る。アプリが起動していなければ出せない
+/// 案を出したことはその世帯の「AIと共有した記録」に残る。アプリが起動していなければ出せない
 #[tokio::test(flavor = "multi_thread")]
 async fn household_display_proposals_follow_the_share_rules() {
     let dir = temp_dir("display-household");
@@ -7076,7 +7076,7 @@ async fn household_display_proposals_follow_the_share_rules() {
         .unwrap();
     let d = t.description.as_deref().unwrap_or("");
     assert!(
-        d.contains("share_id") && d.contains("householdProposable") && d.contains("AIに渡した記録"),
+        d.contains("share_id") && d.contains("householdProposable") && d.contains("AIと共有した記録"),
         "{d}"
     );
     let ask = |share: &str, changes: Value| {
@@ -7183,7 +7183,7 @@ async fn household_display_proposals_follow_the_share_rules() {
         json!([{ "point": "age80" }, { "point": "now" }])
     );
     assert_eq!(ch[2].value, json!({ "hidden": ["rental"], "levels": {} }));
-    // 案を出したことは、その世帯の「AIに渡した記録」に残る
+    // 案を出したことは、その世帯の「AIと共有した記録」に残る
     let rec = reg.records(HOUSEHOLD_ID);
     assert_eq!(rec[0].proposals.len(), 1);
     assert_eq!(rec[0].proposals[0].candidate_id, r["candidateId"]);
@@ -7507,7 +7507,7 @@ async fn hearing_tools_check_the_selection_and_follow_the_share_rules() {
                 .iter()
                 .any(|i| i["mode"] == "confirm")));
     }
-    // 発行したことは、その世帯の「AIに渡した記録」の proposals に残る（読み取りも残る）
+    // 発行したことは、その世帯の「AIと共有した記録」の proposals に残る（読み取りも残る）
     let rec = reg.records(HOUSEHOLD_ID);
     assert!(rec[0]
         .proposals
