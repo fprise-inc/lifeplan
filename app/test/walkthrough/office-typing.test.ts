@@ -12,7 +12,7 @@ describe.runIf(RUN)("事務所の既定値の文字の欄を続けて打つ", ()
   beforeAll(async () => {
     s = await start();
     // 事務所の名前の欄は「事務所の見た目と機能」の画面（0261）
-    await s.page.eval(`location.hash = "officedefaults=look"; location.reload(); return true`).catch(() => undefined);
+    await s.page.reload("officedefaults=look");
     await s.page.until(`document.querySelector("[data-office-settings] [data-branding-name]")`, "事務所の既定値のパネルが出る", 60_000);
     await s.page.settle();
   }, 240_000);

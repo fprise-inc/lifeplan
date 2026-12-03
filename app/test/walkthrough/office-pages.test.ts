@@ -11,9 +11,9 @@ const RUN = WALKTHROUGH && browserPath() !== null;
 
 describe.runIf(RUN)("事務所の既定値の7つの画面", () => {
   let s: Session;
-  /** パネルを開き直す（読み直した事務所の既定値で作る） */
-  const reopen = async (page = "") => {
-    await s.page.eval(`location.hash = ${JSON.stringify(page === "" ? "officedefaults" : `officedefaults=${page}`)}; location.reload(); return true`).catch(() => undefined);
+  /** パネルを開き直す（読み直した事務所の既定値で作る）。late は読み直しが遅れて始まるのを再現するミリ秒（browser.ts の reload） */
+  const reopen = async (page = "", late = 0) => {
+    await s.page.reload(page === "" ? "officedefaults" : `officedefaults=${page}`, late);
     await s.page.until(`document.querySelector("[data-office-settings]")`, "事務所の既定値のパネルが出る", 60_000);
     await s.page.settle();
     // 初めの起動の復元キーの知らせ（開発用のサーバー）は閉じる
@@ -136,6 +136,14 @@ describe.runIf(RUN)("事務所の既定値の7つの画面", () => {
     await s.page.click("前提条件の既定値で変更", { within: "panel", row: "持ち家・不動産の評価: 土地の割合" });
     expect(await now()).toBe("premises");
     expect(await s.page.eval<string>(`return document.activeElement?.getAttribute("data-office-setting") ?? ""`)).toBe("realEstateValuation.landShare");
+  });
+
+  it("パネルを開いたまま開き直しても、読み直した後の画面で確認する（読み直しが遅れて始まっても、前のページのパネルで先へ進まない）", async () => {
+    const before = await s.page.eval<number>(`return performance.timeOrigin`);
+    expect(await open()).toBe(true);
+    await reopen("", 500);
+    expect(await s.page.eval<number>(`return performance.timeOrigin`)).not.toBe(before);
+    expect(await now()).toBe("premises");
   });
 
   it("狭い幅では、左の目次が上の1行（選ぶ欄）にたたまれ、そこで画面を選べる", async () => {
