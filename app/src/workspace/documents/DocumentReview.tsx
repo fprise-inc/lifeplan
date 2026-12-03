@@ -13,10 +13,11 @@ import { formatYearMonth } from "../input/units.ts";
 import { approvalTime } from "../hearing/sheet.ts";
 import { roles } from "../roles.ts";
 import { ReviewTable } from "../review/ReviewTable.tsx";
-import { pendingCount, pendingTotal, removable, withoutReading, withReading } from "./log.ts";
+import { pendingCount, removable, withoutReading, withReading } from "./log.ts";
 import { readProposal } from "./proposal.ts";
 import { acceptCandidates, acceptObject, correctCandidate, docReview, linkObject, rejectCandidates, rejectObject, reopenCandidate, withHolder, type CalcOf, type Chosen } from "./review.ts";
 import { SAMPLE_DOCUMENTS } from "./samples.ts";
+import { AiReadSteps } from "./AiReadSteps.tsx";
 import { docTypeLabel, isRetired, readableDocsLine, type DocumentLog, type DocumentReading } from "./types.ts";
 
 export interface DocChange {
@@ -76,42 +77,28 @@ export function AiDocumentBand({ wh, failed, onOpen, onDismiss }: { wh: WorkingH
 
 /**
  * 入力のホームの「取り込む」の中の入口「AI で書類を読み取る」（保険証券・ご契約内容のお知らせ・設計書〔0159〕と、課税明細書・路線価図〔0235〕）。
- * - ai があれば（保存した世帯だけ）、AI と接続する・この世帯を AI に渡すボタンを出す。保存していない世帯（アプリの見本の世帯を含む）は AI に渡せない
- * - 読んだ書類があれば書類の読み取りの確認画面を開くボタン、見本の世帯でだけ架空の見本のボタン（AI に渡さずにその画面を試せる）
+ * - 番号つきの3つの手順（AiReadSteps。① この世帯を AI と共有する ② AI のアプリに書類を渡して頼む ③ 書類の読み取りの確認画面で承認する。0151 の追記 2026-12-03）
+ * - ai があれば（保存した世帯だけ）、① に AI と接続する・この世帯を AI と共有するボタンを出す。保存していない世帯（アプリの見本の世帯を含む）は AI と共有できない
+ * - ③ のボタンは、読んだ書類が無いうちは押せない（「候補が届くと開けます」）。見本の世帯でだけ架空の見本のボタン（AI と共有せずにその画面を試せる）
  * - AI の答えを貼り付ける入口は、利用者の判断（2026-11-20）でなくした（0151 の追記）。前に貼り付けで読んだ記録も、書類の読み取りの確認画面でそのまま読める
  */
 export function DocumentEntry({ wh, sample, ai, onOpen, onSamples }: { wh: WorkingHousehold; sample: boolean; ai?: { connected: boolean; onOpen: () => void }; onOpen: () => void; onSamples: () => void }) {
-  const readings = wh.documents?.readings ?? [];
-  const pending = pendingTotal(wh);
   return (
     <div class="hs-tools" role="group" aria-label="AI で書類を読み取る" data-imports-ai>
       <span class="hs-tools-h">AI で書類を読み取る</span>
       <span class="in-note" data-imports-ai-kinds>
         {readableDocsLine()}
       </span>
-      {ai !== undefined ? (
-        <button type="button" class="btn small" onClick={ai.onOpen} data-imports-ai-open>
-          {ai.connected ? "この世帯を AI に渡す" : "AI と接続する"}
-        </button>
-      ) : null}
-      {readings.length > 0 ? (
-        <button type="button" class="btn small" onClick={onOpen} data-documents-open>
-          書類の読み取りの確認画面を開く{pending > 0 ? `（未決 ${pending}件）` : `（${readings.length}通）`}
-        </button>
-      ) : null}
+      <AiReadSteps wh={wh} ai={ai} sample={sample} onReview={onOpen} tag="imports-ai" />
       {sample ? (
-        <button type="button" class="btn small" onClick={onSamples} data-documents-samples>
-          架空の保険証券の見本で試す
-        </button>
+        <div class="doc-ai-sample">
+          <button type="button" class="btn small" onClick={onSamples} data-documents-samples>
+            架空の保険証券の見本で試す
+          </button>
+          <span class="in-note">AI が読んだ書類と同じ書類の読み取りの確認画面を、架空の書類で試せます。</span>
+        </div>
       ) : null}
-      <span class="in-note">
-        お使いの AI（Claude など）をファイナンシアと接続すると、AI が書類を読み、読んだ値（保険の契約の値、相続税の試算の土地・建物の値）が「候補」として届きます。確認して承認したものだけが現状に入ります（書類を含む外部AIへの同意がある世帯と、架空の世帯だけ）。個人番号などの番号・土地の所在は読みません・残しません。面談の履歴とメモは、世帯を AI に渡すときに「メモと面談の履歴も渡す」の印を付けたときだけ渡します（書類の読み取りでは渡しません）。ほかの書類は、書類を見て欄に打ってください（欄の「?」に書類のどこを見るかがあります）。
-      </span>
-      {ai === undefined ? (
-        <span class="in-note" data-imports-ai-unsaved>
-          {sample ? "見本の世帯は AI に渡せません。「架空の保険証券の見本で試す」で、AI が読んだ書類と同じ書類の読み取りの確認画面を試せます。" : "保存していない世帯は AI に渡せません。世帯を保存してから使ってください。"}
-        </span>
-      ) : null}
+      <span class="in-note">ほかの書類は、書類を見て欄に打ってください（欄の「?」に書類のどこを見るかがあります）。</span>
     </div>
   );
 }

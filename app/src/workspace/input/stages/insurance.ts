@@ -589,7 +589,7 @@ function contractGroups(wh: WorkingHousehold, c: InsuranceContract, i: number, o
   const deathCover = (c.coverages ?? []).some((x) => x.benefit === "death" || x.benefit === "incomeProtection") || kind.main?.benefit === "death" || kind.main?.benefit === "incomeProtection" || c.simple?.account !== undefined;
   const showBenef = deathCover || (c.beneficiaries ?? []).length > 0;
   fields.push(
-    withAddress(plain({ key: `${k}/label`, item: "insurance.label", label: "契約の表示名", level: "detail", kind: "text", find, path: ["label"], optional: true, help: "保険会社・商品名など。表示だけに使います（持ち帰り用のレポート・AI に渡す範囲には入れません）" }), () => at(c.id, "insurance.label")),
+    withAddress(plain({ key: `${k}/label`, item: "insurance.label", label: "契約の表示名", level: "detail", kind: "text", find, path: ["label"], optional: true, help: "保険会社・商品名など。表示だけに使います（持ち帰り用のレポート・AI と共有する範囲には入れません）" }), () => at(c.id, "insurance.label")),
     withAddress(plain({ key: `${k}/holder`, item: "insurance.policyholder", label: "契約者", help: "保険料を払う人です", level: "detail", kind: "select", options: memberOptions(wh), find, path: ["policyholder"] }), () => at(c.id, "insurance.policyholder")),
     withAddress(
       plain({

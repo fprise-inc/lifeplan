@@ -16,7 +16,7 @@ pub const COMBINED_KEY: &str = "ext.official.combinedBs";
 /// 機能を有効にするコードの機能の名前（束のマニフェストの `activation.feature`。0110）
 pub const COMBINED_FEATURE: &str = "combinedBs";
 
-/// 合算BS の読み取りで「AIに渡した記録」に残す項目（縮約版の項目の後ろに足す）
+/// 合算BS の読み取りで「AIと共有した記録」に残す項目（縮約版の項目の後ろに足す）
 pub const COMBINED_FIELDS: [&str; 1] = ["combinedBs.company"];
 
 /// 合算BS を読めるか・読めない理由

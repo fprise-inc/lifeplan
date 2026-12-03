@@ -96,15 +96,21 @@ describe("画面の入口", () => {
     expect(stored).toContain("AI と接続する");
     expect(stored).not.toContain("data-documents-start-samples");
     expect(stored).toContain("書類の名義の人も、その画面で選びます");
-    expect(renderToString(h(DocumentStart, { wh, start: policy, ai: { connected: true, onOpen: noop }, onClose: noop }))).toContain("この世帯を AI に渡す");
+    expect(renderToString(h(DocumentStart, { wh, start: policy, ai: { connected: true, onOpen: noop }, onClose: noop }))).toContain("この世帯を AI と共有する");
     // 見本の世帯（保存していない。AI に渡せない）: AI のボタンは出さず、架空の見本で試せる
     const sample = renderToString(h(DocumentStart, { wh, start: policy, onSamples: noop, onClose: noop }));
     expect(sample).not.toContain("data-documents-start-ai-open");
-    expect(sample).toContain("見本の世帯は AI に渡せません");
+    expect(sample).toContain("見本の世帯は AI と共有できません");
     expect(sample).toContain("data-documents-start-samples-open");
     // 保存していない新しい世帯: 保存してから使うことを書く
     const unsaved = renderToString(h(DocumentStart, { wh, start: policy, onClose: noop }));
-    expect(unsaved).toContain("保存していない世帯は AI に渡せません");
+    expect(unsaved).toContain("保存していない世帯は AI と共有できません");
     expect(unsaved).not.toContain("data-documents-start-samples");
+    // AI で読み取る道は、取り込むの入口と同じ3つの手順。確認画面を開く手立てがあれば ③ にボタン（候補が無いうちは押せない）
+    const steps = renderToString(h(DocumentStart, { wh, start: policy, ai: { connected: true, onOpen: noop }, onReview: noop, onClose: noop }));
+    expect([...steps.matchAll(/data-ai-step="(\d)"/gu)].map((m) => m[1])).toEqual(["1", "2", "3"]);
+    expect(steps).toMatch(/disabled[ =>][^>]*data-documents-open/u);
+    expect(steps).toContain("候補が届くと開けます");
+    expect(steps).not.toContain("AI に渡す");
   });
 });

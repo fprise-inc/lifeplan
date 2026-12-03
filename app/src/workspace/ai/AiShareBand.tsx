@@ -20,7 +20,7 @@ export function AiShareBand({ shares, detailed, unsaved = false, paused = false,
       </span>
     ) : null;
   const note = unsaved ? (
-    <span class="ai-band-note" title="AIに渡しているのは保存した世帯です。いまの入力の変更は、保存するまでAIの計算に入りません" data-ai-band-unsaved>
+    <span class="ai-band-note" title="AIと共有しているのは保存した世帯です。いまの入力の変更は、保存するまでAIの計算に入りません" data-ai-band-unsaved>
       {paused ? "編集を始めて保存するとAIにも反映されます" : "保存するとAIにも反映されます"}
     </span>
   ) : null;
@@ -28,7 +28,7 @@ export function AiShareBand({ shares, detailed, unsaved = false, paused = false,
     return (
       <div class="ai-band" role="status" data-ai-band="brief">
         <span class="ai-band-mark" aria-hidden="true" />
-        <b>AIに渡しています（{shares.length}件）</b>
+        <b>AIと共有しています（{shares.length}件）</b>
         <span>{remainingText(Math.min(...shares.map((s) => s.expiresInSec)))}</span>
         {notesNote}
         {note}
@@ -41,7 +41,7 @@ export function AiShareBand({ shares, detailed, unsaved = false, paused = false,
   return (
     <div class="ai-band" role="status" data-ai-band>
       <span class="ai-band-mark" aria-hidden="true" />
-      <b>AIに渡しています</b>
+      <b>AIと共有しています</b>
       {shares.map((s) => (
         <span key={s.shareId} class="ai-band-item">
           顧客番号 {s.customerNumber ?? "—"}（AIには「{s.alias}」）・{remainingText(s.expiresInSec)}

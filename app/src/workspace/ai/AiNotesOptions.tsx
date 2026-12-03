@@ -44,7 +44,7 @@ export function NotesPreviewList({ list, showNo }: { list: readonly AiNotesPrevi
   if (list.length === 0) return <p class="in-note">メモと面談の記録はありません。</p>;
   return (
     <div class="ai-notes-preview" data-ai-notes-preview>
-      <p class="pl-sub">AI に渡す中身の確認画面です。伏せた所に印があります。名前・電話番号などが残っていたら、伏せる言葉に足してください。</p>
+      <p class="pl-sub">AI と共有する中身の確認画面です。伏せた所に印があります。名前・電話番号などが残っていたら、伏せる言葉に足してください。</p>
       <p class="in-note" data-ai-notes-personal-note>{PERSONAL_INFO_NOTE}</p>
       {list.map((p) => (
         <details key={p.id} open={p.suspects.length > 0} data-ai-notes-household={p.customerNo}>
@@ -103,7 +103,7 @@ export interface NotesOptionsProps {
 }
 
 /** AI に渡す中身の確認画面を見ていないときの案内 */
-export const NOTES_LOOK_FIRST = "メモと面談の履歴を渡す前に、「AI に渡す中身の確認画面を開く」で、AI に渡る文を見てください（伏せる言葉を変えたときは、もう一度開きます）。";
+export const NOTES_LOOK_FIRST = "メモと面談の履歴を渡す前に、「AI と共有する中身の確認画面を開く」で、AI に渡る文を見てください（伏せる言葉を変えたときは、もう一度開きます）。";
 
 export function NotesOptions(p: NotesOptionsProps) {
   const [preview, setPreview] = useState<AiNotesPreview[] | null>(p.initialPreview ?? null);
@@ -151,7 +151,7 @@ export function NotesOptions(p: NotesOptionsProps) {
               }}
               data-ai-notes-look
             >
-              AI に渡す中身の確認画面を開く
+              AI と共有する中身の確認画面を開く
             </button>
           ) : null}
           {error !== null ? <p class="hh-err">{error}</p> : null}

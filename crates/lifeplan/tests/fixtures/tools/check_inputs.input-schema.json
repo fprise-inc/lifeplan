@@ -136,7 +136,7 @@
       ]
     },
     "share_id": {
-      "description": "FPが渡した世帯の共有 ID（list_shared_households）。アプリが起動していて、共有が期限内のときだけ使える。読むとアプリの「AIに渡した記録」に残る",
+      "description": "FPが渡した世帯の共有 ID（list_shared_households）。アプリが起動していて、共有が期限内のときだけ使える。読むとアプリの「AIと共有した記録」に残る",
       "type": [
         "string",
         "null"

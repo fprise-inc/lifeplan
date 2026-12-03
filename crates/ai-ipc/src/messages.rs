@@ -43,7 +43,7 @@ pub enum Request {
     GetShareFollowup { share_id: String, tool: String },
     /// 合算BS（経営者個人と会社のバランスシート）のための読み取り（get_combined_bs。0264）。アプリ本体が出す条件（機能を有効にするコード・
     /// 事務所の設定の印・役員として働く人のいる世帯・会社の数字）を画面と同じ順で確認し、満たすときは `GetShare` の計算に使う読み取りと同じ形に
-    /// `combinedBs: { state: "available", company }`（会社の数字。数・真偽・短い英数字の文字だけ）を添えて返し、「AIに渡した記録」に残す。
+    /// `combinedBs: { state: "available", company }`（会社の数字。数・真偽・短い英数字の文字だけ）を添えて返し、「AIと共有した記録」に残す。
     /// 満たさないときは世帯の中身を返さず（記録にも残さない）、`combinedBs: { state }`（notUsed・officeOff・noExecutive・noCompany・changedAfterShare〔渡した時には満たしていなかった。0274〕）だけを返す。
     /// 接続口とアプリは同じ版でしかつながらないので、足しても `IPC_VERSION` は変えない
     GetShareCombinedBs { share_id: String, tool: String },
@@ -70,13 +70,13 @@ pub enum Request {
     /// 渡された世帯の世帯ごとの表示の設定（結果のタブ・資産と負債のタブの表示の設定・この世帯で並べる時点・入力項目の選び方）の案を、
     /// アプリの画面に承認待ちの候補として出す（世帯ファイルは変えない。FPがその世帯を開いて設定ごとに「反映する」を押したときだけ変わる）。
     /// 共有の決まりは世帯を扱うほかの依頼と同じ（期限内・取り消されていない・同意がある。架空の世帯は同意が無くても渡せる）で、
-    /// 案を出したことを「AIに渡した記録」に残す。`proposal` は `{ changes: [{ id, value, note? }] }`
+    /// 案を出したことを「AIと共有した記録」に残す。`proposal` は `{ changes: [{ id, value, note? }] }`
     ProposeShareDisplay { share_id: String, proposal: Value },
     /// 事務所の Web のヒアリングのひな形（事務所データの `defaults.hearingTemplates`）と、ご相談したいことの話題の事務所の既定値
     /// （`defaults.hearingTopics`。無ければ null）を返す（読むだけ。0222）。世帯を渡していなくてよい
     GetOfficeHearing,
     /// Web のヒアリングの URL を発行する（0222）。`issue` は `{ selection, purpose? }`（selection は接続口が画面と同じ関数で確かめた WebSelection）。
-    /// `share_id` を書くと、渡された世帯の依頼（共有の決まりは世帯を扱うほかの依頼と同じで、発行したことを「AIに渡した記録」に残す）、
+    /// `share_id` を書くと、渡された世帯の依頼（共有の決まりは世帯を扱うほかの依頼と同じで、発行したことを「AIと共有した記録」に残す）、
     /// 省くと世帯の決まっていない依頼（新しいお客さま向け。鍵と記録は事務所データ）。発行はアプリの画面が FP の画面と同じ関数で行い、
     /// 見直し（今の値を見せる項目）を含む依頼の URL と案内文は返さない。返事が来るまで長くかかる（`call_app` の期限は `ISSUE_HEARING_TIMEOUT`）
     IssueHearing {
@@ -88,11 +88,11 @@ pub enum Request {
     /// 「ひな形として保存する」を押したときだけ入る。0222）。`proposal` は `{ name, selection, note? }`。世帯を渡していなくてよい
     ProposeHearingTemplate { proposal: Value },
     /// この PC のアプリのエラーの記録（日時・版・OS・画面・操作・種類・削った文。世帯の中身・ファイルの場所は入っていない）を返す
-    /// （読むだけ。0234）。世帯を渡していなくてよい。世帯の中身ではないので「AIに渡した記録」には残さず、アプリが読まれた回数を記録の中に残す
+    /// （読むだけ。0234）。世帯を渡していなくてよい。世帯の中身ではないので「AIと共有した記録」には残さず、アプリが読まれた回数を記録の中に残す
     GetErrorLog,
     /// AI がまとめた要望・不具合の報告（`report` は `{ items: [{ kind, screen?, text }] }`。FP が話した内容を1件ずつに分けた物）を、アプリの「送る報告の確認画面」に承認待ちで出す（送らない・
     /// フォームを開かない。FP が画面で中身を確かめて「送る」を押したときだけ、アプリが文を写してフォームを開く。0259）。世帯を渡していなくてよい。
-    /// 世帯の中身ではないので「AIに渡した記録」には残さない
+    /// 世帯の中身ではないので「AIと共有した記録」には残さない
     ProposeIssueReport { report: Value },
 }
 

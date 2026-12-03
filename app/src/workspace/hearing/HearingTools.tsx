@@ -466,7 +466,7 @@ export function ReviewPanel({ wh, view, onSave, onClose, heading, sentAt, receiv
       ) : null}
       {externalAiRefusal(view, null) !== null ? (
         <p class="rp-note warn" data-hearing-ai-refused>
-          お客さまは外部AIへの提供に「同意しない」と答えています。承認すると、同意しなかったことを同意の記録に書きます（取り方は「ヒアリングシートの同意欄」）。この世帯は、事務所の設定にかかわらず AI に渡せなくなります。
+          お客さまは外部AIへの提供に「同意しない」と答えています。承認すると、同意しなかったことを同意の記録に書きます（取り方は「ヒアリングシートの同意欄」）。この世帯は、事務所の設定にかかわらず AI と共有できなくなります。
         </p>
       ) : null}
       {shown.length === 0 ? (
