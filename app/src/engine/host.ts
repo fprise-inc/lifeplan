@@ -284,6 +284,32 @@ export interface PreviousGeneration {
   savedBy: string | null;
 }
 
+/** 事務所データの毎日のバックアップ（写し）の1つ（0279 の2。パスは持たない） */
+export interface OfficeBackup {
+  /** 写しを指す名前（毎日の写しは日付、戻す前に残した写しは before-<日時>、直前の保存は previous） */
+  id: string;
+  kind: "daily" | "beforeRestore" | "previous";
+  /** 写しの日（YYYY-MM-DD）か日時（ISO 8601） */
+  at: string;
+  /** 戻せるか（この PC の鍵で開けて、このアプリより新しい版でない） */
+  usable: boolean;
+  /** 写しの世帯の一覧の件数（見本を含む）。同期フォルダ・事務所の共有を使っていた写しは null */
+  households: number | null;
+}
+
+/** 毎日のバックアップから戻す前の確認画面の材料（0279 の2） */
+export interface OfficeBackupPreview {
+  backup: OfficeBackup;
+  /** 今の事務所データを読めるか（読めなければ、何が変わるかの比較はできない） */
+  currentReadable: boolean;
+  /** 写しの後に作った世帯の数（世帯ファイルから一覧に戻す） */
+  householdsAdded: number;
+  /** 写しの一覧にあるが、その後に完全削除した世帯の数（一覧に戻さない） */
+  householdsDeleted: number;
+  /** 写しの時点に戻る設定（今と違うものだけ）: defaults・categories・aiConnector・branding・featureCodes・statement */
+  reverted: string[];
+}
+
 /** 開いた世帯（本文は JSON の文字列。0011 の2） */
 export interface StoredOpened extends NumberLabel {
   id: string;
@@ -544,6 +570,12 @@ export interface StoreHost {
   previousGeneration(id: string): Promise<PreviousGeneration | null>;
   /** 開けなかった世帯を、直前の世代で開き直す（開けなかったファイルは本体がこの PC の中に別名で残す） */
   openPrevious(id: string): Promise<StoredOpened>;
+  /** 事務所データの毎日のバックアップの一覧（新しい順。事務所データが読めないときも使える。0279 の2）。古い本体には無い */
+  officeBackups?(): Promise<OfficeBackup[]>;
+  /** 毎日のバックアップから戻す前の確認画面の材料（写しは名前で指す） */
+  officeBackupPreview?(id: string): Promise<OfficeBackupPreview>;
+  /** 事務所データを毎日のバックアップから戻す（戻す前の状態も写しに残す。世帯ファイルは戻さない） */
+  restoreOfficeBackup?(id: string): Promise<StoreStatus>;
   save(id: string, body: string, summary: string): Promise<StoreSaved>;
   rename(id: string, customerNo: string): Promise<{ customerNo: string; duplicate: boolean }>;
   /** 完全削除（confirm は FP が打った顧客番号。見本は見本の名前。0247） */
@@ -1234,6 +1266,9 @@ export function tauriHost(): HostApi {
       peekHearing: (id) => invoke<unknown>("store_peek_hearing", { id }),
       previousGeneration: (id) => invoke<PreviousGeneration | null>("store_previous_generation", { id }),
       openPrevious: (id) => invoke<StoredOpened>("store_open_previous", { id }),
+      officeBackups: () => invoke<OfficeBackup[]>("store_office_backups"),
+      officeBackupPreview: (id) => invoke<OfficeBackupPreview>("store_office_backup_preview", { id }),
+      restoreOfficeBackup: (id) => invoke<StoreStatus>("store_office_backup_restore", { id }),
       save: (id, body, summary) => invoke<StoreSaved>("store_save", { id, body, summary }),
       rename: (id, customerNo) => invoke<{ customerNo: string; duplicate: boolean }>("store_rename", { id, customerNo }),
       remove: (id, confirm) => invoke<void>("store_delete", { id, confirm }),
@@ -1523,6 +1558,10 @@ export function devBrowserHost(engine: WebEngine): HostApi {
       peekHearing: async (id) => devJson<unknown>(await devStore("peekHearing", { id })),
       previousGeneration: async (id) => devJson<PreviousGeneration | null>(await devStore("previousGeneration", { id })),
       openPrevious: async (id) => devJson<StoredOpened>(await devStore("openPrevious", { id })),
+      // 開発用のサーバーのメモリの中には毎日のバックアップが無い（0279 の2）
+      officeBackups: async () => [],
+      officeBackupPreview: async () => Promise.reject(new Error("E_STORE_NO_BACKUP")),
+      restoreOfficeBackup: async () => Promise.reject(new Error("E_STORE_NO_BACKUP")),
       save: async (id, body, summary) => devJson<StoreSaved>(await devStore("save", { id, body, summary })),
       rename: async (id, customerNo) => devJson<{ customerNo: string; duplicate: boolean }>(await devStore("rename", { id, customerNo })),
       remove: async (id, confirm) => void (await devJson<unknown>(await devStore("delete", { id, confirm }))),

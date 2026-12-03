@@ -192,6 +192,36 @@ export interface OfficeSettings {
   removedSamples?: readonly RemovedSample[];
 }
 
+/**
+ * この版の画面が知っている事務所の既定値の欄（OfficeSettings の欄のすべて。欄を足したら、ここにも足す。0279 の3）。
+ * ここに無い欄は、新しい版のアプリが足した欄として、読んだまま保存のときに書き戻す（unknownOfficeFields・storedOfficeSettings）
+ */
+export const OFFICE_SETTINGS_KEYS = ["version", "layout", "items", "levers", "premises", "scenes", "protection", "care", "inheritLikelihood", "assumptions", "realEstateValuation", "assetReturns", "assetMix", "realEstateRatio", "endAge", "fee", "features", "changedOn", "living", "estimates", "hearingTemplates", "hearingTopics", "displayHistory", "display", "openLast", "removedSamples"] as const satisfies readonly (keyof OfficeSettings)[];
+// 型の確認: OfficeSettings の欄がすべて一覧にあること（無ければ型の誤り）
+const _allOfficeKeys: [Exclude<keyof OfficeSettings, (typeof OFFICE_SETTINGS_KEYS)[number]>] extends [never] ? true : never = true;
+void _allOfficeKeys;
+
+/**
+ * 読んだ事務所の既定値のうち、この版の画面が知らない欄（新しい版のアプリが足した欄。0279 の3）。版を下げて開いたときに、保存で黙って消さないために持つ。
+ * 欄の中身は確認しない（この版は使わない）。知っている欄の中に新しい版が足した欄（入れ子の欄）は残らないので、新しい版は欄を足すとき、
+ * 知っている欄の中ではなく、新しい欄として足す（入れ子を変えるときは、事務所データの形式の版を上げて前の版のアプリを閲覧だけにする。0222）
+ */
+export function unknownOfficeFields(v: unknown): Record<string, unknown> {
+  if (!isObj(v)) return {};
+  const known = new Set<string>(OFFICE_SETTINGS_KEYS);
+  return Object.fromEntries(Object.entries(v).filter(([k]) => !known.has(k)));
+}
+
+/**
+ * 保存する形（0279 の3）: 読んだときにあった、この版が知らない欄（unknownOfficeFields）を残し、この版の設定を重ねる。版の番号はこの版の番号
+ * （古い版が書いたと分かるように）。この版が知っている欄は、この版の設定のとおり（外した欄は外れる）
+ */
+export function storedOfficeSettings(s: OfficeSettings, unknown: Readonly<Record<string, unknown>>): Record<string, unknown> {
+  const known = new Set<string>(OFFICE_SETTINGS_KEYS);
+  const kept = Object.fromEntries(Object.entries(unknown).filter(([k]) => !known.has(k)));
+  return { ...kept, ...s };
+}
+
 /** 削除したアプリの見本の1件（セットの ID と、そのセットの中の見本の ID） */
 export interface RemovedSample {
   set: string;
@@ -427,6 +457,8 @@ export function officeBasis(s: OfficeSettings): string {
 /** 起動したときに読む、事務所の既定値と機能を有効にするコード（0110）の状態。読めなかったものは null */
 export interface OfficeStart {
   settings: OfficeSettings | null;
+  /** 読んだ事務所の既定値のうち、この版が知らない欄（保存のときに書き戻す。0279 の3） */
+  unknown: Record<string, unknown>;
   features: FeatureStatus | null;
 }
 
@@ -437,7 +469,7 @@ export interface OfficeStart {
  */
 export async function loadOfficeStart(office: Pick<OfficeHost, "defaults" | "featureStatus">): Promise<OfficeStart> {
   const [d, f] = await Promise.allSettled([office.defaults(), office.featureStatus()]);
-  return { settings: d.status === "fulfilled" ? readOfficeSettings(d.value) : null, features: f.status === "fulfilled" ? f.value : null };
+  return { settings: d.status === "fulfilled" ? readOfficeSettings(d.value) : null, unknown: d.status === "fulfilled" ? unknownOfficeFields(d.value) : {}, features: f.status === "fulfilled" ? f.value : null };
 }
 
 /** 標準（既定の値）と同じか（基本生活費の内訳の並べ方の分は下の isDefaultSettings で見る） */

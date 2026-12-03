@@ -316,10 +316,12 @@ describe("起動直後に事務所の既定値のパネルを開いたとき（#
 
   it("読めなかったものは null（片方が読めなくても、もう片方を待って返す）", async () => {
     const r = await loadOfficeStart({ defaults: () => Promise.reject(new Error("E_STORE")), featureStatus: async () => st([code()]) });
-    expect(r).toEqual({ settings: null, features: st([code()]) });
-    const r2 = await loadOfficeStart({ defaults: async () => ({ features: { combinedBs: true } }), featureStatus: () => Promise.reject(new Error("E")) });
+    expect(r).toEqual({ settings: null, unknown: {}, features: st([code()]) });
+    const r2 = await loadOfficeStart({ defaults: async () => ({ features: { combinedBs: true }, futureField: 1 }), featureStatus: () => Promise.reject(new Error("E")) });
     expect(r2.settings?.features.combinedBs).toBe(true);
     expect(r2.features).toBeNull();
+    // この版が知らない欄（新しい版のアプリが足した欄）は、保存のときに書き戻すために別に返す（0279 の3）
+    expect(r2.unknown).toEqual({ futureField: 1 });
   });
 });
 

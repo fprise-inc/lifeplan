@@ -27,6 +27,8 @@ export interface StoragePanelProps {
   onRecovery: () => void;
   /** 事務所の共有のパネルを開く */
   onOffice: () => void;
+  /** 毎日のバックアップから戻す画面を開く（0279 の2） */
+  onBackups?: () => void;
   onClose: () => void;
 }
 
@@ -457,6 +459,14 @@ export function StoragePanel(p: StoragePanelProps) {
               </div>
             )}
           </>
+        ) : null}
+        {p.onBackups !== undefined ? (
+          <p class="pl-sub" data-storage-backups>
+            事務所データ（世帯の一覧と事務所の設定）は、毎日のバックアップから戻せます。{" "}
+            <button type="button" class="link-btn" onClick={p.onBackups}>
+              毎日のバックアップから戻す…
+            </button>
+          </p>
         ) : null}
         {msg !== null ? (
           <p class={msg.ok ? "rk-ok" : "hh-err"} role="status" data-sync-msg>
