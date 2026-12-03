@@ -1,9 +1,9 @@
-// 世帯の一覧（上の帯の世帯の箱から、下へ伸びて開く。出方は header/HouseholdDrop.tsx。頭に「世帯を選ぶ」と ×）: 顧客の世帯を開く・新しく作る・顧客番号と区分を変える・完全削除（0013 の5）と、
+// 世帯の一覧（上の帯の世帯の箱から、下へ伸びて開く。出方は header/HouseholdDrop.tsx。頭に「世帯を選ぶ」と ×）: 顧客の世帯を開く・新しく作る・顧客番号と区分を変える・削除（0013 の5）と、
 // 見本の棚（アプリに入っている見本のセットと、自分で作った見本。顧客番号を持たず、顧客の一覧には混ぜない。0033）。見本は種類ごとに並べ、
 // 出ている種類が2つ以上のときだけ見出しを出す。名前の一部・家族の形・年代・項目で探す（0247 の2）。
 // 一覧に出すのは表示用の顧客番号（区分の記号＋通し番号。区分を使わないときは通し番号だけ）と構成の要約（続柄と人数）だけ。氏名は持たない（0012）。
 // 区分を使うかは、初めて世帯の一覧を使うときに1回だけ聞く（区分の設定がまだ一度も決まっていないとき。0033 の追記）
-// 行の操作は「開く」（見本は「この見本をもとに顧客を作る」も）だけを見せ、ほかは「ほかの操作」にたたむ（行を1行にそろえる。0244）
+// 行の操作は「開く」（見本は「この見本をもとに世帯を作る」も）だけを見せ、ほかは「ほかの操作」にたたむ（行を1行にそろえる。0244）
 import { splitSummary } from "../hearing/web.ts";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -13,7 +13,7 @@ import { officeShareText, storageText } from "../header/FpMenu.tsx";
 import type { StorageNotice, StoredHousehold, StoreStatus } from "../../engine/host.ts";
 import { AGE_BANDS, CATEGORY_CODE, DEFAULT_CATEGORIES, FAMILY_SHAPES, NO_CATEGORY, OWN_GROUP, SAMPLE_TRAITS, ageBandName, categoryText, filterCustomers, filterShelf, ownSampleHeading, sampleNameKey, shapeText, shelfSections, type Category, type CategoryEdit, type SampleRequest, type ShelfItem } from "./numbering.ts";
 import { SAMPLE_SETS } from "../samples/sets.ts";
-import { SAMPLE_CHANGED_MARK, SAMPLE_EDITABLE_NOTICE, SAMPLE_STALE_TEXT } from "./SampleDialogs.tsx";
+import { RESTORE_REMOVED_LABEL, RemoveSampleConfirm, SAMPLE_CHANGED_MARK, SAMPLE_EDITABLE_NOTICE, SAMPLE_STALE_TEXT } from "./SampleDialogs.tsx";
 import { OFFICE_MESSAGES, sinceText } from "./office.ts";
 import { storageNoticeText } from "./storage.ts";
 import { revealAdded } from "../../presentation/revealAdded.ts";
@@ -49,7 +49,7 @@ export interface HouseholdPanelProps {
   /** 一覧の頭の見出しのすぐ下に出す、開いている世帯の状態（header/HouseholdNow.tsx） */
   now?: ComponentChildren;
   onOpen: (id: string) => void;
-  /** 空から作る（区分を選ぶ。区分を使わないときは undefined） */
+  /** 新規作成（空の世帯を作る。区分を選ぶ。区分を使わないときは undefined） */
   onCreate: (category: string | undefined) => void;
   onSaveCurrent: (category: string | undefined) => void;
   onRename: (id: string, customerNo: string) => Promise<string | null>;
@@ -68,12 +68,18 @@ export interface HouseholdPanelProps {
   onSetSampleInitial?: (item: ShelfItem) => void;
   /** 「見本は直せるようになりました」の知らせを出す（閉じたときに呼ぶ。出さないときは null。前の版を使っていた人に1回だけ。0247 の4） */
   editableNotice?: (() => void) | null;
-  /** 見本をもとに顧客を作る（見本は変わらない） */
+  /** 見本をもとに世帯を作る（見本は変わらない） */
   onCustomerFromSample: (item: ShelfItem, category: string | undefined) => void;
   /** 見本を複製する（同じ家族の形・年代の新しい見本） */
   onCopySample: (item: ShelfItem) => void;
   /** 自分で作った見本の名前・項目・家族の形・本人の年代を直す（0247） */
   onUpdateSample: (id: string, name: string, traits: string[], family: number, age: number) => Promise<string | null>;
+  /** アプリの見本（ファイナンシアの見本など）を削除する（確認の後。直した版の変えた内容も消える。0247 の 2026-12-03 の追記）。渡さなければ出さない */
+  onRemoveSample?: (item: ShelfItem) => Promise<string | null>;
+  /** 削除したアプリの見本の数（今出すセットにある物。0 より大きいときだけ「削除したファイナンシアの見本を戻す」を出す） */
+  removedCount?: number;
+  /** 削除したアプリの見本を戻す（最初の状態で戻る） */
+  onRestoreRemoved?: () => Promise<string | null>;
   onRecovery: () => void;
   /** AI接続口の事務所全体の設定を開く */
   onAiConnector?: () => void;
@@ -115,7 +121,7 @@ export const STORE_MESSAGES: Record<string, string> = {
   E_STORE_SAMPLE_EXISTS: "ほかの人が先にこの見本を直した版があります",
   E_STORE_SAMPLE_NOT_CHANGED: "この見本は最初の状態から変わっていません",
   E_STORE_SAMPLE_INITIAL: "この見本の最初の状態を、この版のアプリで読める形に直せなかったため、戻していません（今の中身はそのままです）。アプリを更新してください",
-  E_STORE_CONFIRM: "確認の番号（見本は見本の名前）が違います",
+  E_STORE_CONFIRM: "世帯の一覧が古いため、削除していません（ほかの PC で顧客番号か見本の名前が変わった可能性があります）。一覧を開き直してから、もう一度削除してください",
   E_STORE_CONFLICT: "ほかの人（ほかのPC）がこの世帯を先に保存していました。上書きせず、今の内容はこのPCの中に残しました。どちらを残すか選んでください",
   E_STORE_READ_ONLY: "新しい版のアプリで保存された世帯のため、閲覧だけできます（保存はできません）",
   E_STORE_FORMAT_TOO_NEW: "新しい版のアプリで保存されたファイルです。アプリを更新してください",
@@ -215,7 +221,7 @@ function RowMore(p: { id: string; open: boolean; onOpen: (open: boolean) => void
   );
 }
 
-function CategorySelect(p: { categories: readonly Category[]; value: string | undefined; onChange: (v: string) => void; label: string }) {
+export function CategorySelect(p: { categories: readonly Category[]; value: string | undefined; onChange: (v: string) => void; label: string }) {
   if (p.categories.length === 0) return null;
   return (
     <select class="hh-sel" value={p.value} aria-label={p.label} onChange={(e) => p.onChange((e.currentTarget as HTMLSelectElement).value)}>
@@ -366,10 +372,36 @@ function CategoryEditor(p: { categories: readonly Category[]; inUse: ReadonlySet
   );
 }
 
+/** 削除の確認の問い（顧客の世帯・見本で同じ） */
+export const DELETE_QUESTION = "本当に削除してよろしいですか？";
+
+/**
+ * 削除の確認（顧客の世帯・見本で同じ形）: 問いと「削除する」（危ない段）・「やめる」。名前や番号は打たせない（コピーして貼れず、迷う人がいるため。0013 の追記）。
+ * 本体へ渡す確かめ（顧客番号・見本の名前）は、押した行の値を画面がそのまま渡す。「削除する」を押すまで何も消さない
+ */
+export function DeleteConfirm(p: { busy: boolean; error: string | null; onGo: () => void; onCancel: () => void; children?: ComponentChildren }) {
+  return (
+    <div class="pl-confirm hh-delete" role="alert" data-delete-confirm>
+      <b>{DELETE_QUESTION}</b>
+      {p.children !== undefined ? <span>{p.children}</span> : null}
+      <button type="button" class="btn danger" disabled={p.busy} onClick={p.onGo} data-delete-go>
+        削除する
+      </button>
+      <button type="button" class="link-btn" onClick={p.onCancel} data-delete-cancel>
+        やめる
+      </button>
+      {p.error !== null ? <span class="hh-err">{p.error}</span> : null}
+    </div>
+  );
+}
+
+/** 見本の削除で本体へ渡す確かめ: 本体の名前（同じ出どころの2つ目の版は「（別の版）」を付けない名前。0247 の5） */
+export const sampleDeleteName = (s: Pick<ShelfItem, "name" | "baseName">): string => s.baseName ?? s.name;
+
 type RowForm =
   | { kind: "rename"; id: string; value: string; error: string | null }
   | { kind: "category"; id: string; value: string; error: string | null }
-  | { kind: "delete"; id: string; value: string; error: string | null }
+  | { kind: "delete"; id: string; error: string | null }
   | { kind: "sample"; id: string; value: SampleRequest; ok: boolean; error: string | null }
   | { kind: "client"; id: string; value: boolean; error: string | null };
 
@@ -397,7 +429,7 @@ export function HouseholdPanel(p: HouseholdPanelProps) {
   const [shelfName, setShelfName] = useState("");
   const [fromSample, setFromSample] = useState<{ item: ShelfItem; category: string | undefined } | null>(null);
   const [sampleEdit, setSampleEdit] = useState<{ id: string; name: string; traits: string[]; family: number; age: number; error: string | null } | null>(null);
-  const [sampleDelete, setSampleDelete] = useState<{ id: string; value: string; error: string | null } | null>(null);
+  const [sampleDelete, setSampleDelete] = useState<{ id: string; error: string | null } | null>(null);
   /** 「ほかの操作」を開いている行（一覧の中で1つだけ。顧客は `c:<内部ID>`、見本は `s:<app|own>-<ID>`） */
   const [more, setMore] = useState<string | null>(p.initialMore ?? null);
   const moreOf = (key: string) => ({ id: `hh-more-${key.replace(/[^A-Za-z0-9_-]/g, "_")}`, open: more === key, onOpen: (open: boolean) => setMore(open ? key : null) });
@@ -406,6 +438,9 @@ export function HouseholdPanel(p: HouseholdPanelProps) {
     setMore(null);
     fn();
   };
+  /** アプリの見本を削除する確認を出している行（0247 の 2026-12-03 の追記） */
+  const [removing, setRemoving] = useState<{ id: string; busy: boolean; error: string | null } | null>(null);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
   const switchTab = (t: HouseholdTab) => {
     setMore(null);
     setTab(t);
@@ -532,28 +567,11 @@ export function HouseholdPanel(p: HouseholdPanelProps) {
         );
       case "delete":
         return (
-          <form
-            class="pl-confirm hh-delete"
-            onSubmit={(e) => {
-              e.preventDefault();
-              run(form, () => p.onDelete(h.id, form.value));
-            }}
-          >
-            <span>
-              世帯ファイル・直前の世代・アプリのバックアップの写しを消し、この世帯の鍵を消します。元に戻せません。
-              アプリのバックアップからも完全に読めなくなるのは30日後です。同期サービスの版の履歴や、ご自分で取ったバックアップはアプリから消せません。
-              書き出したファイル（提案書の PDF・ヒアリングシート・持ち帰り用のレポート・保存した書類など）も、ご自分で消してください。
-            </span>
-            <label>
-              確認のため顧客番号（{h.customerNo}）を入れてください{" "}
-              <input value={form.value} maxLength={16} aria-label="確認の顧客番号" onInput={(e) => setForm({ ...form, value: (e.currentTarget as HTMLInputElement).value, error: null })} data-delete-confirm />
-            </label>
-            <button type="submit" class="btn danger" disabled={busy || form.value.trim() !== h.customerNo} data-delete-go>
-              完全に削除する
-            </button>
-            {cancel}
-            {err}
-          </form>
+          <DeleteConfirm busy={busy} error={form.error} onGo={() => run(form, () => p.onDelete(h.id, h.customerNo))} onCancel={() => setForm(null)}>
+            世帯ファイル・直前の世代・アプリのバックアップの写しを消し、この世帯の鍵を消します。元に戻せません。
+            アプリのバックアップからも完全に読めなくなるのは30日後です。同期サービスの版の履歴や、ご自分で取ったバックアップはアプリから消せません。
+            書き出したファイル（提案書の PDF・ヒアリングシート・持ち帰り用のレポート・保存した書類など）も、ご自分で消してください。
+          </DeleteConfirm>
         );
     }
   };
@@ -608,7 +626,7 @@ export function HouseholdPanel(p: HouseholdPanelProps) {
       {ready ? (
         <>
           <h3 class="hh-h">顧客の世帯（{p.list.length}）</h3>
-          {p.list.length === 0 ? <p class="in-note">まだありません。下の「新しく作る」か、「見本」の一覧の「この見本をもとに顧客を作る」から始めてください。</p> : null}
+          {p.list.length === 0 ? <p class="in-note">まだありません。下の「新しく作る」か、「見本」の一覧の「この見本をもとに世帯を作る」から始めてください。</p> : null}
           {p.list.length > 0 ? (
             <div class="hh-tools">
               <label>
@@ -740,8 +758,8 @@ export function HouseholdPanel(p: HouseholdPanelProps) {
                               <button type="button" class="link-btn" onClick={pick(() => setForm({ kind: "sample", id: h.id, value: { ...(h.id === p.currentId && p.currentShape !== null ? p.currentShape : { family: 3, age: 4 }), name: "", traits: [] }, ok: false, error: null }))} data-make-sample={h.customerNo}>
                                 見本に登録
                               </button>
-                              <button type="button" class="link-btn danger" onClick={pick(() => setForm({ kind: "delete", id: h.id, value: "", error: null }))} data-delete-household={h.customerNo}>
-                                完全削除
+                              <button type="button" class="link-btn danger" onClick={pick(() => setForm({ kind: "delete", id: h.id, error: null }))} data-delete-household={h.customerNo}>
+                                削除
                               </button>
                             </RowMore>
                           </div>
@@ -756,7 +774,7 @@ export function HouseholdPanel(p: HouseholdPanelProps) {
             <p class="in-note">該当する世帯がありません。</p>
           ) : null}
           {p.status !== null && p.status.deletionsPending > 0 ? (
-            <p class="in-note">完全削除した世帯が {p.status.deletionsPending}件 あります。アプリのバックアップからも読めなくなるまで、削除の日から30日かかります。</p>
+            <p class="in-note">削除した世帯が {p.status.deletionsPending}件 あります。アプリのバックアップからも読めなくなるまで、削除の日から30日かかります。</p>
           ) : null}
           {decided ? (
             <>
@@ -764,7 +782,7 @@ export function HouseholdPanel(p: HouseholdPanelProps) {
           <div class="hh-new">
             <CategorySelect categories={p.categories} value={newCat} onChange={setNewCat} label="新しい世帯の区分" />
             <button type="button" class="btn" onClick={() => p.onCreate(newCat)} data-create-blank>
-              空から作る
+              新規作成
             </button>
             <button type="button" class="link-btn" onClick={() => switchTab("samples")}>
               見本から作る
@@ -792,6 +810,22 @@ export function HouseholdPanel(p: HouseholdPanelProps) {
   );
 
   const sampleOps = (s: ShelfItem, isCurrent: boolean) => {
+    if (s.kind === "app" && removing?.id === s.id && p.onRemoveSample !== undefined) {
+      const remove = p.onRemoveSample;
+      return (
+        <RemoveSampleConfirm
+          id={s.id}
+          edited={s.edited !== undefined}
+          busy={removing.busy}
+          error={removing.error}
+          onRemove={() => {
+            setRemoving({ ...removing, busy: true, error: null });
+            void remove(s).then((err) => setRemoving(err === null ? null : { id: s.id, busy: false, error: err }));
+          }}
+          onCancel={() => setRemoving(null)}
+        />
+      );
+    }
     if (fromSample?.item.id === s.id)
       return (
         <form
@@ -802,9 +836,9 @@ export function HouseholdPanel(p: HouseholdPanelProps) {
             p.onCustomerFromSample(s, fromSample.category);
           }}
         >
-          <CategorySelect categories={p.categories} value={fromSample.category} onChange={(v) => setFromSample({ ...fromSample, category: v })} label="作る顧客の区分" />
+          <CategorySelect categories={p.categories} value={fromSample.category} onChange={(v) => setFromSample({ ...fromSample, category: v })} label="作る世帯の区分" />
           <button type="submit" class="btn primary" data-customer-from-sample-go>
-            顧客を作る
+            世帯を作る
           </button>
           <button type="button" class="link-btn" onClick={() => setFromSample(null)}>
             キャンセル
@@ -814,30 +848,19 @@ export function HouseholdPanel(p: HouseholdPanelProps) {
       );
     if (sampleDelete?.id === s.id)
       return (
-        <form
-          class="pl-confirm hh-delete"
-          onSubmit={(e) => {
-            e.preventDefault();
+        <DeleteConfirm
+          busy={busy}
+          error={sampleDelete.error}
+          onGo={() => {
             setBusy(true);
-            void p.onDelete(s.id, sampleDelete.value).then((err) => {
+            void p.onDelete(s.id, sampleDeleteName(s)).then((err) => {
               setBusy(false);
               if (err === null) setSampleDelete(null);
               else setSampleDelete({ ...sampleDelete, error: err });
             });
           }}
-        >
-          <label>
-            確認のため見本の名前（{s.baseName ?? s.name}）を入れてください{" "}
-            <input value={sampleDelete.value} aria-label="確認の見本の名前" onInput={(e) => setSampleDelete({ ...sampleDelete, value: (e.currentTarget as HTMLInputElement).value, error: null })} />
-          </label>
-          <button type="submit" class="btn danger" disabled={busy || sampleDelete.value.trim() === "" || sampleNameKey(sampleDelete.value) !== sampleNameKey(s.baseName ?? s.name)}>
-            完全に削除する
-          </button>
-          <button type="button" class="link-btn" onClick={() => setSampleDelete(null)}>
-            キャンセル
-          </button>
-          {sampleDelete.error !== null ? <span class="hh-err">{sampleDelete.error}</span> : null}
-        </form>
+          onCancel={() => setSampleDelete(null)}
+        />
       );
     return (
       <div class="pl-ops hh-ops">
@@ -852,7 +875,7 @@ export function HouseholdPanel(p: HouseholdPanelProps) {
         )}
         {ready ? (
           <button type="button" class="link-btn" onClick={pick(() => setFromSample({ item: s, category: defaultCategory(p.categories) }))} data-customer-from-sample={s.id}>
-            この見本をもとに顧客を作る
+            この見本をもとに世帯を作る
           </button>
         ) : null}
         {ready || s.kind === "own" ? (
@@ -872,6 +895,11 @@ export function HouseholdPanel(p: HouseholdPanelProps) {
                 今の状態を最初の状態にする
               </button>
             ) : null}
+            {ready && s.kind === "app" && p.onRemoveSample !== undefined ? (
+              <button type="button" class="link-btn danger" onClick={pick(() => setRemoving({ id: s.id, busy: false, error: null }))} data-remove-sample={s.id}>
+                削除
+              </button>
+            ) : null}
             {s.kind === "own" ? (
               <>
                 {s.versionOf === undefined ? (
@@ -879,8 +907,8 @@ export function HouseholdPanel(p: HouseholdPanelProps) {
                     名前と項目を直す
                   </button>
                 ) : null}
-                <button type="button" class="link-btn danger" onClick={pick(() => setSampleDelete({ id: s.id, value: "", error: null }))} data-delete-sample={s.id}>
-                  完全削除
+                <button type="button" class="link-btn danger" onClick={pick(() => setSampleDelete({ id: s.id, error: null }))} data-delete-sample={s.id}>
+                  削除
                 </button>
               </>
             ) : null}
@@ -1018,6 +1046,30 @@ export function HouseholdPanel(p: HouseholdPanelProps) {
             ))}
           </table>
         </div>
+      ) : null}
+      {ready && (p.removedCount ?? 0) > 0 && p.onRestoreRemoved !== undefined ? (
+        <p class="hh-restore-removed" data-restore-removed-row>
+          <button
+            type="button"
+            class="link-btn"
+            disabled={busy}
+            onClick={() => {
+              const restore = p.onRestoreRemoved;
+              if (restore === undefined) return;
+              setBusy(true);
+              setRestoreError(null);
+              void restore().then((err) => {
+                setBusy(false);
+                setRestoreError(err);
+              });
+            }}
+            data-restore-removed
+          >
+            {RESTORE_REMOVED_LABEL}
+          </button>
+          <span class="pl-sub">削除した{p.removedCount}件を、最初の状態で一覧に戻します</span>
+          {restoreError !== null ? <span class="hh-err">{restoreError}</span> : null}
+        </p>
       ) : null}
       <p class="pl-sub">自分で作った世帯を見本にするときは、「顧客」の一覧の行の「ほかの操作」の「見本に登録」から（中身が架空であることを確認します）。</p>
     </>

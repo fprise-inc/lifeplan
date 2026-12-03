@@ -1,4 +1,4 @@
-// 通しの入力の3つの世帯（人はすべて架空）: 画面のキー入力（押す・打つ・Tab・保存）で、世帯を選ぶ → 空から作る → 入力項目を順に入れる。
+// 通しの入力の3つの世帯（人はすべて架空）: 画面のキー入力（押す・打つ・Tab・保存）で、世帯を選ぶ → 新規作成 → 入力項目を順に入れる。
 // 途中で見たい物（推定の値・欄の値・パネルの文字）は notes に残し、テスト（walkthrough.test.ts）が世帯の中身・計算の結果と合わせて確かめる。
 // ① 会社員の夫婦（38歳・36歳）と子2人（6歳・3歳）、持ち家（住宅ローンあり）。ざっくり（標準の欄だけ）
 // ② 自営業のひとり親（42歳・女性。青色申告で65万円の控除）と子1人（15歳）、賃貸、国民年金・国保。詳しく（詳細も使う）
@@ -58,11 +58,11 @@ export async function openPicker(p: Page): Promise<void> {
   }
 }
 
-/** 世帯を選ぶ → 空から作る → 入力のタブ。初めての起動の問い（区分を使うか・復元キー）は「使わない」「あとで保管する」 */
+/** 世帯を選ぶ → 新規作成 → 入力のタブ。初めての起動の問い（区分を使うか・復元キー）は「使わない」「あとで保管する」 */
 export async function newHousehold(p: Page): Promise<void> {
   await openPicker(p);
   if (await p.eval<boolean>(`return w.txt(w.dialog()).includes("区分を使いますか")`)) await p.click("使わない（通し番号だけ）", { within: "dialog" });
-  await p.click("空から作る", { within: "dialog" });
+  await p.click("新規作成", { within: "dialog", exact: true });
   if (await p.eval<boolean>(`return w.all("[role=dialog]").some((d) => w.txt(d).startsWith("復元キー"))`)) await p.click("あとで保管する", { within: "dialog", exact: true });
   await p.click("入力", { exact: true });
   await p.until(`w.all("button").some((b) => w.txt(b).startsWith("家族"))`, "入力のホーム");

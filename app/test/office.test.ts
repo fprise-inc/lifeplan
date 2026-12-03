@@ -344,8 +344,9 @@ describe("入力のパネルの「保存」の知らせ（保存を止めてい�
       expect(app, w).not.toContain(w);
       expect(input, w).not.toContain(w);
     }
-    // 帯のボタンの名前は今までどおり
-    expect(app).toMatch(/data-band-customer>\s*この見本をもとに顧客を作る\s*</);
+    // 帯のボタンの名前（2026-12-03 に「顧客を作る」から「世帯を作る」へ。0247 の追記）
+    const dialogs = readFileSync(new URL("../src/workspace/store/SampleDialogs.tsx", import.meta.url), "utf8");
+    expect(dialogs).toMatch(/data-band-customer>\s*この見本をもとに世帯を作る\s*</);
   });
   it("まだ世帯として保存していない新しい世帯では「保存しました」と言わず、世帯の選択から保存できることを伝える注意の知らせにする", () => {
     const t = "「働き方と収入」を直しました。まだ世帯を保存していません（左上の「新しい世帯」を押し、「この世帯を保存して使う」で保存できます）";

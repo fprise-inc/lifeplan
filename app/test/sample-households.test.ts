@@ -122,7 +122,7 @@ describe("ファイナンシアの見本の顔ぶれ（13件。0247 の9 と 202
     const app = readFileSync(join(APP_DIR, "src", "workspace", "App.tsx"), "utf8");
     expect(app).toContain("const list = KNOWN_DEMOS.filter((d) => ids.has(d.id));");
     expect(app).toContain("initial.household !== undefined && households.some((h) => h.id === initial.household) ? initial.household");
-    expect(app).toContain("set.samples.filter((d) => households.includes(d))");
+    expect(app).toContain("set.samples.filter((d) => households.includes(d) && !isRemovedSample(officeSettings, set.id, d.id))");
     // 保存した世帯の出発点の見本は demoHousehold で読む（棚から外した見本も探す）
     expect(app).toContain("const demo = st.workspace.template !== null ? (demoHousehold(st.workspace.template) ?? null) : null;");
     for (const id of REMOVED) expect(KNOWN_DEMOS.some((d) => d.id === id), id).toBe(true);

@@ -1,4 +1,4 @@
-// 世帯の一覧の行を1行にそろえる（0244）: 行に見せるのは「開く」（見本は「この見本をもとに顧客を作る」も）と「ほかの操作」だけ。
+// 世帯の一覧の行を1行にそろえる（0244）: 行に見せるのは「開く」（見本は「この見本をもとに世帯を作る」も）と「ほかの操作」だけ。
 // ほかの操作は「ほかの操作」の中（閉じている間は hidden）。開いている行は「開く」の場所に「開いています」。見本の一覧に「アプリ」の印を出さない。
 // 見本を写す操作の名前は「複製する」、名前に付けるのは「（複製）」。「ほかの操作」は Esc の受け手として重ねる（0239。上の1つだけ閉じる）
 import { readdirSync, readFileSync } from "node:fs";
@@ -78,32 +78,32 @@ const inside = (r: string) => {
 const moreHidden = (r: string) => /<span class="hh-more-list"[^>]*\shidden[\s>]/.test(r);
 
 describe("顧客の一覧の行（0244）", () => {
-  it("行に見せるのは「開く」と「ほかの操作」だけ。区分を変える・顧客番号を変える・見本に登録・完全削除は「ほかの操作」の中（閉じている）", () => {
+  it("行に見せるのは「開く」と「ほかの操作」だけ。区分を変える・顧客番号を変える・見本に登録・削除は「ほかの操作」の中（閉じている）", () => {
     const { html } = render();
     const r = rowHtml(html, "data-household-row", "A0042");
     expect(shown(r)).toEqual(["開く", "ほかの操作"]);
-    expect(inside(r)).toEqual(["区分を変える", "顧客番号を変える", "見本に登録", "完全削除"]);
+    expect(inside(r)).toEqual(["区分を変える", "顧客番号を変える", "見本に登録", "削除"]);
     expect(moreHidden(r)).toBe(true);
     expect(r).toContain('aria-expanded="false"');
-    // 「開く」は小さいボタン（ふつうの段）、完全削除は危ない段のリンク（0240）
+    // 「開く」は小さいボタン（ふつうの段）、削除は危ない段のリンク（0240）
     expect(r).toMatch(/<button type="button" class="btn small hh-open" data-open-household="A0042">開く<\/button>/);
-    expect(r).toMatch(/class="link-btn danger" data-delete-household="A0042">完全削除</);
+    expect(r).toMatch(/class="link-btn danger" data-delete-household="A0042">削除</);
   });
 
   it("自由な番号の行は「通し番号を付ける」、架空の世帯の行は「お客さまの世帯にする」も「ほかの操作」の中。印（自由な番号・架空）は番号の右のまま", () => {
     const { html } = render();
     const free = rowHtml(html, "data-household-row", "K-2019-42");
     expect(shown(free)).toEqual(["開く", "ほかの操作"]);
-    expect(inside(free)).toEqual(["区分を変える", "顧客番号を変える", "通し番号を付ける", "見本に登録", "完全削除"]);
+    expect(inside(free)).toEqual(["区分を変える", "顧客番号を変える", "通し番号を付ける", "見本に登録", "削除"]);
     expect(free).toMatch(/<td><button[^>]*data-open-household-no="K-2019-42">K-2019-42<\/button><div class="hh-tags">.*自由な番号/);
     const fic = rowHtml(html, "data-household-row", "C0007");
-    expect(inside(fic)).toEqual(["区分を変える", "顧客番号を変える", "お客さまの世帯にする", "見本に登録", "完全削除"]);
+    expect(inside(fic)).toEqual(["区分を変える", "顧客番号を変える", "お客さまの世帯にする", "見本に登録", "削除"]);
     expect(fic).toContain("data-household-fictional");
   });
 
   it("区分を使わないときは「区分を変える」が無い（ほかは同じ）", () => {
     const { html } = render({ categories: [], list: [row("0001", { serial: 1 })] });
-    expect(inside(rowHtml(html, "data-household-row", "0001"))).toEqual(["顧客番号を変える", "見本に登録", "完全削除"]);
+    expect(inside(rowHtml(html, "data-household-row", "0001"))).toEqual(["顧客番号を変える", "見本に登録", "削除"]);
   });
 
   it("開いている世帯の行: 「開く」の場所に「開いています」（番号の右には出さない）。ほかの操作は同じ", () => {
@@ -113,7 +113,7 @@ describe("顧客の一覧の行（0244）", () => {
     expect(r).toContain('<span class="hh-open hh-open-now" data-household-current="true">開いています</span>');
     expect(r).not.toContain('class="pl-tag">開いています');
     expect(r).toMatch(/<td><b>A0042<\/b><\/td>/);
-    expect(inside(r)).toEqual(["区分を変える", "顧客番号を変える", "見本に登録", "完全削除"]);
+    expect(inside(r)).toEqual(["区分を変える", "顧客番号を変える", "見本に登録", "削除"]);
     // ほかの行は「開く」のまま
     expect(shown(rowHtml(html, "data-household-row", "A0042-1"))).toEqual(["開く", "ほかの操作"]);
   });
@@ -171,21 +171,21 @@ describe("顧客の一覧の行（0244）", () => {
 });
 
 describe("見本の一覧の行（0244）", () => {
-  it("行に見せるのは「開く」「この見本をもとに顧客を作る」「ほかの操作」。はじめから入っている見本の「ほかの操作」は「複製する」だけ", () => {
+  it("行に見せるのは「開く」「この見本をもとに世帯を作る」「ほかの操作」。はじめから入っている見本の「ほかの操作」は「複製する」だけ", () => {
     const { html } = render({ initialTab: "samples" });
     const r = rowHtml(html, "data-sample-row", "sampleCoupleTwoKidsPeak");
-    expect(shown(r)).toEqual(["開く", "この見本をもとに顧客を作る", "ほかの操作"]);
+    expect(shown(r)).toEqual(["開く", "この見本をもとに世帯を作る", "ほかの操作"]);
     expect(inside(r)).toEqual(["複製する"]);
     expect(moreHidden(r)).toBe(true);
     expect(r).toContain(`title="${COPY_SAMPLE_TITLE}" data-copy-sample="sampleCoupleTwoKidsPeak"`);
   });
 
-  it("自分で作った見本の「ほかの操作」は 複製する・名前と項目を直す・完全削除（危ない段）", () => {
+  it("自分で作った見本の「ほかの操作」は 複製する・名前と項目を直す・削除（危ない段）", () => {
     const { html } = render({ initialTab: "samples" });
     const r = rowHtml(html, "data-sample-row", "own-1");
-    expect(shown(r)).toEqual(["開く", "この見本をもとに顧客を作る", "ほかの操作"]);
-    expect(inside(r)).toEqual(["複製する", "名前と項目を直す", "完全削除"]);
-    expect(r).toMatch(/class="link-btn danger" data-delete-sample="own-1">完全削除</);
+    expect(shown(r)).toEqual(["開く", "この見本をもとに世帯を作る", "ほかの操作"]);
+    expect(inside(r)).toEqual(["複製する", "名前と項目を直す", "削除"]);
+    expect(r).toMatch(/class="link-btn danger" data-delete-sample="own-1">削除</);
   });
 
   it("「アプリ」の印を出さない。開いている見本は「開く」の場所に「開いています」（番号の右には出さない）", () => {
@@ -196,17 +196,17 @@ describe("見本の一覧の行（0244）", () => {
     // 見本番号の列は無い（行は名前から始まる。0247）
     expect(r).not.toContain("3-4-01");
     expect(r).toMatch(/<td class="hh-wrap"><span data-sample-name-cell[^>]*>会社員の夫婦と子2人・40代（教育費のピーク）<\/span><\/td>/);
-    expect(shown(r)).toEqual(["開いています", "この見本をもとに顧客を作る", "ほかの操作"]);
+    expect(shown(r)).toEqual(["開いています", "この見本をもとに世帯を作る", "ほかの操作"]);
     expect(r).toContain("data-sample-current");
     for (const id of shelf.map((s) => s.id)) expect(rowHtml(html, "data-sample-row", id)).not.toContain("hh-tags\"><span class=\"pl-tag");
   });
 
-  it("保存の部品を使えないとき: はじめからの見本は「開く」だけ（ほかの操作も無い）。自分で作った見本は「ほかの操作」に 名前と項目を直す・完全削除", () => {
+  it("保存の部品を使えないとき: はじめからの見本は「開く」だけ（ほかの操作も無い）。自分で作った見本は「ほかの操作」に 名前と項目を直す・削除", () => {
     const { html } = render({ initialTab: "samples", unavailable: "保存の部品を使えません" });
     const app = rowHtml(html, "data-sample-row", "sampleCoupleTwoKidsPeak");
     expect(shown(app)).toEqual(["開く"]);
     expect(inside(app)).toBeNull();
-    expect(inside(rowHtml(html, "data-sample-row", "own-1"))).toEqual(["名前と項目を直す", "完全削除"]);
+    expect(inside(rowHtml(html, "data-sample-row", "own-1"))).toEqual(["名前と項目を直す", "削除"]);
   });
 
   it("一覧の上の説明は「はじめから入っている見本」（「アプリ」と書かない）。どの見本も直せて「最初の状態に戻す」で戻せる（0247 の4）。見本に登録の案内は「ほかの操作」の中を指す", () => {
@@ -234,9 +234,9 @@ describe("見本の「複製する」（0244）", () => {
     expect(copyRequest(app!)).toMatchObject({ family: app!.family, age: app!.age });
   });
 
-  it("見本の帯のボタンも「複製する」。複製した後の知らせは「見本「名前」として複製しました」", () => {
+  it("見本の帯には「複製する」を出さない（2026-12-03。一覧の行の「ほかの操作」に残す）。複製した後の知らせは「見本「名前」として複製しました」", () => {
     const app = read("workspace", "App.tsx");
-    expect(app).toMatch(/title=\{COPY_SAMPLE_TITLE\} data-band-copy>\s*複製する\s*</);
+    expect(app).not.toContain("data-band-copy");
     expect(app).toContain('`見本「${r.sample.name}」として複製しました${stripped ? "（メモと面談の履歴・お客さまから受け取った物の記録は複製していません）" : ""}。手直しは自動で保存します`');
   });
 

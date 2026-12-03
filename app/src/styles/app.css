@@ -1290,6 +1290,9 @@ button.pb-review.sm:hover, button.pb-review.sm[aria-expanded="true"] { text-deco
 .p-st.ok::before { content: "✓"; background: var(--good); box-sizing: border-box; padding-bottom: 0.12em; }
 .p-st.ng { background: var(--short-bg); color: var(--short-ink); }
 .p-st.ng::before { content: "!"; background: var(--short); }
+/* 注意（赤で煽らない所。例: 合算BS の照合の差・目安に届いていない） */
+.p-st.warn { background: var(--est-bg); color: var(--est-ink); }
+.p-st.warn::before { content: "!"; background: var(--est); }
 .p-st.wait { color: var(--ink-2); padding-left: 8px; }
 .p-mod { font-size: 0.72rem; font-weight: 700; color: var(--prop-ink); border: 1.5px solid var(--prop); border-radius: 4px; padding: 0 4px; white-space: nowrap; background: var(--card); }
 .p-line { position: absolute; left: 0; right: 0; bottom: 0; height: 0; }
