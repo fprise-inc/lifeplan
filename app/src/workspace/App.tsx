@@ -3180,6 +3180,23 @@ export function App() {
   };
   const closeHousehold = () => setHhOpen(false);
   /**
+   * 空の世帯を作って開く（世帯の一覧の「新規作成」と、世帯を開いていないときの画面の「新しい世帯を作る」。0270 の追記）。
+   * fromClosed: 世帯を開いていないときの画面から。失敗の知らせは世帯の一覧に出すので、一覧を開いて見せる
+   */
+  const createBlank = (category: string | undefined, fromClosed = false) =>
+    void guard(
+      async () => {
+        if (!(await open(BLANK))) return false;
+        await persistCurrent(category);
+      },
+      fromClosed
+        ? (code) => {
+            setHhOpen(true);
+            return storeMessage(code);
+          }
+        : undefined,
+    );
+  /**
    * 開いている世帯を閉じる（0270）: 離れる前の確認（保存できていない変更・保存していないプランの変更）は切り替えるときと同じ。保存は自動保存の
    * 残りを書いてから閉じる。閉じたら、画面に残る世帯の中身（世帯・作業の状態・計算と結果・元に戻すの履歴・前に保存した本文の控え・開いていた
    * パネル）を捨て、本体には開いている印・最後に開いた世帯・閉じた世帯の AI への共有を残させない。世帯を開いていない画面（世帯の一覧）になる
@@ -3637,12 +3654,7 @@ export function App() {
               unsavedTitle={unsavedNew ? "新しい世帯" : null}
               initialTab={hhTab}
               onOpen={(id) => void guard(() => openStored(id), openMessage)}
-              onCreate={(category) =>
-                void guard(async () => {
-                  if (!(await open(BLANK))) return false;
-                  await persistCurrent(category);
-                })
-              }
+              onCreate={(category) => createBlank(category)}
               onSaveCurrent={(category) => void guard(() => persistCurrent(category))}
               onRename={renameStored}
               onMakeClient={makeClient}
@@ -3749,7 +3761,12 @@ export function App() {
         {error !== null && !busyError && tab !== "input" ? <p class="fatal">計算できませんでした{error}</p> : null}
         {closed && opened === null ? (
           // 世帯を閉じた後・起動したときに世帯を開かない設定のとき（0270）: 世帯の中身は出さない
-          <ClosedHousehold onOpenList={() => (hhOpen ? undefined : toggleHousehold())} />
+          <ClosedHousehold
+            onOpenList={() => (hhOpen ? undefined : toggleHousehold())}
+            // 世帯の一覧の「新規作成」と同じ処理。区分を使うかまだ決めていないときは、一覧で答えてから作る（一覧と同じ）
+            onCreate={host !== null && categoriesDecided ? (category) => createBlank(category, true) : null}
+            categories={categories}
+          />
         ) : tab === "input" && opened !== null ? (
           <>
             {error !== null && !busyError ? <p class="fatal">今の入力では計算できませんでした{error}</p> : null}

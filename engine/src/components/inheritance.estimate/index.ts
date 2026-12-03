@@ -58,6 +58,9 @@
 //     面積の上限は、貸付を入れないとき自宅330㎡・事業400㎡を別に、入れるとき 自宅×200/330＋事業×200/400＋貸付≦200㎡。減る額の大きい土地から
 //     適用し、貸付を入れる・入れないの多く減る方を採る
 //   - 2割加算（兄弟姉妹・祖父母・代襲でない孫養子）と未成年者控除（法定相続人で18歳未満。引ききれない分は他の相続人〔配偶者から〕の税から引く）
+// - 改訂8（0278）: 計算基準年のうちに亡くなる万一の想定の時点は、年末の残高の行（物件の土地・建物、車、保険の契約の権利）の名義を入力
+//   （器・車の owner、保険の契約者 policyholder）から読む。想定の表の行は亡くなった月の翌月から相続する人の名義に変わっているので、
+//   前は12月より前に亡くなる想定で、亡くなる人の物件・車・保険の契約の権利が財産から抜けた
 import {
   RATE_ONE,
   type Rate,
@@ -387,7 +390,7 @@ export default defineComponent<{ request: Request }, { points: PointResult[]; no
   id: "inheritance.estimate",
   title: "相続税の目安（基礎控除・法定相続人・非課税・速算表・配偶者の軽減・精算課税の足し戻し）",
   contract: "1.3",
-  revision: 7,
+  revision: 8,
   requires: {
     "plan.cashflow": ">=1 <2",
     "insurance.policy": ">=1 <2",
@@ -435,6 +438,7 @@ export default defineComponent<{ request: Request }, { points: PointResult[]; no
     "debt.creditLife",
     "debt.start",
     "car.purchase",
+    "car.owner",
     "residence.ownership",
     "residence.from",
     "residence.to",
@@ -631,7 +635,12 @@ export default defineComponent<{ request: Request }, { points: PointResult[]; no
     }
     // 計算基準月に持っている車（今の車か、最初の購入の月が計算基準月より前の車。額は計算基準年の年末の評価額で近似）
     const carHeld = new Map<string, boolean>();
-    for (const c of ctx.list<{ id: string; purchase?: { first: unknown; owned?: boolean } }>("car")) {
+    // 入力の名義（器・車の owner、保険の契約者）。計算基準年の万一の想定の時点で、年末の残高の行の名義の代わりに読む（改訂8）
+    const inputOwner = new Map<string, string | null>();
+    for (const a of accounts) inputOwner.set(a.id, a.owner ?? null);
+    for (const c of contracts) inputOwner.set(c.id, c.policyholder);
+    for (const c of ctx.list<{ id: string; owner?: string | null; purchase?: { first: unknown; owned?: boolean } }>("car")) {
+      inputOwner.set(c.id, c.owner ?? null);
       const first = c.purchase === undefined ? null : resolveTp(c.purchase.first);
       carHeld.set(c.id, c.purchase !== undefined && (c.purchase.owned === true || (first !== null && first < S)));
     }
@@ -1196,6 +1205,9 @@ export default defineComponent<{ request: Request }, { points: PointResult[]; no
           if (b !== undefined) debtTotal += debtShare(d, b.balance, false) + debtShare(d, b.unpaid, true);
         }
       }
+      // 計算基準年のうちに亡くなる万一の想定は、行の名義を入力から読む（想定の表の行は亡くなった月の翌月から相続する人の名義。改訂8）
+      const ownerFromInput = opening && job.kind === "contingency";
+      const memberOf = (a: AnnualRow): string | null | undefined => (ownerFromInput && a.object !== undefined && inputOwner.has(a.object) ? inputOwner.get(a.object) : a.member);
       for (const a of rows) {
         const kind = a.row.slice("cf.balance.".length);
         if (kind.startsWith("account.")) {
@@ -1204,7 +1216,7 @@ export default defineComponent<{ request: Request }, { points: PointResult[]; no
             // いまの時点（改訂4）: 貸していない不動産の器は入力の時価で数えた（上）。住まい・貸している不動産は、持ち始める月が計算基準月より後の物を入れない
             if (opening && (k === "realEstate" || (a.object !== undefined && heldAtS.get(a.object) === false))) continue;
             const rs = residenceShare(a.object);
-            const s = withInherited(a.object, a.member, rs !== undefined ? rs : shareOf(a.member, owners, unassigned));
+            const s = withInherited(a.object, memberOf(a), rs !== undefined ? rs : shareOf(memberOf(a), owners, unassigned));
             const v = part(a.amount, s);
             if (v > 0 && residences.some((r) => r.id === a.object)) hasHome = true;
             realMarket += v;
@@ -1216,13 +1228,13 @@ export default defineComponent<{ request: Request }, { points: PointResult[]; no
             if (a.object !== undefined && insuredByX.has(a.object)) continue;
             // いまの時点は、計算基準月か、それより後に結ぶ契約を入れない（改訂4。額は年末の解約返戻金で近似）
             if (opening && a.object !== undefined && startOf(a.object) >= S) continue;
-            other += part(a.amount, shareOf(a.member, owners, unassigned));
+            other += part(a.amount, shareOf(memberOf(a), owners, unassigned));
             continue;
           }
           if (k === "car" || k === "otherAsset") {
             // いまの時点（改訂4）: その他の資産は入力の時価で数えた（上）。車は計算基準月に持っている物だけ（額は年末の評価額で近似）
             if (opening && (k === "otherAsset" || (a.object !== undefined && carHeld.get(a.object) === false))) continue;
-            other += part(a.amount, shareOf(a.member, owners, unassigned));
+            other += part(a.amount, shareOf(memberOf(a), owners, unassigned));
             continue;
           }
           if (opening) continue;

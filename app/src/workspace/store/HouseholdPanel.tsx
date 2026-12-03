@@ -49,7 +49,7 @@ export interface HouseholdPanelProps {
   /** 一覧の頭の見出しのすぐ下に出す、開いている世帯の状態（header/HouseholdNow.tsx） */
   now?: ComponentChildren;
   onOpen: (id: string) => void;
-  /** 空から作る（区分を選ぶ。区分を使わないときは undefined） */
+  /** 新規作成（空の世帯を作る。区分を選ぶ。区分を使わないときは undefined） */
   onCreate: (category: string | undefined) => void;
   onSaveCurrent: (category: string | undefined) => void;
   onRename: (id: string, customerNo: string) => Promise<string | null>;
@@ -215,7 +215,7 @@ function RowMore(p: { id: string; open: boolean; onOpen: (open: boolean) => void
   );
 }
 
-function CategorySelect(p: { categories: readonly Category[]; value: string | undefined; onChange: (v: string) => void; label: string }) {
+export function CategorySelect(p: { categories: readonly Category[]; value: string | undefined; onChange: (v: string) => void; label: string }) {
   if (p.categories.length === 0) return null;
   return (
     <select class="hh-sel" value={p.value} aria-label={p.label} onChange={(e) => p.onChange((e.currentTarget as HTMLSelectElement).value)}>
@@ -773,7 +773,7 @@ export function HouseholdPanel(p: HouseholdPanelProps) {
           <div class="hh-new">
             <CategorySelect categories={p.categories} value={newCat} onChange={setNewCat} label="新しい世帯の区分" />
             <button type="button" class="btn" onClick={() => p.onCreate(newCat)} data-create-blank>
-              空から作る
+              新規作成
             </button>
             <button type="button" class="link-btn" onClick={() => switchTab("samples")}>
               見本から作る

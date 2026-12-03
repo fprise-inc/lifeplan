@@ -52,6 +52,9 @@
 //   表のまま。売った年の翌年に亡くなる年で、相続する人が売った想定の譲渡所得の税を遺族の税に数え、その年に亡くなる想定の額より多く出た）
 // - 改訂11（0170 の追記 2026-11-15）: 金融資産（assets）から、亡くなる人の確定拠出年金・小規模企業共済の残高を除く（死亡一時金・共済金として
 //   準備できる資金に数えるので。前は両方に入り、金融資産を含む額で2回引いていた）
+// - 改訂12（0278）: 計算基準月より後に借りる負債で、亡くなる人が債務者か団信の対象の物は、借りた後に亡くなる年は表を求め直す（前は最初の年の
+//   表のまま。借りる前に亡くなる想定では借入の額を現金で払うか遺族だけで借りるので、借りた後に亡くなる年の返済が逆に出た）。
+//   金融資産に、その他の資産（自社株・会社への貸付金など）を入れない（後の年の年末の金融資産と同じ扱い。前は計算基準年だけ入っていた）
 import {
   addMonths,
   childrenOf,
@@ -85,7 +88,8 @@ import {
 
 const LIFE = "lifeTable.lifeExpectancy";
 const START = "pension.normalStartAge";
-const NOT_FINANCIAL: ReadonlySet<string> = new Set(["realEstate", "insurance"]);
+/** 金融資産に入れない器（plan.cashflow の cf.balance.financial と同じ。改訂12 で otherAsset を足した） */
+const NOT_FINANCIAL: ReadonlySet<string> = new Set(["realEstate", "insurance", "otherAsset"]);
 /** 亡くなる人の名義なら死亡一時金・共済金として準備できる資金に数える器（金融資産からは除く。改訂11） */
 const DEATH_LUMP_KINDS: ReadonlySet<string> = new Set(["ideco", "corporateDc", "smallBusinessMutualAid"]);
 
@@ -175,7 +179,7 @@ export default defineComponent<{ request: ProtectionRequest }, { method: "accumu
   id: "protection.need",
   title: "必要保障額の推移（積み上げ方式・逆算方式）",
   contract: "1.2",
-  revision: 11,
+  revision: 12,
   requires: {
     "plan.cashflow": ">=1 <2",
     "expense.car": ">=1 <2",
@@ -383,6 +387,10 @@ export default defineComponent<{ request: ProtectionRequest }, { method: "accumu
       const years: Year[] = [];
       let survivorId: string | undefined;
       const xLoans = changedLoans(X);
+      // 亡くなる人が債務者か団信の対象の負債を借りる月（改訂12。借りる前に亡くなる想定・借りる月に亡くなる想定・借りた後に亡くなる想定で、
+      // 遺族の返済が変わる。借りる前は借入の額を現金で払うか遺族だけで借り、借りた後は団信で消える）
+      const xDebts = debts.filter(({ d }) => d.debtors.some((x) => x.member === X) || (d.creditLife?.covered.includes(X) ?? false)).map(({ start }) => start);
+      const debtsKey = (D: MonthIndex) => xDebts.map((s) => (s < D ? "a" : s === D ? "m" : "b")).join("");
       for (let y = from; y <= to; y++) {
         const D = (y === baseYear ? base : monthIndex(y, 1)) as MonthIndex;
         const xLeaves = xm.leaves === null ? null : ctx.time.resolve(xm.leaves);
@@ -420,11 +428,12 @@ export default defineComponent<{ request: ProtectionRequest }, { method: "accumu
         const until = method === "reverse" && req.reverseUntilAge !== undefined ? ageMonthOf(Z, req.reverseUntilAge) : H;
         const last = (until > H ? (until > end ? end : until) : H) as MonthIndex;
         // 場面の表: 遺族（配偶者）と、亡くなる月までに組んだ（亡くなった後の買い替えが変わる車の）自動車ローンの数（改訂8）と、
-        // 亡くなる人の器の物（物件など）を売った数（改訂9）が同じ間は、最初に亡くなる年の表を使う。
+        // 亡くなる人の器の物（物件など）を売った数（改訂9）と、亡くなる人が債務者か団信の対象の負債ごとの、借りる前・借りる月・借りた後の
+        // どれに亡くなるか（改訂12）が同じ間は、最初に亡くなる年の表を使う。
         // 売った後に亡くなる年は、その年の表を求め直す（最初の年の表では相続する人が売り、売った年の翌年からの譲渡所得の税が遺族の税に入る。
         // その年に亡くなる想定では、売ったのは亡くなる人で、死亡の年までの所得の税として数えない）
         const upTo = (list: readonly MonthIndex[]) => list.filter((m) => m <= D).length;
-        const keyOf = (sales: readonly MonthIndex[]) => `${X}|${spouse ?? ""}|${upTo(xLoans)}|${upTo(sales)}`;
+        const keyOf = (sales: readonly MonthIndex[]) => `${X}|${spouse ?? ""}|${upTo(xLoans)}|${upTo(sales)}|${debtsKey(D)}`;
         const known = salesOf.get(X);
         let w = known === undefined ? undefined : worlds.get(keyOf(known));
         if (w === undefined) {

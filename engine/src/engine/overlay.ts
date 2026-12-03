@@ -6,7 +6,7 @@
 // - 障害（disability）・就業不能（incapacity）: その月で働けなくなる（働き方の期間を区切る）。勤め先の健康保険に入っていた人は、翌月から
 //   休業（病気。leave/sick）の期間を最長18か月置く（傷病手当金は benefit.health がその期間に出す。保険料は休業中も続く）。
 //   働けるようになる月（recovery）があれば、その月から元の働き方の期間に戻る（休職。その期間に結び付いた退職給付は、戻った期間の終わりに
-//   もとの勤続期間で支給する。0026）
+//   もとの勤続期間で支給する。0026）。働けない間に始まる予定だった働き方の期間は、働けるようになる月から始める（0278）
 // - 遺族・家族の働き方の変化（survivor.spouseWork）: その期間の始まりから、その人のそれまでの働き方の期間を置き換える
 // 働き方の置き換え（workChanges。0085）: 万一の想定の有無によらず、survivor.spouseWork と同じ当て方で置き換える（万一の重ねの後）
 // ストレステスト（0005・0006 の追記 2026-10-09）: 型（template）と値から、前提の年ごとの列（物価・賃金）・資産の時価の下落（marketShocks）・
@@ -141,8 +141,10 @@ export function applyContingency(input: EngineInput, time: TimeResolver): { inpu
       }
       if (pf <= D) out.push({ ...p, to: at(D) });
       if (R !== null && pt >= R) {
-        const from = pf > R ? pf : R;
-        out.push(pf > D ? p : { ...p, id: derivedId(p.id, 1), from: at(from as MonthIndex) });
+        // 働けない間（万一の月の翌月から働けるようになる月の前まで）に始まる期間は、働けるようになる月から始める（0278。前は予定の始まりから
+        // 給与が出た）。万一の月より前から続く期間は、別の ID で働けるようになる月から続ける
+        if (pf > D) out.push(pf >= R ? p : { ...p, from: at(R) });
+        else out.push({ ...p, id: derivedId(p.id, 1), from: at(R) });
         // 働けるようになって同じ勤め先に戻る（休職）: その期間に結び付いた退職給付は、休職で退職したことにせず、
         // 戻った期間の終わりに、もとの勤続期間で支給する（0026）
         if (pf <= D && benefits !== undefined) {

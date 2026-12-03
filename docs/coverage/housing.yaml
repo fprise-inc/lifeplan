@@ -191,7 +191,7 @@ entries:
     components:
       housing.residence: 9
       gift.received: 5
-      gift.tax: 3
+      gift.tax: 4
     related: [housing.mortgageRepayment, inheritance.giftTax, tax.housingLoanCredit]
 
   - id: housing.saleAndMove
