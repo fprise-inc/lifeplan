@@ -129,6 +129,7 @@ const MESSAGES: Readonly<Record<string, Msg>> = {
   "N_LIMIT_APPLIED|income.miscellaneousLoss": { kind: "outside", text: "雑所得（副業・売電・個人年金など。公的年金を除く）の赤字は、ほかの雑所得と公的年金からだけ引き、給与などほかの所得からは引けないので、引ききれない分は0円として計算しています（副業を事業として営んでいるなら、所得の区分を事業所得にすると赤字を引けます）", card: "work" },
   "N_LIMIT_APPLIED|taxReturn.blueDeduction": { kind: "outside", text: "不動産所得が事業的規模の目安に当たらず事業所得も無い年は、青色申告特別控除の55万円・65万円を使えないので、10万円で計算しています", card: "rental" },
   "N_LIMIT_APPLIED|nisa.annualLimit": { kind: "outside", text: "NISA の投資枠を超える積立は、枠を超えた分を NISA の外（課税口座か預金）に置いて計算しています", card: "savings" },
+  "N_LIMIT_APPLIED|pension.deferral.maxAge": { kind: "assumed", text: "繰下げは75歳（昭和27年4月1日以前生まれは70歳）までなので、それより後の受け取り始めは、75歳で申し出たものとして、その翌月からの分を受け取るとして計算しています", card: "pension" },
   "N_LIMIT_APPLIED|pension.deferral.survivorRight": { kind: "outside", text: "繰下げの途中で遺族年金の受給権ができる想定なので、そこで繰下げを止めた額で計算しています", card: "pension" },
   "N_LIMIT_APPLIED|moneyRow.counterpartyDeath": { kind: "outside", text: "仕送り・援助などのお金の行は、相手が亡くなる見込みの月で止めました（行の終わりの値はそのままです）", card: "care" },
   "N_LIMIT_APPLIED|smallBusinessMutualAid.contribution.monthlyMax": { kind: "outside", text: "小規模企業共済の掛金は、上限の月額までにしています", card: "savings" },

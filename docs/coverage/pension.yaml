@@ -30,9 +30,9 @@ entries:
       - pension.payment.rounding
     rows: [cf.income.pension]
     components:
-      pension.oldAgeBase: 8
+      pension.oldAgeBase: 9
       pension.oldAge: 8
-      pension.revision: 3
+      pension.revision: 4
     related:
       - pension.oldAgeEmployee
       - pension.claimTiming
@@ -69,7 +69,7 @@ entries:
       - pension.employee.revisionFactor
     rows: [cf.income.pension]
     components:
-      pension.oldAgeBase: 8
+      pension.oldAgeBase: 9
       pension.oldAge: 8
       pension.record: 8
     related:
@@ -87,7 +87,8 @@ entries:
       同時に請求する決まりなので、片方だけ早めた入力は早い方の月にそろえて計算し、知らせます。66歳になる前の受け取り始めは繰下げにならないので、
       増額なしで65歳からの分を受け取るとして計算します。繰上げで受け取りながら厚生年金に入って働くときは、請求の前の月までの加入の額で受け取り、
       請求の後の加入は辞めた月の翌月か65歳から足します（減額は請求の前の月までの加入の額にだけ掛け、後から足す分は減らしません）。繰下げの待機中に在職老齢年金で止まるはずの額は、増額の対象から除きます。66歳になる前に
-      遺族年金の受給権を得ると繰り下げられず、66歳の後に得るとその時に繰下げの申出があったとみなします。
+      遺族年金の受給権を得ると繰り下げられず、66歳の後に得るとその時に繰下げの申出があったとみなします。75歳（昭和27年4月1日以前生まれは70歳）より後の
+      受け取り始めは、75歳に達した日に申出があったとみなし、その翌月から受け取るとして計算します。
     keywords: [繰上げ, 繰下げ, 受給開始, 減額率, 増額率, 75歳, 60歳, 受け取り開始, 年金の受け取り時期]
     items: [pensionRecord.claim, member.pensionClaim]
     fields:
@@ -104,7 +105,7 @@ entries:
       - pension.normalStartAge
     rows: [cf.income.pension]
     components:
-      pension.oldAgeBase: 8
+      pension.oldAgeBase: 9
       pension.survivorRight: 3
     related:
       - pension.oldAgeBasic
@@ -132,7 +133,7 @@ entries:
       - pension.workingAdjustment.threshold.rounding
     rows: [cf.income.pension]
     components:
-      pension.oldAgeBase: 8
+      pension.oldAgeBase: 9
       pension.oldAge: 8
     related:
       - pension.oldAgeEmployee
@@ -171,8 +172,8 @@ entries:
       - pension.transferAddition.coefficient
     rows: [cf.income.pension]
     components:
-      pension.oldAgeBase: 8
-      pension.employeeMonths: 4
+      pension.oldAgeBase: 9
+      pension.employeeMonths: 5
       pension.oldAge: 8
     related:
       - pension.oldAgeEmployee
@@ -310,6 +311,7 @@ entries:
     how: >-
       年度ごとに、68歳に達した年度からは物価（賃金が物価より低いときは賃金）、それより前は賃金の伸びで改定し、マクロ経済スライドの調整率を引きます。
       名目で下がらないようにし、引ききれない調整は翌年度以後に繰り越します。基礎年金と厚生年金（報酬比例）の調整率は別に入れられます（入れなければ同じ）。
+      定期便・年金額の通知の額は、作った年度の改定率の水準として読みます（制度データは令和3年度から。それより前の年度は令和3年度の水準とみなします）。
     approximation: >-
       先の年度の改定は、前の年の物価上昇率と賃金上昇率（前提）で計算し、法令の名目手取り賃金変動率（過去3年度の実質賃金の平均など）の代わりにしています。
       スライドの調整率と、調整が終わる時期は前提として入れた値のままです。延ばした年度は計算の知らせに出ます。
@@ -327,7 +329,7 @@ entries:
       - pension.employee.revisionFactor
       - pension.revision.existingFromAge
     components:
-      pension.revision: 3
+      pension.revision: 4
     related:
       - basics.growthRates
       - basics.regulationTiming

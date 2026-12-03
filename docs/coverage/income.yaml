@@ -328,7 +328,7 @@ entries:
       - cf.balance.account.car
     components:
       expense.car: 6
-      asset.car: 4
+      asset.car: 5
     related:
       - income.carSale
 
@@ -345,7 +345,7 @@ entries:
     fields:
       - 「車」の入力項目の「手放す時期」
     components:
-      asset.car: 4
+      asset.car: 5
     related:
       - income.car
 

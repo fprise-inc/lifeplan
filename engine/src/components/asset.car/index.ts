@@ -11,11 +11,14 @@
 //   亡くなった月より後の年末には持っていない（亡くなる前の評価額の下げ方は変えない。売却の手取りは入れない）
 //   「やめる」（stop）を入れた車も、expense.car と同じ万一（世帯のだれかの、該当する種類の万一）の月より後の年末には持っていない
 //   （利用者の判断 2026-11-09。前は万一の後も買い替えたとして評価額を出していた）。「続ける」「割合を変える」の車は今までどおり
+// 改訂5・約束の版 1.1（0281）: 万一の想定で手放したとみなす車は、手放す月（亡くなった月など）の評価額を disposed に添える。その年の年末の行が
+//   無いので、計算基準年のうちに亡くなる想定の相続税の目安が、亡くなる人の車を財産に入れるのに使う（年末の評価額の行・お金の動きは変えない）
 import {
   addMonths,
   carKeptToRelease,
   carPurchaseMonths,
   defineComponent,
+  formatYm,
   grownByYear,
   monthIndex,
   parseYm,
@@ -31,8 +34,8 @@ import {
 export default defineComponent<Record<string, never>, CarValuationOutput>({
   id: "asset.car",
   title: "車の評価額",
-  contract: "1.0",
-  revision: 4,
+  contract: "1.1",
+  revision: 5,
   requires: { "contingency.event": ">=1 <2" },
   params: [],
   // 買い替え（car.replace）は買い替え（car.purchase）の中の欄なので、car.purchase を読めば入る（物の中の欄の入力項目ID。0101）
@@ -98,28 +101,32 @@ export default defineComponent<Record<string, never>, CarValuationOutput>({
       if (pu.owned === true) bought.push(addMonths(first, -span));
       for (const m of purchases) if (m <= end) bought.push(m);
       const lastBought = kept ? (purchases.length > 0 ? (purchases.at(-1) as MonthIndex) : pu.owned === true ? addMonths(first, -span) : null) : null;
+      /** m の月の終わりの評価額（その月までに買った車。まだ買っていなければ null） */
+      const valueAt = (m: MonthIndex): Yen | null => {
+        let k = -1;
+        for (let i = 0; i < bought.length; i++) if ((bought[i] as MonthIndex) <= m) k = i;
+        if (k < 0) return null;
+        const p = bought[k] as MonthIndex;
+        const p0 = pu.owned === true && k === 0 ? at(price, base) : at(price, p);
+        if (kept && p === lastBought && release !== null) {
+          // 手放す月に0になるように定額で下げる（0101）
+          const life = release - p;
+          return life <= 0 ? yen(0) : yen(p0 - ctx.money.mulRatio(p0, Math.min(life, m - p), life, "conv.asset.valuation"));
+        }
+        const residual = yen(Math.min(p0, pu.tradeIn === undefined ? 0 : at(tradeIn, addMonths(p, span))));
+        const months = Math.min(span, m - p);
+        return yen(p0 - ctx.money.mulRatio(yen(p0 - residual), months, span, "conv.asset.valuation"));
+      };
       const years: { year: number; value: Yen }[] = [];
       for (let y = baseYear; y <= endYear; y++) {
         const dec = monthIndex(y, 12);
         if (dec > until || (disposedAfter !== null && dec > disposedAfter)) break;
-        let k = -1;
-        for (let i = 0; i < bought.length; i++) if ((bought[i] as MonthIndex) <= dec) k = i;
-        if (k < 0) continue;
-        const p = bought[k] as MonthIndex;
-        const p0 = pu.owned === true && k === 0 ? at(price, base) : at(price, p);
-        let value: Yen;
-        if (kept && p === lastBought && release !== null) {
-          // 手放す月に0になるように定額で下げる（0101）
-          const life = release - p;
-          value = life <= 0 ? yen(0) : yen(p0 - ctx.money.mulRatio(p0, Math.min(life, dec - p), life, "conv.asset.valuation"));
-        } else {
-          const residual = yen(Math.min(p0, pu.tradeIn === undefined ? 0 : at(tradeIn, addMonths(p, span))));
-          const months = Math.min(span, dec - p);
-          value = yen(p0 - ctx.money.mulRatio(yen(p0 - residual), months, span, "conv.asset.valuation"));
-        }
-        if (value > 0) years.push({ year: y, value });
+        const value = valueAt(dec);
+        if (value !== null && value > 0) years.push({ year: y, value });
       }
-      cars.push({ object: c.id, owner: c.owner, years });
+      // 万一の想定で手放す月（表の中で、手放す時期の前）の評価額（改訂5）
+      const gone = disposedAfter !== null && disposedAfter >= base && disposedAfter <= end && disposedAfter <= until ? valueAt(disposedAfter) : null;
+      cars.push({ object: c.id, owner: c.owner, years, ...(gone !== null && gone > 0 && disposedAfter !== null ? { disposed: { month: formatYm(disposedAfter), value: gone } } : {}) });
     }
     return { cars };
   },

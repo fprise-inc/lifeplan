@@ -1665,6 +1665,7 @@
               "minimumMonths": { "description": "収入保障の最低保証の月数", "type": "integer", "minimum": 0, "maximum": 600 },
               "waitingMonths": { "description": "就業不能の給付が始まるまでの月数（免責）", "type": "integer", "minimum": 0, "maximum": 120 },
               "years": { "description": "年金の受け取りの年数（省略は保障の終わりまで）", "type": "integer", "minimum": 1, "maximum": 100 },
+              "deathBeforeStart": { "description": "年金（annuity）の保障の、受け取りの始まり（from）の前に被保険者が亡くなったときの死亡給付金。個人年金保険の省略は、亡くなった月までの払込保険料の累計（既払込保険料相当額）。0 なら受け取らない（0281）", "$ref": "urn:financia:schema:common#/$defs/nonNegativeYen" },
               "everyYears": { "description": "祝金の間隔（年）", "type": "integer", "minimum": 1, "maximum": 50 }
             }
           }

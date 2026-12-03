@@ -141,6 +141,9 @@ export function claimInput(ctx: Ctx, member: string, input0: PensionRecordInput 
  */
 export const DEFERRAL_MIN_MONTHS = 12;
 
+/** 繰下げの増額の上限の月数の値ID（上限の年齢に達した日の後の申出は、その日に申出があったとみなす。0281） */
+export const DEFERRAL_MAX_MONTHS = "pension.deferral.maxMonths";
+
 /**
  * 老齢基礎年金・老齢厚生年金の受給を始める月（入力の claim。省略は65歳に達した月の翌月 N）。
  * 繰上げは老齢基礎年金と老齢厚生年金を同時に請求する（国民年金法附則9条の2第2項・厚生年金保険法附則7条の3第2項）ので、
@@ -148,6 +151,9 @@ export const DEFERRAL_MIN_MONTHS = 12;
  * 厚生年金の加入が無い人はそろえない。繰下げは別々にできる（そろえない）。受給中の記録（すでに受け始めている）は呼ぶ側で扱う。
  * N の後で66歳になる前（N から12か月未満）の月は繰下げにならないので N にする（beforeSixtySix。さかのぼって受ける分は N から毎月受けるとみなす。
  * 公的年金の収入の年は本来の支払期月なので、税の年もこれで合う。0167）
+ * 繰下げの増額の上限の月数（pension.deferral.maxMonths。75歳・昭和27年4月1日以前生まれは70歳）より後の月は、上限の年齢に達した日に申出が
+ * あったとみなし（国民年金法28条2項2号・厚生年金保険法44条の3第2項2号）、N＋上限の月数の月にする（afterMaxAge。さかのぼって受ける分は
+ * その月から毎月受けるとみなす。0281）
  */
 export function oldAgeClaimMonths(
   ctx: Ctx,
@@ -155,9 +161,24 @@ export function oldAgeClaimMonths(
   input: { readonly claim?: PensionRecordInput["claim"] } | undefined,
   N: MonthIndex,
   SA: MonthIndex | null,
-): { basic: MonthIndex; employee: MonthIndex; aligned: boolean; beforeSixtySix: boolean } {
+  member: string,
+): { basic: MonthIndex; employee: MonthIndex; aligned: boolean; beforeSixtySix: boolean; afterMaxAge: boolean } {
   let basic = input?.claim?.basic !== undefined ? ctx.time.resolve(input.claim.basic) : N;
   let employee = input?.claim?.employee !== undefined ? ctx.time.resolve(input.claim.employee) : N;
+  // 上限の年齢に達した日の後の申出は、その日に申出があったとみなす（0281）
+  const maxMonths = ctx.at(ctx.time.base).paramCount(DEFERRAL_MAX_MONTHS, { member });
+  let afterMaxAge = false;
+  if (maxMonths !== null) {
+    const latest = addMonths(N, maxMonths);
+    if (basic > latest) {
+      basic = latest;
+      afterMaxAge = true;
+    }
+    if (employee > latest) {
+      employee = latest;
+      afterMaxAge = true;
+    }
+  }
   // 66歳になる前の受給の始まりは普通の請求（増額なし・N の分から）
   const sixtySix = addMonths(N, DEFERRAL_MIN_MONTHS);
   let beforeSixtySix = false;
@@ -172,8 +193,8 @@ export function oldAgeClaimMonths(
   const early = basic < employee ? basic : employee;
   // 厚生年金の加入が無い人は老齢基礎年金だけなので、そろえない
   const hasEmployee = rec.amounts.employee !== null || recordEmployeeMonths(rec, null) > 0;
-  if (hasEmployee && SA === null && early < N && basic !== employee) return { basic: early, employee: early, aligned: true, beforeSixtySix };
-  return { basic, employee, aligned: false, beforeSixtySix };
+  if (hasEmployee && SA === null && early < N && basic !== employee) return { basic: early, employee: early, aligned: true, beforeSixtySix, afterMaxAge };
+  return { basic, employee, aligned: false, beforeSixtySix, afterMaxAge };
 }
 
 /**

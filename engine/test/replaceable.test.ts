@@ -141,7 +141,7 @@ describe("差し替えを許す公式部品の一覧（0119 の1）", () => {
   it("許した部品の入出力の約束の版を書き留める（変えたら、ここと SDK の変更点を直す。β公開の後は3か月前に予告する。0119 の3 の2）", () => {
     const contracts = Object.fromEntries(allowed.map((id) => [id, `${official(id).contract} ${official(id).input} ${official(id).output}`]));
     expect(contracts).toEqual({
-      "asset.car": "1.0 empty.input asset.car.output",
+      "asset.car": "1.1 empty.input asset.car.output",
       "contingency.lumpSum": "1.0 empty.input flows.output",
       "education.cost": "1.1 member.input education.cost.output",
       "expense.advisoryFee": "1.0 empty.input flows.output",

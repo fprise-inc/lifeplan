@@ -26,8 +26,13 @@ pub const SAMPLE_GROUP: &str = "0.93";
 /// （変換の段 `add_living_category_total` は版の番号を持たない）
 pub const LIVING_CATEGORY_TOTAL: &str = "0.94";
 
+/// 年金の保障に、年金の始まりの前に亡くなったときの死亡給付金 `insuranceContracts[].coverages[].deathBeforeStart` を足した版（0281）。ほかの変更と
+/// 版の番号がぶつかったら、この1つの定数と、見本のフォルダ（`tests/fixtures/household-format/<版>/`）の名前と、テスト・画面の版の確かめの数を付け直す
+/// （変換の段 `add_annuity_death_before_start` は版の番号を持たない）
+pub const ANNUITY_DEATH_BEFORE_START: &str = "0.95";
+
 /// 今の形式の版（保存は常にこの版）
-pub const CURRENT: &str = LIVING_CATEGORY_TOTAL;
+pub const CURRENT: &str = ANNUITY_DEATH_BEFORE_START;
 
 /// これまでのすべての形式の版（古い順）。消さない
 /// - 0.1: 最初の版（2026-10-18）
@@ -365,6 +370,10 @@ pub const CURRENT: &str = LIVING_CATEGORY_TOTAL;
 ///   結果の対策「毎月の生活費」を内訳の入れ方の行で動かすと入る。各費目の値はそのままで、計算のときだけ内訳の割合で分け直す。0262）を足した
 ///   （足すだけの MINOR）。前の版のアプリはこの欄を知らず、計算に入れないので、版を上げて閲覧だけにする。変換の段は形式の版だけを書き換える
 ///   （前の版の世帯は欄が無い＝内訳の合計で計算）。控え・`sampleInitial` の中は書き換えない（0.87 の決まり）。0.93 の段の後に積む
+/// - 0.95（`ANNUITY_DEATH_BEFORE_START`）: 保険の保障の行に、任意の欄 `deathBeforeStart`（年金の保障の、受け取りの始まりの前に被保険者が亡くなった
+///   ときの死亡給付金。個人年金保険の省略は払った保険料の合計。0281）を足した（足すだけの MINOR）。前の版のアプリは計算の入力の検査で知らない欄を
+///   通さないので、版を上げて閲覧だけにする。変換の段は形式の版だけを書き換える（前の版の世帯は欄が無い＝個人年金保険は払った保険料の合計）。
+///   控え・`sampleInitial` の中は書き換えない（0.87 の決まり）。0.94 の段の後に積む
 pub const KNOWN: &[&str] = &[
     "0.1",
     "0.2",
@@ -460,6 +469,7 @@ pub const KNOWN: &[&str] = &[
     AGREED_DROPPED,
     SAMPLE_GROUP,
     LIVING_CATEGORY_TOTAL,
+    ANNUITY_DEATH_BEFORE_START,
 ];
 
 /// 1段分の変換
@@ -935,6 +945,11 @@ pub const STEPS: &[Step] = &[
         from: SAMPLE_GROUP,
         to: LIVING_CATEGORY_TOTAL,
         apply: add_living_category_total,
+    },
+    Step {
+        from: LIVING_CATEGORY_TOTAL,
+        to: ANNUITY_DEATH_BEFORE_START,
+        apply: add_annuity_death_before_start,
     },
 ];
 
@@ -3197,6 +3212,16 @@ fn add_living_category_total(mut body: Value) -> Result<Value, StoreError> {
     Ok(body)
 }
 
+/// `LIVING_CATEGORY_TOTAL`（0.94）→ `ANNUITY_DEATH_BEFORE_START`（0.95）: 年金の保障の始まりの前の死亡給付金 `coverages[].deathBeforeStart`（0281）は
+/// 任意の欄なので、形式の版だけを書き換える（前の版の世帯は欄が無い＝個人年金保険は払った保険料の合計。欄を書き足さない。控え・`sampleInitial` の中に触れない）
+fn add_annuity_death_before_start(mut body: Value) -> Result<Value, StoreError> {
+    let obj = body.as_object_mut().ok_or(StoreError::BODY)?;
+    if let Some(meta) = obj.get_mut("meta").and_then(Value::as_object_mut) {
+        meta.insert("formatVersion".into(), ANNUITY_DEATH_BEFORE_START.into());
+    }
+    Ok(body)
+}
+
 /// 預金の利回りの既定の値（app/src/workspace/input/household.ts の DEFAULT_ASSUMPTIONS と同じ。0137）
 const DEPOSIT_RETURN_DEFAULT: &str = "0.001";
 
@@ -4198,7 +4223,11 @@ mod tests {
         assert_eq!(access(AGREED_DROPPED).unwrap(), Access::ReadWrite);
         assert_eq!(access(SAMPLE_GROUP).unwrap(), Access::ReadWrite);
         assert_eq!(access(LIVING_CATEGORY_TOTAL).unwrap(), Access::ReadWrite);
-        assert_eq!(access("0.95").unwrap(), Access::ReadOnly);
+        assert_eq!(
+            access(ANNUITY_DEATH_BEFORE_START).unwrap(),
+            Access::ReadWrite
+        );
+        assert_eq!(access("0.96").unwrap(), Access::ReadOnly);
         assert_eq!(access("0.99").unwrap(), Access::ReadOnly);
         assert_eq!(access("1.0").unwrap_err(), StoreError::FORMAT_TOO_NEW);
         assert_eq!(
@@ -4211,7 +4240,7 @@ mod tests {
         let b = serde_json::json!({"a": 1});
         assert_eq!(upgrade(CURRENT, b.clone()).unwrap(), b);
         assert_eq!(
-            upgrade("0.95", b.clone()).unwrap(),
+            upgrade("0.96", b.clone()).unwrap(),
             b,
             "新しい MINOR は閲覧だけ（変換しない）"
         );
@@ -4276,6 +4305,27 @@ mod tests {
     }
 
     #[test]
+    fn add_annuity_death_before_start_only_bumps_the_version() {
+        // 0281: 年金の始まりの前の死亡給付金は任意の欄。前の版の世帯に書き足さない（保険・控え・最初の状態はそのまま）
+        let b = serde_json::json!({
+            "meta": {"formatVersion": LIVING_CATEGORY_TOTAL},
+            "household": {"request": {"input": {"household": {"insuranceContracts": [{"id": "c", "template": "insurance.privateAnnuity", "coverages": [{"id": "a", "role": "main", "benefit": "annuity", "amount": 600000}]}]}}}},
+            "snapshots": [{"id": "s", "input": {"household": {"insuranceContracts": []}}}],
+            "sampleInitial": {"formatVersion": "0.94", "sections": {"household": {"memo": ["最初"]}}}
+        });
+        let u = upgrade(LIVING_CATEGORY_TOTAL, b.clone()).unwrap();
+        let mut want = b;
+        want["meta"]["formatVersion"] = ANNUITY_DEATH_BEFORE_START.into();
+        assert_eq!(u, want);
+        assert!(
+            u["household"]["request"]["input"]["household"]["insuranceContracts"][0]["coverages"]
+                [0]
+            .get("deathBeforeStart")
+            .is_none()
+        );
+    }
+
+    #[test]
     fn add_living_category_total_only_bumps_the_version() {
         // 0262: 内訳の合計をそろえる月額は任意の欄。前の版の世帯に書き足さない（生活費・控え・最初の状態はそのまま）
         let b = serde_json::json!({
@@ -4286,7 +4336,7 @@ mod tests {
         });
         let u = upgrade(SAMPLE_GROUP, b.clone()).unwrap();
         let mut want = b;
-        want["meta"]["formatVersion"] = LIVING_CATEGORY_TOTAL.into();
+        want["meta"]["formatVersion"] = CURRENT.into();
         assert_eq!(u, want);
         assert!(
             u["household"]["request"]["input"]["household"]["livingExpenses"][0]

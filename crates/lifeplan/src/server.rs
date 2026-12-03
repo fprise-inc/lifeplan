@@ -125,7 +125,7 @@ pub struct CalculateArgs {
     /// アプリの画面のプランの動かす項目を動かす変更（プランの候補 propose_scenario の changes と同じ書き方: target・item・value と、一覧が
     /// 添えた場所 at か lever。list_plan_items で分かる）。画面のプランと同じ関数で当て、関係する欄も一緒に動く。changes を当てた後に当てる。50件まで
     pub plan_changes: Option<Vec<PlanChange>>,
-    /// ストレステストの型: marketDropAtRetirement（退職の年の相場の下落）・inflationSpike（物価の上昇）・rateRise（変動金利の上昇）・incomeDrop（収入の減少）
+    /// ストレステストの型: marketDropAtRetirement（退職の年〔退職済みなら計算基準年〕の相場の下落）・inflationSpike（物価の上昇）・rateRise（変動金利の上昇）・incomeDrop（収入の減少）
     pub stress_test: Option<String>,
     /// 出力の形: "summary"（既定。年ごとの合計）か "table"（キャッシュフロー表の行）
     pub output: Option<String>,

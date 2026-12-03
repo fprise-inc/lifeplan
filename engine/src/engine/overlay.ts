@@ -10,7 +10,8 @@
 // - 遺族・家族の働き方の変化（survivor.spouseWork）: その期間の始まりから、その人のそれまでの働き方の期間を置き換える
 // 働き方の置き換え（workChanges。0085）: 万一の想定の有無によらず、survivor.spouseWork と同じ当て方で置き換える（万一の重ねの後）
 // ストレステスト（0005・0006 の追記 2026-10-09）: 型（template）と値から、前提の年ごとの列（物価・賃金）・資産の時価の下落（marketShocks）・
-// 変動金利の上乗せ（loanRateShifts）・収入の減少（incomeShocks）に書き換える
+// 変動金利の上乗せ（loanRateShifts）・収入の減少（incomeShocks）に書き換える。
+// 退職の年の下落・利回りが低いままの期間の始まりが計算基準年より前（退職済み）なら、計算基準年にずらし、見出しに元の年（requestedYear）を添える（0281）
 import { EngineError } from "../errors.ts";
 import { addMonths, formatYm, monthIndex, parseYm, yearOf, type MonthIndex } from "../time/month.ts";
 import type { Timepoint, TimeResolver } from "../time/timepoint.ts";
@@ -44,11 +45,11 @@ export const STRESS_TEMPLATES: readonly {
   readonly title: string;
   readonly params: Readonly<Record<string, string | number | boolean | null>>;
 }[] = [
-  { template: "marketDropAtRetirement", title: "退職した年に資産の時価が下がる", params: { member: null, year: null, drop: pv("preset.stress.marketDrop") } },
+  { template: "marketDropAtRetirement", title: "退職した年（退職済みなら計算基準年）に資産の時価が下がる", params: { member: null, year: null, drop: pv("preset.stress.marketDrop") } },
   { template: "inflationSpike", title: "インフレが一定期間だけ上振れする", params: { year: null, years: pn("preset.stress.inflationSpike.years"), rate: pv("preset.stress.inflationSpike.rate"), alsoWages: false } },
   { template: "rateRise", title: "変動金利が上がる", params: { from: null, add: pv("preset.stress.rateRise.add") } },
   { template: "incomeDrop", title: "収入が一定期間減る", params: { member: null, from: null, years: pn("preset.stress.incomeDrop.years"), ratio: pv("preset.stress.incomeDrop.ratio") } },
-  { template: "lowReturnPeriod", title: "退職から一定期間、運用の利回りが低いまま", params: { member: null, year: null, years: pn("preset.stress.lowReturn.years"), cap: pv("preset.stress.lowReturn.cap") } },
+  { template: "lowReturnPeriod", title: "退職（退職済みなら計算基準年）から一定期間、運用の利回りが低いまま", params: { member: null, year: null, years: pn("preset.stress.lowReturn.years"), cap: pv("preset.stress.lowReturn.cap") } },
   { template: "returnShortfall", title: "運用の利回りが想定よりずっと低い", params: { year: null, add: pv("preset.stress.returnShortfall.add") } },
 ];
 
@@ -258,22 +259,26 @@ export function applyStress(input: EngineInput, time: TimeResolver, est: (id: st
     case "marketDropAtRetirement": {
       const member = p.member ?? selfOf(input);
       const ret = retirementOf(input, member, time);
-      const year = p.year ?? (ret === null ? baseYear + 1 : yearOf(ret));
+      const asked = p.year ?? (ret === null ? baseYear + 1 : yearOf(ret));
+      // 0281: 退職の年（書いた年）が計算基準年より前（退職済み）なら、計算基準年の年末に下げる（過ぎた年の下落は表に何も効かない）
+      const year = Math.max(asked, baseYear);
       const drop = p.drop ?? String(est("preset.stress.marketDrop"));
       const extra = { ...(p.kinds !== undefined ? { kinds: p.kinds } : {}), ...(p.assetClasses !== undefined ? { assetClasses: p.assetClasses } : {}) };
       a.marketShocks = [...(a.marketShocks ?? []), { year, drop, ...extra }];
-      params = { member, year, drop, ...extra };
+      params = { member, year, ...(asked < baseYear ? { requestedYear: asked } : {}), drop, ...extra };
       break;
     }
     case "lowReturnPeriod": {
       // 0026: 退職の年（year があればその年）から years 年のあいだ、運用の利回りを cap までに抑える
       const member = p.member ?? selfOf(input);
       const ret = retirementOf(input, member, time);
-      const year = p.year ?? (ret === null ? baseYear + 1 : yearOf(ret));
+      const asked = p.year ?? (ret === null ? baseYear + 1 : yearOf(ret));
+      // 0281: 始まりが計算基準年より前（退職済み・もう取り崩している）なら、計算基準年から years 年
+      const year = Math.max(asked, baseYear);
       const years = p.years ?? Number(est("preset.stress.lowReturn.years"));
       const cap = p.cap ?? String(est("preset.stress.lowReturn.cap"));
       a.returnShifts = [...(a.returnShifts ?? []), { from: year, to: year + years - 1, cap }];
-      params = { member, year, years, cap };
+      params = { member, year, ...(asked < baseYear ? { requestedYear: asked } : {}), years, cap };
       break;
     }
     case "returnShortfall": {

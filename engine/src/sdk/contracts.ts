@@ -685,7 +685,13 @@ export interface RealEstateAnalysisTotal extends RealEstateAnalysisAmounts {
 }
 
 export interface CarValuationOutput {
-  readonly cars: readonly { readonly object: string; readonly owner: string; readonly years: readonly { readonly year: number; readonly value: Yen }[] }[];
+  readonly cars: readonly {
+    readonly object: string;
+    readonly owner: string;
+    readonly years: readonly { readonly year: number; readonly value: Yen }[];
+    /** 万一の想定で手放したとみなす月と、その月の評価額（約束の版 1.1 の任意の欄。0281） */
+    readonly disposed?: { readonly month: string; readonly value: Yen };
+  }[];
 }
 
 /** tax.housingLoanCredit: 構成員のその年分の住宅借入金等特別控除の額（所得税から引く上限）と、住民税の控除の上限の決まり */

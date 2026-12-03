@@ -331,7 +331,7 @@ FP が「〇〇するにはどこを押す？」のように画面の操作を�
 - 基本の世帯（`sample_household_id`・`share_id`・`input` のどれか1つ）と、基本に当てる `changes`・`plan_changes`・`stress_test`（か `market_stress`）を書き、`variants` に8通りまで並べます。
 - 世帯を書かない通りは基本に重ねます（基本の変更の後に、その通りの `plan_changes`・`changes` を当てる。`stress_test`・`market_stress` はどちらかを書けばその通りの物、書かなければ基本の物）。`sample_household_id`・`share_id`・`input` を書いた通りは、その世帯で計算します（見本の世帯どうし・渡された世帯どうしも並べられます）。
 - 答えの `results` の1つ目が基本で、通りごとに主な数字 `keyFigures`（`calculate` と同じ。アプリの「プランを比較」と同じ数え方）・基本との差 `diff`（この通り − 基本の円。資産が尽きる年は画面の比較の表と同じ文）・選んだ数字の年ごとの系列 `series`（`series` で選ぶ。既定は金融資産を5年ごと・家族の年齢つき。画面の表に出す年から）・当てたプランの変更 `planChanges` が出ます。
-- `market_stress` は、アプリの資産運用のタブの「相場が下がった場合」の型です: `drop`（退職の直後に株などが下がる）・`low`（取り崩しを始めてから、予定が無ければ退職から、しばらく利回りが低いまま）・`minus1`（利回りがずっと想定より1%低い）。画面と同じ関数で、プランの変更を当てた後に重ねます（`stress_test` とは1つの通りにどちらか1つ）。答えの `marketStress` に画面の文が出ます。頼み方の例: 「investmentCouple で、相場が下がった場合の3つを並べて」
+- `market_stress` は、アプリの資産運用のタブの「相場が下がった場合」の型です: `drop`（退職の直後に株などが下がる。退職済みなら計算基準年の年末）・`low`（取り崩しを始めてから、予定が無ければ退職から、しばらく利回りが低いまま。始まりが過ぎていれば計算基準年から）・`minus1`（利回りがずっと想定より1%低い）。画面と同じ関数で、プランの変更を当てた後に重ねます（`stress_test` とは1つの通りにどちらか1つ）。答えの `marketStress` に画面の文が出ます。頼み方の例: 「investmentCouple で、相場が下がった場合の3つを並べて」
 - 主な数字には65歳からの年金の月額が入り、`diff` に `pensionMonthly`・`pensionClaimedMonthly`（基本との月額の差）が出ます。
 - `at_ages` に表の範囲の外の年齢を書くと、その年齢の `keyFigures.assetsAtAge` は金額が `null` で理由 `reason` が付き、`diff.assetsAtAge` のその年齢の差も `null` です。`from_year` が `to_year` より後なら断ります。
 - 主な数字には住宅ローンの利息の合計 `loanInterest`（0205）も入り、`diff.loanInterest` が基本との差です（「利息の合計は今のままで X 万円、+2% で Y 万円」）。数え方は下の「住宅ローンの利息と金利」。

@@ -7,10 +7,12 @@
 // 改訂3（0167）: 見込額だけの記録でも、特別支給の老齢厚生年金の対象の生年月の人は、その開始の月に受給権を得る（SDK の specialOldAgeStart）
 // 改訂4（0276）: 加入月数を入れていない見込額だけ・受給中の記録で老齢厚生年金の額がある人は、240月以上とみなす（配偶者の加給年金を止め、
 // 配偶者の振替加算を付ける。pension.oldAgeBase と同じ SDK の longTermAssumed）。前は月数0として、配偶者の振替加算が付かなかった
+// 改訂5（0281）: 繰下げの上限の年齢（75歳）より後の受給の始まりは、上限の年齢に達した日に申出があったとみなす（SDK の oldAgeClaimMonths）
 import {
   addMonths,
   ageMonth,
   defineComponent,
+  DEFERRAL_MAX_MONTHS,
   formatYm,
   monthIndex,
   monthOf,
@@ -31,6 +33,7 @@ const P = {
   start: "pension.normalStartAge",
   qual: "pension.qualifyingMonths",
   supMonths: "pension.spouseSupplement.requiredMonths",
+  defMax: DEFERRAL_MAX_MONTHS,
   ...SPECIAL_OLD_AGE_PARAMS,
 };
 
@@ -38,7 +41,7 @@ export default defineComponent<{ member: string }, { months: number; longFrom: s
   id: "pension.employeeMonths",
   title: "厚生年金の被保険者期間の月数",
   contract: "1.1",
-  revision: 4,
+  revision: 5,
   requires: { "pension.record": ">=1 <2" },
   params: Object.values(P),
   reads: ["pensionRecord.member", "pensionRecord.claim", "member.pensionClaim"],
@@ -73,7 +76,7 @@ export default defineComponent<{ member: string }, { months: number; longFrom: s
       b0 = rec.asOf === null ? E : addMonths(parseYm(rec.asOf), 1);
     } else {
       const SA = specialOldAgeStart(ctx, at0, rec, member, N);
-      const claim = oldAgeClaimMonths(ctx, rec, claimInput(ctx, member, input0), N, SA);
+      const claim = oldAgeClaimMonths(ctx, rec, claimInput(ctx, member, input0), N, SA, member);
       E = N;
       if (claim.employee < E) E = claim.employee;
       if (SA !== null && SA < E) E = SA;

@@ -21,6 +21,7 @@
 | `insurance.coverages`（主契約と特約の明細） | `["<ID>","amount"]` | 就業不能の月額・年金月額 | 円の整数 | 月額 | 人の物の欄 |
 | `insurance.coverages`（主契約と特約の明細） | `["<ID>","amount"]` | 年金の年額 | 円の整数 | 年額 | 人の物の欄 |
 | `insurance.coverages`（主契約と特約の明細） | `["<ID>","amount"]` | 死亡保険金・入院日額（1日）・満期金・金額 | 円の整数 | 1回の額・時点の額 | 人の物の欄 |
+| `insurance.coverages`（主契約と特約の明細） | `["<ID>","deathBeforeStart"]` | 始まる前の死亡給付金 | 円の整数 | 1回の額・時点の額 | 人の物の欄 |
 | `insurance.coverages`（主契約と特約の明細） | `["<ID>","everyYears"]` | 祝金の間隔 | 整数（年）・1〜50 |  | 人の物の欄 |
 | `insurance.coverages`（主契約と特約の明細） | `["<ID>","from"]` | 保障の始まり・受け取りの始まり | 年月（YYYY-MM。時点の欄） |  | 人の物の欄 |
 | `insurance.coverages`（主契約と特約の明細） | `["<ID>","insured"]` | 被保険者 | 人（self・spouse・child1…・holder） |  | 人の物の欄 |
