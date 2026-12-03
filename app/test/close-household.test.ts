@@ -40,7 +40,7 @@ describe("閉じた後の知らせ", () => {
 
 describe("閉じる入口と、閉じた後の画面", () => {
   const now = (onClose?: () => void) =>
-    renderToString(h(HouseholdNow, { title: "顧客番号 C0042", members: "ご本人 45歳", asOf: "2026年12月時点", save: { text: "保存しました", cls: "", state: "saved" }, ai: null, ...(onClose !== undefined ? { onClose } : {}) }));
+    renderToString(h(HouseholdNow, { title: "顧客番号 C0042", members: ["ご本人 45歳"], asOf: "2026年12月時点", save: { label: "保存済み", tone: "ok", text: "保存しました", state: "saved" }, ai: null, ...(onClose !== undefined ? { onClose } : {}) }));
   it("世帯の一覧の頭の、開いている世帯の横に「この世帯を閉じる」を出す", () => {
     const html = now(() => undefined);
     expect(html).toContain("data-close-household");

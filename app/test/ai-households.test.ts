@@ -307,7 +307,7 @@ describe("「架空」の印", () => {
     expect(bar(true)).toContain("data-household-fictional");
     expect(bar(true)).toContain("架空の世帯");
     expect(bar(false)).not.toContain("data-household-fictional");
-    const now = (fictional: boolean) => renderToString(h(HouseholdNow, { title: "顧客番号 C0001", fictional, members: null, asOf: null, save: { text: "保存しました", cls: "", state: "saved" }, ai: null }));
+    const now = (fictional: boolean) => renderToString(h(HouseholdNow, { title: "顧客番号 C0001", fictional, members: null, asOf: null, save: { label: "保存済み", tone: "ok", text: "保存しました", state: "saved" }, ai: null }));
     expect(now(true)).toContain("data-household-now-fictional");
     expect(now(false)).not.toContain("data-household-now-fictional");
   });
