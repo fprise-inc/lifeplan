@@ -2,7 +2,7 @@
 import type { EngineRequest, PreviewResult, TableCell } from "../engine/types.ts";
 import type { AgeAxisRow, CashflowTableModel, ChartModel, Depletion, EventChip, EventIcon, FeeLine, FlowChartModel, Headline, PresentationModel, ResultVerdict, SeriesNames, StackSeries, TableRowModel, Verdict, VerdictPart, YearDetail } from "../presentation/model.ts";
 import { man } from "../presentation/format.ts";
-import { addMonths, ageReachedMonth, parseYm, readLevers } from "./levers.ts";
+import { addMonths, ageReachedMonth, parseYm, readLevers, retireYearOf } from "./levers.ts";
 import { ageInYear, leaveYear, nameWithAge, presentInYear, roles, type Role } from "./roles.ts";
 import { DEFICIT_NOTE, deficitSources, OUTSIDE_INCOME_NOTE, outsideName } from "./resultRows.ts";
 import { resolveTimepoint } from "./timepoint.ts";
@@ -304,7 +304,8 @@ export function eventsOf(req: EngineRequest, proposed: readonly TableCell[], yea
   for (const r of rs.filter((x) => x.key === "self" || x.key === "spouse")) {
     const v = lv(r);
     if (v.retireAge !== undefined) {
-      const y = parseYm(ageReachedMonth(r.member, v.retireAge)).y;
+      // 退職の年は、働き方の期間の最後の月の翌月の年（年度末の退職など、年月で入れた世帯で1年早く出さない。0275 の2）
+      const y = retireYearOf(req, r.member.id) ?? parseYm(ageReachedMonth(r.member, v.retireAge)).y;
       if (y <= req.input.endYear) add(y, "退", `${r.label} 退職（${r.label}${v.retireAge}歳）`);
     }
     if (v.pensionAge !== undefined) {

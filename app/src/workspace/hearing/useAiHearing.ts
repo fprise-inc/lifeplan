@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { AiHost, AiHearingJob, HearingWebHost, OfficeHost } from "../../engine/host.ts";
 import type { WorkingHousehold } from "../input/household.ts";
-import { assignTo, cancelIssued, EMPTY_OFFICE_HEARING, markSeen, moveInto, pendingFor, pruned, readOfficeHearing, runIssueJob, withIssued, withPending, type OfficeHearing } from "./aiHearing.ts";
+import { assignTo, cancelIssued, EMPTY_OFFICE_HEARING, markSeen, moveInto, pendingFor, pruned, readOfficeHearing, runIssueJob, withIssued, withoutHousehold, withPending, type OfficeHearing, type ServerHandle } from "./aiHearing.ts";
 import { webLog, withWebEntry, type WebLogEntry } from "./web.ts";
 import { rememberedContact } from "./WebBuilder.tsx";
 
@@ -36,6 +36,8 @@ export interface AiHearingState {
   assign: (requestId: string, householdId: string, customerNo: string | null) => Promise<boolean>;
   /** 事務所データの依頼を置き換える（取り消したとき） */
   putEntry: (entry: WebLogEntry) => Promise<void>;
+  /** 完全削除した世帯の依頼と記録の行を外す（本体も事務所データから外している。0273）。外した依頼のサーバーの上の名前と合言葉を返す */
+  forget: (householdId: string, fileRequestIds: readonly string[]) => Promise<ServerHandle[]>;
 }
 
 export function useAiHearing(d: AiHearingDeps): AiHearingState {
@@ -159,5 +161,22 @@ export function useAiHearing(d: AiHearingDeps): AiHearingState {
     },
     [update, moveOpened],
   );
-  return { store, update, seen, assign, putEntry };
+  // 本体が事務所データから外した後の値を読み直してから合わせる（画面が覚えている古い値で書き戻して、外した依頼を戻さないように）
+  const forget = useCallback(
+    (householdId: string, fileRequestIds: readonly string[]) =>
+      serial(async () => {
+        const { servers } = withoutHousehold(ref.current, householdId, fileRequestIds);
+        const o = deps.current.office;
+        const latest = o?.hearingRequests === undefined ? ref.current : pruned(readOfficeHearing(await o.hearingRequests()), new Date());
+        const { rest } = withoutHousehold(latest, householdId, fileRequestIds);
+        if (rest.requests.length !== latest.requests.length || rest.log.length !== latest.log.length) await put(rest);
+        else {
+          ref.current = rest;
+          setStore(rest);
+        }
+        return servers;
+      }),
+    [serial, put],
+  );
+  return { store, update, seen, assign, putEntry, forget };
 }

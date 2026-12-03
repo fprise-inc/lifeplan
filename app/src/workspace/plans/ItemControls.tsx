@@ -1,7 +1,7 @@
 // 動かす項目の部品（作業の層）: 「＋ 動かす項目を追加」のメニューと、足した項目のスライダー・数値の欄。
 // 動かしている間（input）は画面側の先出し、指を離したら（change・pointerup・keyup）正の計算（0005 の5）。
 // 値は案（作業中の案）にだけ入り、入力（現状）は変えない
-import { useMemo, useState } from "preact/hooks";
+import { useMemo, useRef, useState } from "preact/hooks";
 import { Field } from "../input/FieldViews.tsx";
 import { revealAdded } from "../../presentation/revealAdded.ts";
 import type { WorkingHousehold } from "../input/household.ts";
@@ -47,7 +47,33 @@ export function committedYen(text: string, shown: string): number | null | undef
   return v === null ? undefined : v;
 }
 
-/** スライダーの横の数値の欄。打って Enter か欄を離れたら確定（正の計算）。per は「月」「年」 */
+/**
+ * 数値の欄（万円・%）のキーと離れたときの受け方: Enter は離れて確定、Esc は打ちかけを捨てて離れる（離れたときの確定で書かない）。
+ * Esc で下書きを消しても、離れたとき（blur）の欄の文字はまだ打った値のままなので、cancelled の印で書かないようにする
+ * （入力の画面の口座の名前の欄〔SavingsPanel.tsx〕と同じやり方。0275 の4）
+ */
+export function draftKeys(o: { cancelled: { current: boolean }; setDraft: (d: string | null) => void; commit: (text: string) => void }) {
+  return {
+    onBlur: (text: string) => {
+      if (o.cancelled.current) {
+        o.cancelled.current = false;
+        o.setDraft(null);
+        return;
+      }
+      o.commit(text);
+    },
+    onKeyDown: (key: string, blur: () => void) => {
+      if (key === "Enter") blur();
+      else if (key === "Escape") {
+        o.cancelled.current = true;
+        o.setDraft(null);
+        blur();
+      }
+    },
+  };
+}
+
+/** スライダーの横の数値の欄。打って Enter か欄を離れたら確定（正の計算）。Esc は打ちかけを捨てる。per は「月」「年」 */
 export function AmountInput({ value, onCommit, label, per, id, disabled }: { value: number; onCommit: (yen: number) => void; label: string; per: "月" | "年" | ""; id?: string; disabled?: boolean }) {
   const [draft, setDraft] = useState<string | null>(null);
   /** 使えない文字のまま離れたときの知らせ（前の値のままにしたこと） */
@@ -62,6 +88,8 @@ export function AmountInput({ value, onCommit, label, per, id, disabled }: { val
     if (v === undefined) setRejected(keptText(t, reason(t)));
     if (v != null && v !== value) onCommit(v);
   };
+  const cancelled = useRef(false);
+  const keys = draftKeys({ cancelled, setDraft, commit });
   return (
     <span class="amt-in">
       {per !== "" ? <span class="amt-per">{per}</span> : null}
@@ -80,13 +108,10 @@ export function AmountInput({ value, onCommit, label, per, id, disabled }: { val
           setDraft((e.currentTarget as HTMLInputElement).value);
           setRejected(null);
         }}
-        onBlur={(e) => commit((e.currentTarget as HTMLInputElement).value)}
+        onBlur={(e) => keys.onBlur((e.currentTarget as HTMLInputElement).value)}
         onKeyDown={(e) => {
-          if (e.key === "Enter") (e.currentTarget as HTMLInputElement).blur();
-          else if (e.key === "Escape") {
-            setDraft(null);
-            (e.currentTarget as HTMLInputElement).blur();
-          }
+          const el = e.currentTarget as HTMLInputElement;
+          keys.onKeyDown(e.key, () => el.blur());
         }}
       />
       <span class="amt-u">万円</span>
@@ -123,7 +148,7 @@ export function parsePctInput(text: string, limit: PctRange | undefined): { rate
 /** 率 → 欄に出す % の文字（「0.475」。余分な0は付けない） */
 export const pctInputText = (rate: string): string => pctFromRate(rate);
 
-/** スライダーの横の率の数値の欄（%）。打って Enter か欄を離れたら確定。欄に出していた文字のまま離れたら何も変えない */
+/** スライダーの横の率の数値の欄（%）。打って Enter か欄を離れたら確定。Esc は打ちかけを捨てる。欄に出していた文字のまま離れたら何も変えない */
 export function RateInput({ value, onCommit, label, limit, disabled }: { value: string; onCommit: (rate: string) => void; label: string; limit?: PctRange; disabled?: boolean }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [rejected, setRejected] = useState<string | null>(null);
@@ -137,6 +162,8 @@ export function RateInput({ value, onCommit, label, limit, disabled }: { value: 
     if ("problem" in p) setRejected(keptText(t, p.problem));
     else if (cmpRate(p.rate, value) !== 0) onCommit(p.rate);
   };
+  const cancelled = useRef(false);
+  const keys = draftKeys({ cancelled, setDraft, commit });
   return (
     <span class="amt-in">
       <input
@@ -153,13 +180,10 @@ export function RateInput({ value, onCommit, label, limit, disabled }: { value: 
           setDraft((e.currentTarget as HTMLInputElement).value);
           setRejected(null);
         }}
-        onBlur={(e) => commit((e.currentTarget as HTMLInputElement).value)}
+        onBlur={(e) => keys.onBlur((e.currentTarget as HTMLInputElement).value)}
         onKeyDown={(e) => {
-          if (e.key === "Enter") (e.currentTarget as HTMLInputElement).blur();
-          else if (e.key === "Escape") {
-            setDraft(null);
-            (e.currentTarget as HTMLInputElement).blur();
-          }
+          const el = e.currentTarget as HTMLInputElement;
+          keys.onKeyDown(e.key, () => el.blur());
         }}
       />
       <span class="amt-u">%</span>
