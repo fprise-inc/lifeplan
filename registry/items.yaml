@@ -1702,6 +1702,14 @@ entries:
     replacedBy: null
     collection: livingExpense
     path: [to]
+  - id: member.additionalPension
+    status: active
+    label: "付加年金（第1号被保険者が国民年金の保険料に月400円を上乗せして納めると、老齢基礎年金に 200円×付加保険料の納付月数 の年額が上乗せされる。国民年金法43条・44条・87条の2。0283）"
+    since: draft
+    aliases: []
+    replacedBy: null
+    collection: member
+    path: [additionalPension]
   - id: member.birth
     status: active
     label: "生年月と1日生まれか"

@@ -180,6 +180,8 @@ const MESSAGES: Readonly<Record<string, Msg>> = {
   "N_ASSUMED|giftTax.settlement.irrevocable": { kind: "assumed", text: "相続時精算課税は一度選ぶと戻せないので、後の年の同じ人からの贈与も精算課税で計算しています", card: "inheritance" },
   "N_ASSUMED|employmentInsurance.basicAllowance.rateBreak": { kind: "assumed", text: "雇用保険の給付率の変わり目の賃金日額は、それより前の月にも、制度データにある最初の期間の値を使っています" },
   "N_ASSUMED|pension.survivor.ownPensionBefore65": { kind: "assumed", text: "65歳までの遺族厚生年金と自分の老齢年金は、多い方を受け取るものとして計算しています" },
+  "N_ASSUMED|pension.additional.nationalPensionFund": { kind: "assumed", text: "国民年金基金の掛金を出す月は付加保険料を納められないので、その月の付加保険料と付加年金を数えずに計算しています", card: "pension" },
+  "N_ASSUMED|pension.additional.receiving": { kind: "assumed", text: "年金額改定通知書の老齢基礎年金の額に付加年金が含まれるとみなして、付加年金を足さずに計算しています", card: "pension" },
   "N_ASSUMED|pension.earlyClaim.simultaneous": { kind: "assumed", text: "老齢基礎年金と老齢厚生年金の繰上げは同時にする決まりなので、受け取り始めをそろえて計算しています", card: "pension" },
   "N_ASSUMED|pension.deferral.beforeSixtySix": { kind: "assumed", text: "繰下げは66歳からなので、66歳になる前の受け取り始めは増額なしで、65歳からの分をさかのぼって受け取るものとして計算しています", card: "pension" },
   "N_ASSUMED|pension.record.monthsMissing": { kind: "assumed", text: "年金の書類（見込額・年金額改定通知書）に加入月数が無いので、受給資格期間25年以上・厚生年金20年以上の加入があるものとして計算しています（遺族年金・加給年金・振替加算）", card: "pension" },

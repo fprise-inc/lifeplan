@@ -969,6 +969,7 @@ function creditFields(wh: WorkingHousehold, d: Debt, k: string): FieldDef[] {
         label: "子育て世帯・若者夫婦世帯の上乗せ（控除）",
         level: "detail",
         kind: "select",
+        help: CHILD_REARING_HELP,
         options: [
           { value: "auto", label: "おまかせ（家族から判定）" },
           { value: "yes", label: "対象" },
@@ -989,6 +990,13 @@ function creditFields(wh: WorkingHousehold, d: Debt, k: string): FieldDef[] {
   );
   return fields;
 }
+
+/**
+ * 住宅ローン控除の子育て世帯・若者夫婦世帯の上乗せの欄の説明（0283）。要件は租税特別措置法41条9項・10項（入居の年の12月31日に、40歳未満で配偶者が
+ * いる・40歳未満の配偶者がいる・19歳未満の扶養親族がいる）。上がる区分は制度データの借入限度額（incomeTax.housingLoanCredit.limit.*.childRearing）と同じ
+ */
+export const CHILD_REARING_HELP =
+  "借入限度額が上がる「子育て世帯・若者夫婦世帯」の対象になるかです。入居した年の12月31日に、夫婦のどちらかが40歳未満か、19歳未満の扶養親族（子など）がいれば対象です。おまかせは家族の生年月と所得から判定します。対象だと、2024〜2030年入居の認定住宅・ZEH水準・省エネ基準の住宅（既存住宅は2026年入居から）の限度額が上がります（例: 新築の認定住宅 4,500万円→5,000万円）。ほかの入居の年・住宅では変わりません";
 
 /** 今の残高から入れた住宅ローンで、入居の年月が空のときの未入力の警告の文（値の状態の読み方で「未入力」になる） */
 export const CREDIT_UNENTERED = "未入力（入居の年月を入れると住宅ローン控除を計算します。当てはまらなければ「該当なし」）";

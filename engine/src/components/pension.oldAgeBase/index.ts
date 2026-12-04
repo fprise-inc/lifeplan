@@ -37,7 +37,13 @@
 // 改訂9（0281）: 繰下げの上限の年齢（75歳。昭和27年4月1日以前生まれは70歳）より後の受給の始まりは、上限の年齢に達した日に申出があったと
 //   みなし（国民年金法28条2項2号・厚生年金保険法44条の3第2項2号）、その翌月から受け取る（さかのぼって受ける分も毎月受けるとみなす）。
 //   知らせ N_LIMIT_APPLIED（pension.deferral.maxAge）。前は入力の月から受け取り、上限の年齢から入力の月までの分が無かった
+// 改訂10（0283）: 付加年金（国民年金法43条・44条）を老齢基礎年金に足す: 200円×付加保険料の納付月数（計算基準月より前の月数〔構成員の付加年金の
+//   paidMonths〕＋計算基準月から受給の始まりの前の月までに納める月〔SDK の additionalPremiumMonths〕）の年額。改定率はかけない。繰上げの減額・
+//   繰下げの増額は老齢基礎年金と同じ率（46条2項・附則9条の2第6項）。老齢基礎年金に含めるので、障害年金を選んで老齢基礎年金が止まる月は一緒に止まる（47条）。
+//   受給中の記録（年金額改定通知書）は通知書の額に付加年金が含まれるとみなして足さない（知らせ N_ASSUMED pension.additional.receiving）
 import {
+  ADDITIONAL_PENSION_READS,
+  additionalPremiumMonths,
   addMonths,
   ageMonth,
   defineComponent,
@@ -113,6 +119,7 @@ const P = {
   workRound: "pension.workingAdjustment.threshold.rounding",
   supBase2028: "pension.spouseSupplement.reform2028.baseAmount",
   supSpecial2028: "pension.spouseSupplement.reform2028.specialAddition",
+  additional: "pension.additional.perMonth",
 };
 const SPLIT_2003 = monthIndex(2003, 4);
 /** 厚生年金の標準報酬月額の等級表（前の年から標準報酬を求められるか） */
@@ -170,7 +177,7 @@ export default defineComponent<{ member: string }, Out>({
   id: "pension.oldAgeBase",
   title: "老齢年金の月ごとの額（障害年金と選ぶ前）",
   contract: "1.1",
-  revision: 9,
+  revision: 10,
   requires: {
     "pension.record": ">=1 <2",
     "pension.revision": ">=1 <2",
@@ -198,6 +205,7 @@ export default defineComponent<{ member: string }, Out>({
     "member.pensionClaim",
     "employment.member",
     "assumptions.wageGrowth",
+    ...ADDITIONAL_PENSION_READS,
   ],
   memberScope: ["pensionRecord", "employment"],
   input: "member.input",
@@ -294,6 +302,14 @@ export default defineComponent<{ member: string }, Out>({
       }
     }
     const fb = receiving ? RATE_ONE : claimFactor(ctx, base, member, CB - N);
+    // 付加年金の月数（改訂10）: 計算基準月より前の納付月数＋計算基準月から受給の始まりの前の月までに納める月
+    let additionalMonths = 0;
+    {
+      const add = additionalPremiumMonths(ctx, member, base);
+      if (receiving) {
+        if (add.paidMonths > 0 || add.months.length > 0) ctx.notice("N_ASSUMED", ["pension.additional.receiving", member]);
+      } else additionalMonths = add.paidMonths + countBelow(add.months, CB);
+    }
     const fe = receiving ? RATE_ONE : claimFactor(ctx, base, member, CE - N);
 
     // 記録の後の報酬比例の積み上げ（記録の年度の水準。分母 10^12 の整数で、月ごとの累計）
@@ -651,6 +667,8 @@ export default defineComponent<{ member: string }, Out>({
     const segParams: SegmentOptions["params"] = [
       P.base, P.fullRound, P.round, P.maxMonths, P.flat, P.flatMax, P.supBase, [P.supSpecial, { member }], P.child12, P.child3, P.childMonths, P.basicChild, P.basicChildFull,
       [P.transfer, { member }], P.transferBase, P.work, P.supBase2028, P.supSpecial2028,
+      // 付加年金の額は、付加年金のある人だけ読む（無い人の根拠の記録を変えない）
+      ...(additionalMonths > 0 ? [P.additional] : []),
     ];
     const months: PensionMonth[] = [];
     for (const seg of ctx.segments(first, end, { params: segParams, breaks, every: "fiscalYear" })) {
@@ -699,6 +717,8 @@ export default defineComponent<{ member: string }, Out>({
       }
       if (m >= CB) {
         basic = at.money.mulRate(basicAmount(at, fy), fb, P.round);
+        // 付加年金（改訂10。改定率はかけず、繰上げ・繰下げの率だけ）
+        if (additionalMonths > 0) basic = yen(basic + mulRateM(at, ctx.money.mulRatio(at.paramYen(P.additional) ?? yen(0), additionalMonths, 1, "conv.exact"), fb, P.round));
         if (m >= N || receiving) basic = yen(basic + transferOf(at, fy, m) + basicChildOf(at, fy, m, childByEmployee));
       }
       if (basic > 0 || employee > 0 || special > 0 || suspended > 0) {

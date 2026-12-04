@@ -619,6 +619,16 @@
             "employee": { "$ref": "urn:financia:schema:common#/$defs/timepoint" }
           }
         },
+        "additionalPension": {
+          "title": "付加年金（第1号被保険者が国民年金の保険料に月400円を上乗せして納めると、老齢基礎年金に 200円×付加保険料の納付月数 の年額が上乗せされる。国民年金法43条・44条・87条の2。0283）",
+          "x-item": "member.additionalPension",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "paidMonths": { "description": "計算基準月より前に付加保険料を納めた月数（省略は0）", "type": "integer", "minimum": 0, "maximum": 480 },
+            "paying": { "description": "計算基準月から、第1号被保険者の月（全額・一部の免除と法定免除の月を除く。産前産後の免除の月は納められる）に付加保険料を納めるか（省略は納めない）。国民年金基金の掛金を出す月は納めない（87条の2第1項）", "type": "boolean" }
+          }
+        },
         "maritalStatus": {
           "title": "配偶者の関係が無い期間の婚姻の状態（ひとり親控除・寡婦控除の判定。未婚 unmarried・離婚 divorced・死別 bereaved・婚姻している married〔別居などで配偶者を世帯に入れていない〕。省略は婚姻していないとみなし、寡婦控除は判定しない。0156）",
           "x-item": "member.maritalStatus",

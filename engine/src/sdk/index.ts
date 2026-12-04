@@ -111,4 +111,7 @@ export {
   SPECIAL_OLD_AGE_PARAMS,
   SURVIVOR_BASIS_PARAMS,
   type SurvivorBasis,
+  additionalPremiumMonths,
+  ADDITIONAL_PENSION_READS,
+  ADDITIONAL_FUND_NOTICE,
 } from "./pension.ts";

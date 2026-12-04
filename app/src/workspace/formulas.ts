@@ -10,7 +10,11 @@ const CONTINUATION = "任意継続の保険料 ＝ 退職したときの標準�
 export const FORMULA_LABELS: Readonly<Record<string, { label: string; text: string }>> = {
   "income.salary.monthly": { label: "月々の給与", text: "月々の給与 ＝ 年収（賞与を除く）÷ 12 を、昇給率で毎年延ばしたもの" },
   "income.salary.bonus": { label: "賞与", text: "賞与 ＝ 年間の賞与を支給月に分けたもの（昇給率で毎年延ばす）" },
-  "pension.oldAge.basic.payment": { label: "老齢基礎年金", text: "老齢基礎年金 ＝ 満額 × 保険料を納めた月数 ÷ 上限の月数 × 受け取り開始の調整（繰上げは減額・繰下げは増額）" },
+  "pension.oldAge.basic.payment": {
+    label: "老齢基礎年金",
+    text: "老齢基礎年金 ＝ 満額 × 保険料を納めた月数 ÷ 上限の月数 × 受け取り開始の調整（繰上げは減額・繰下げは増額）。付加年金のある人は、200円 × 付加保険料を納めた月数 × 受け取り開始の調整 を足す",
+  },
+  "socialInsurance.nationalPension.additional": { label: "付加保険料", text: "付加保険料 ＝ 月400円（第1号被保険者の月。翌月に払う。社会保険料控除に入る。保険料の免除の月と国民年金基金の掛金を出す月は納めない）" },
   "pension.oldAge.employee.payment": { label: "老齢厚生年金", text: "老齢厚生年金 ＝ 平均標準報酬額 × 乗率 × 加入月数 × 受け取り開始の調整" },
   "pension.supplementaryBenefit.payment": { label: "年金生活者支援給付金", text: "年金生活者支援給付金 ＝ 所得の条件を満たす年の給付の月額 × 月数" },
   "retirement.benefit.lumpSum.lumpSum": { label: "退職一時金", text: "退職一時金 ＝ 入力した額（退職の月に受け取る）" },

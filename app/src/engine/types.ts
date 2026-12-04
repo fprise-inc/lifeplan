@@ -38,6 +38,8 @@ export interface Member {
   expected?: boolean;
   /** 0078: 老齢年金の受給を始める月（年金の記録が無い人＝推計の区分。記録があれば記録の claim を使う。省略は65歳に達した月の翌月） */
   pensionClaim?: { basic?: Timepoint; employee?: Timepoint };
+  /** 0283: 付加年金。paidMonths は計算基準月より前に付加保険料を納めた月数（省略は0）、paying は計算基準月から第1号の月に付加保険料（月400円）を納めるか（省略は納めない） */
+  additionalPension?: { paidMonths?: number; paying?: boolean };
   /** 0081: 所得税の申告の仕方（青色・白色）と青色申告特別控除の区分（65万円 electronic・55万円 doubleEntry・10万円 simple。省略は simple）。省略は白色 */
   taxReturn?: { method: "blue" | "white"; blueDeduction?: "electronic" | "doubleEntry" | "simple" };
   support?: { dependent?: boolean; cohabiting?: boolean; allowance?: number };

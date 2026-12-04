@@ -5,6 +5,8 @@
 // - 受け取り開始（繰上げ・繰下げ）は基礎と厚生を別々に、時点の部品で月まで（0038）
 // - 受け取っている遺族年金・障害年金（受け取る人・種類・年額・終わりの推定）と外国の年金は、お金の行（0044）で額を入れる
 // - 世帯の外の家族（親など）の年金は介護・親の項目。このカードは本人・配偶者だけ
+// - 付加年金（0283）: 自営業などの第1号の期間がある人に、これまで付加保険料を納めた月数と、これから納めるかの2つの欄（構成員の additionalPension）。
+//   国民年金基金の掛金を入れた人には「これから納める」を選ばせない（基金の加入員は納められない。国民年金法87条の2第1項）。受給中の記録の人には出さない
 import type { Household, IncomeFlow, Member, PensionRecord, ReceivingPensionType, Timepoint } from "../../../engine/types.ts";
 import { addMonths, ageAt, ageReachedMonth } from "../../levers.ts";
 import { ageSwitchMonth } from "../../timepoint.ts";
@@ -696,6 +698,83 @@ function recordGroups(wh: WorkingHousehold, m: Member): GroupDef[] {
   return groups;
 }
 
+// ---- 付加年金（0283） ----
+
+/**
+ * 第1号の期間がある人か（付加年金の欄を出す人）: 自営業の期間か、厚生年金に入らず国民健康保険に入る期間（パート・働いていないなど）。
+ * 家族の扶養に入る期間（配偶者が会社員なら第3号）と休業中の期間は数えない
+ */
+export function hasCategory1Period(h: Household, m: Member): boolean {
+  return periodsOf(h, m.id).some(
+    (p) => p.type === "selfEmployed" || (p.type !== "leave" && !(p.pensionCategory ?? "").startsWith("employee") && p.healthInsurance?.kind === "national"),
+  );
+}
+
+/** 国民年金基金の掛金を入れている人か（付加保険料を納められない） */
+export function paysNationalPensionFund(h: Household, m: Member): boolean {
+  return (h.retirementBenefits ?? []).some((b) => b.member === m.id && b.kind === "nationalPensionFund" && b.contributions !== undefined);
+}
+
+/** 付加年金のまとまりの説明（「?」の中ではなく、まとまりの下に出す短い文） */
+export const ADDITIONAL_NOTE = "国民年金の保険料に月400円（付加保険料）を上乗せして納めると、老齢基礎年金に「200円×納めた月数」の年額が上乗せされます";
+/** 付加保険料を納めた月数の欄の説明 */
+export const ADDITIONAL_PAID_HELP =
+  "これまでに付加保険料を納めた月数です。ねんきん定期便の「付加保険料納付済月数」を写します。分からなければ空欄（0か月で計算）。年金は「200円×納めた月数」の年額が老齢基礎年金に上乗せされ、繰上げ・繰下げの減額・増額は老齢基礎年金と同じ率でかかります。物価などによる年金額の改定はかかりません";
+/** これから納めるかの欄の説明 */
+export const ADDITIONAL_PAYING_HELP =
+  "入れると、自営業などの第1号の間（60歳になるまで）、毎月400円の付加保険料を払い、社会保険料控除に入れます。納めた月数は年金の月数に足します。保険料の免除を受ける月と、国民年金基金に入っている月は納められないので数えません。年金を2年受け取ると、納めた付加保険料とほぼ同じ額になります";
+
+function additionalGroup(wh: WorkingHousehold, m: Member): GroupDef | null {
+  const h = wh.request.input.household;
+  const rec = recordOf(h, m.id);
+  const has = m.additionalPension !== undefined;
+  if (rec?.kind === "receiving" && !has) return null;
+  if (!has && !hasCategory1Period(h, m)) return null;
+  const who = memberLabel(wh, m.id);
+  const find = byId((hh: Household) => hh.members, m.id);
+  const k = `pension/${m.id}/additional`;
+  const at = (part: string) => (f: FieldDef): FieldDef => ({ ...f, address: () => ({ target: { member: m.id }, item: "member.additionalPension", at: [part] }) });
+  const fields: FieldDef[] = [
+    at("paidMonths")(
+      plain({ key: `${k}/paidMonths`, item: "member.additionalPension", label: "付加保険料を納めた月数（これまで）", level: "simple", kind: "int", suffix: "か月", min: 0, max: 480, find, path: ["additionalPension", "paidMonths"], optional: true, blankMeans: "0か月", help: ADDITIONAL_PAID_HELP }),
+    ),
+  ];
+  const notes = [ADDITIONAL_NOTE];
+  if (rec?.kind === "receiving") notes.push("年金額改定通知書の額に付加年金が含まれるので、計算では足しません");
+  else if (paysNationalPensionFund(h, m))
+    fields.push(
+      field({
+        key: `${k}/payingFund`,
+        item: null,
+        label: "これから付加保険料を納める",
+        level: "simple",
+        kind: "text",
+        readOnly: "国民年金基金に入っている間は、付加保険料を納められません（基金の掛金を出す月は数えません）。基金の掛金は退職金・企業年金の項目で入れます",
+        get: (w) => ({ value: w.request.input.household.members.find((x) => x.id === m.id)?.additionalPension?.paying === true ? "基金の掛金を出す月を除いて納める" : "納められない（国民年金基金に加入）" }),
+        set: (w) => w,
+      }),
+    );
+  else
+    fields.push(
+      at("paying")(
+        plain({
+          key: `${k}/paying`,
+          item: "member.additionalPension",
+          label: "これから付加保険料を納める",
+          level: "simple",
+          kind: "bool",
+          find,
+          path: ["additionalPension", "paying"],
+          optional: true,
+          help: ADDITIONAL_PAYING_HELP,
+          // 「納めない」は欄を持たない
+          fallback: false,
+        }),
+      ),
+    );
+  return { key: k, title: "付加年金", where: `${who}の付加年金`, note: notes.join("。"), level: "simple", fields, actions: [] };
+}
+
 // ---- 受け取っている遺族年金・障害年金（お金の行。0044・0066） ----
 
 export const RECEIVING_TYPES: readonly { value: ReceivingPensionType; label: string; survivor: boolean }[] = [
@@ -912,7 +991,8 @@ function receivingSection(wh: WorkingHousehold): SectionDef {
 export function pensionStage(wh: WorkingHousehold): StageDef {
   const h = wh.request.input.household;
   const sections: SectionDef[] = pensionMembers(h).map((m) => {
-    const groups = recordGroups(wh, m);
+    const additional = additionalGroup(wh, m);
+    const groups = additional === null ? recordGroups(wh, m) : [...recordGroups(wh, m), additional];
     // 読むだけの1行: 企業年金・基金・退職金は退職金・企業年金のカード
     const benefits = (h.retirementBenefits ?? []).filter((b) => b.member === m.id);
     const ro = readGroup(`pension/${m.id}/benefits`, undefined, benefits.length > 0 ? [readLine(`pension/${m.id}/benefits`, "退職金・企業年金・基金", `${String(benefits.length)}件`, "退職金・企業年金")] : []);

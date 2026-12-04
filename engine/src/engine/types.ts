@@ -63,6 +63,11 @@ export interface MemberInput {
   readonly expected: boolean;
   /** 0078: 老齢年金の受給を始める月（年金の記録が無い人。推計のときの繰上げ・繰下げ。記録があれば記録の claim を使う。省略は65歳に達した月の翌月） */
   readonly pensionClaim?: { readonly basic?: Timepoint; readonly employee?: Timepoint };
+  /**
+   * 0283: 付加年金（国民年金法43条・44条・87条の2）。paidMonths は計算基準月より前に付加保険料を納めた月数（省略は0）、paying は計算基準月から
+   * 第1号被保険者の月に付加保険料（月400円）を納めるか（省略は納めない）。国民年金基金の掛金を出す月は納めない（87条の2第1項）
+   */
+  readonly additionalPension?: { readonly paidMonths?: number; readonly paying?: boolean };
   readonly support?: { readonly dependent: boolean; readonly cohabiting: boolean; readonly allowance?: Yen };
   /** 0081: 所得税の申告の仕方（青色・白色）と青色申告特別控除の区分（65万円 electronic・55万円 doubleEntry・10万円 simple。省略は simple）。省略は白色 */
   readonly taxReturn?: { readonly method: "blue" | "white"; readonly blueDeduction?: "electronic" | "doubleEntry" | "simple" };

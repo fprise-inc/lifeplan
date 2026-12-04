@@ -3043,6 +3043,12 @@
     "to"
    ]
   },
+  "member.additionalPension": {
+   "collection": "member",
+   "path": [
+    "additionalPension"
+   ]
+  },
   "member.birth": {
    "collection": "member",
    "path": [

@@ -1,11 +1,11 @@
 // 公的年金の部品で共通に使う判定（老齢年金の受給の始まり・遺族年金の受給権・障害の想定の法定免除の期間）。
 // 同じ決まりを複数の部品に書き写さないため（受給権の判定が部品ごとにずれると、片方だけ直したときに結果が食い違う）。
 // ここで読む制度の値は、使う部品のマニフェストの params に書く（下の *_PARAMS）
-import type { MemberInput, PensionRecordInput, RelationInput } from "../engine/types.ts";
+import type { MemberInput, PensionRecordInput, RelationInput, RetirementBenefitInput } from "../engine/types.ts";
 import { RATE_ZERO, type Rate } from "../money/rate.ts";
 import type { Ctx, MonthCtx } from "../registry/ctx.ts";
 import { addMonths, monthIndex, parseYm, type MonthIndex } from "../time/month.ts";
-import type { ContingencyEvent, ContingencyEventOutput, EmployeeStatusMonth, RecordMonth, RecordOutput } from "./contracts.ts";
+import type { CategoryOutput, ContingencyEvent, ContingencyEventOutput, EmployeeStatusMonth, RecordMonth, RecordOutput } from "./contracts.ts";
 import { ageMonth, childrenOf, spousesAt } from "./helpers.ts";
 
 /** 特別支給の老齢厚生年金の開始の判定で読む値 */
@@ -226,6 +226,54 @@ export function legalExemptionWindow(ev: ContingencyEvent | null): { from: Month
   if (ev === null || ev.kind !== "disability" || ev.grade === undefined || ev.grade > 2 || ev.recognition === undefined) return null;
   return { from: addMonths(parseYm(ev.recognition), 1), to: ev.recovery === undefined ? null : parseYm(ev.recovery) };
 }
+
+/**
+ * 付加年金（0283）を数える部品が読む入力項目（マニフェストの reads に足す）。付加保険料を納める月を決めるのに、構成員の付加年金の欄と、
+ * 国民年金基金の掛金の期間を読む
+ */
+export const ADDITIONAL_PENSION_READS = [
+  "member.additionalPension",
+  "retirementBenefit.member",
+  "retirementBenefit.kind",
+  "retirementBenefit.contributions",
+] as const;
+
+/**
+ * 付加保険料（国民年金法87条の2）を納める月（from から。昇順）と、計算基準月より前に納めた月数（入力の paidMonths）。
+ * - 納めるのは、構成員の付加年金の欄で「これから納める」（paying）にした人の、第1号被保険者の月（pension.category）。産前産後の免除の月も
+ *   納められる（87条の2第2項）。障害の想定の法定免除の月（89条）は納められない
+ * - 国民年金基金の掛金（国民年金基金の退職給付の contributions）を出す月は納められない（87条の2第1項・4項。基金の加入員）。fundBlocked はその月があったか
+ * - 計算基準月より前の月は、計算の前の年・前々年の社会保険料控除のためだけに from を前にして呼ぶ（年金の月数は paidMonths で数える）
+ */
+export function additionalPremiumMonths(ctx: Ctx, member: string, from: MonthIndex): { months: MonthIndex[]; paidMonths: number; fundBlocked: boolean } {
+  const me = ctx.list<MemberInput>("member").find((m) => m.id === member);
+  const ap = me?.additionalPension;
+  const paidMonths = ap?.paidMonths ?? 0;
+  if (ap?.paying !== true) return { months: [], paidMonths, fundBlocked: false };
+  const funds: { from: MonthIndex; to: MonthIndex | null }[] = [];
+  for (const b of ctx.list<RetirementBenefitInput>("retirementBenefit")) {
+    if (b.member !== member || b.kind !== "nationalPensionFund" || b.contributions === undefined || b.contributions.monthly <= 0) continue;
+    funds.push({ from: ctx.time.resolve(b.contributions.from), to: b.contributions.to === undefined || b.contributions.to === null ? null : ctx.time.resolve(b.contributions.to) });
+  }
+  const lw = legalExemptionWindow(ctx.call<ContingencyEventOutput>("contingency.event", { member }).event);
+  const months: MonthIndex[] = [];
+  let fundBlocked = false;
+  for (const c of ctx.call<CategoryOutput>("pension.category", { member }).months) {
+    if (c.category !== "1") continue;
+    const m = parseYm(c.month);
+    if (m < from) continue;
+    if (lw !== null && m >= lw.from && (lw.to === null || m < lw.to)) continue;
+    if (funds.some((f) => m >= f.from && (f.to === null || m <= f.to))) {
+      fundBlocked = true;
+      continue;
+    }
+    months.push(m);
+  }
+  return { months, paidMonths, fundBlocked };
+}
+
+/** 付加保険料を国民年金基金の掛金を出す月に納めないとみなした知らせ（N_ASSUMED） */
+export const ADDITIONAL_FUND_NOTICE = "pension.additional.nationalPensionFund";
 
 /** 遺族年金の受給権の判定で読む値 */
 export const SURVIVOR_BASIS_PARAMS = {

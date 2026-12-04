@@ -266,3 +266,4 @@
 - 2026-11-23（メモと面談の履歴も渡す。0249）: 6 の「既定で外すもの（FPが項目ごとに足せる）」のうち FP のメモと面談の履歴（新しく足せる項目 `meeting.shared`・`meeting.fpOnly`）を、渡すときの「メモと面談の履歴も渡す」の印で足せるようにした（範囲 `custom`。包み方は同じ）。渡す前に本体が名前を伏せる（`names.rs`。伏せる言葉はメモリの上だけ）。渡せる世帯は `basis::ai_notes_use` で決める（版3の同意か、事務所の2つの確かめがある事務所の同意の答えが無い世帯。前の版の同意の世帯は渡さない）。`list_shared_households`・`get_shared_household` に `notes`、`summarize_shared_households` に `notesExcerpt` を足した。計算に使う読み取りには文を入れない。
 - 2026-11-24（預金から移す。0258）: 口座の預金から移す行 `account.fromDeposit`（時期と額。計算に要る）を縮約版の許可リストに入れた（`reduced@34`）。入力の形の案内の口座の区分の書き方に `fromDeposit` を足した。
 - 2026-11-26（内訳の合計をそろえる月額。0262）: 生活費の行の `livingExpense.categoryTotal`（計算に要る）を縮約版の許可リストに入れた（`reduced@35`）。入力の形の案内の生活費の区分の書き方に `categoryTotal` を足した。
+- 2026-12-04（付加年金。0283）: 構成員の付加年金 `member.additionalPension`（計算に要る）を縮約版の許可リストに入れた（`reduced@36`）。

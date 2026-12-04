@@ -42,7 +42,13 @@
 //   前は見込額や今の年金額に「300÷月数」を掛け（月数0なら厚生年金の月だけで割り）十数倍になり、退職後の死亡では長期要件を満たさず0円だった
 // - 改訂8（0170 の追記 2026-11-15）: 子の加算は何人目の子かで決める（子だけが受け取るときは2人目の子が c12、3人目からが c3）。前は加算の件数で
 //   数え、子だけが受け取るときに3人目の子にも c12 を付けていた（国民年金法39条の2）
+// - 改訂10（0283）: 死亡一時金に付加保険料の加算（8,500円）を足す: 亡くなった人の付加保険料の納付月数（計算基準月より前の月数〔構成員の付加年金の
+//   paidMonths〕＋計算基準月から死亡の月の前の月までに納める月〔SDK の additionalPremiumMonths〕）が36月以上（国民年金法52条の4第2項）。
+//   寡婦年金と比較するときも加算の後の額で比較する。遺族基礎年金・遺族厚生年金・寡婦年金には付加年金は付かない（寡婦年金は夫の第1号の期間の
+//   老齢基礎年金の額の3/4で、付加年金を含まない。50条）
 import {
+  ADDITIONAL_PENSION_READS,
+  additionalPremiumMonths,
   addMonths,
   ageMonth,
   bracketFor,
@@ -114,6 +120,8 @@ const P = {
   lumpQ: "pension.deathLumpSum.exemptionWeight.quarter",
   lumpH: "pension.deathLumpSum.exemptionWeight.half",
   lumpTQ: "pension.deathLumpSum.exemptionWeight.threeQuarters",
+  lumpAdd: "pension.deathLumpSum.additionalAddition",
+  lumpAddMonths: "pension.deathLumpSum.additionalRequiredMonths",
   middleMonths: "pension.survivor.middleAgeSpecial.requiredMonths",
   twNum: "pension.survivor.transitionalWidowAddition.numerator",
   twDen: "pension.survivor.transitionalWidowAddition.denominator",
@@ -136,7 +144,7 @@ export default defineComponent<Input, SurvivorPensionOutput>({
   id: "pension.survivor",
   title: "遺族年金（遺族基礎年金・遺族厚生年金・中高齢寡婦加算・寡婦年金・死亡一時金）",
   contract: "1.0",
-  revision: 9,
+  revision: 10,
   requires: {
     "contingency.event": ">=1 <2",
     "pension.record": ">=1 <2",
@@ -146,7 +154,7 @@ export default defineComponent<Input, SurvivorPensionOutput>({
     "pension.oldAge": ">=1 <2",
   },
   params: [...Object.values(P), ...Object.values(EXEMPTION_WEIGHT_IDS), EXEMPTION_WEIGHT_DENOMINATOR],
-  reads: ["member.kind", "member.birth", "member.sex", "relation.type", "relation.a", "relation.b", "relation.from", "relation.to", "relation.parent", "relation.child"],
+  reads: ["member.kind", "member.birth", "member.sex", "relation.type", "relation.a", "relation.b", "relation.from", "relation.to", "relation.parent", "relation.child", ...ADDITIONAL_PENSION_READS],
   input: "pension.survivor.input",
   output: "pension.survivor.output",
   compute(input, ctx) {
@@ -397,7 +405,11 @@ export default defineComponent<Input, SurvivorPensionOutput>({
     const anyBasic = basicOk && kidsAtDeath;
     if (!anyBasic && !receivingOldAge && lumpW.num >= BigInt(at0.paramCount(P.lumpMonths) ?? 36) * lumpW.den) {
       const table = at0.paramBrackets(P.lump);
-      const amount = table === null ? yen(0) : (bracketFor(table, yen(lumpMonthsN)).amount ?? yen(0));
+      let amount = table === null ? yen(0) : (bracketFor(table, yen(lumpMonthsN)).amount ?? yen(0));
+      // 付加保険料の加算（改訂10）: 死亡の月の前の月までの付加保険料の納付月数が36月以上
+      const add = additionalPremiumMonths(ctx, deceased, base);
+      const addPaid = add.paidMonths + add.months.filter((m) => m < death).length;
+      if (amount > 0 && addPaid > 0 && addPaid >= (at0.paramCount(P.lumpAddMonths) ?? 36)) amount = yen(amount + (at0.paramYen(P.lumpAdd) ?? 0));
       if (amount > ctx.money.divInt(yen(gain), 12, "conv.exact")) lumpSum = amount;
     }
     // 寡婦年金を受けるなら、寡婦年金の方が多い月だけ寡婦年金を選び、その月の遺族厚生年金・中高齢寡婦加算は受けない

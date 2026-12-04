@@ -1,0 +1,22 @@
+id: pension.deathLumpSum.additionalRequiredMonths
+title: 死亡一時金の付加保険料の加算の要件（死亡日の属する月の前月までの付加保険料の納付済期間。36月＝3年）
+unit: months
+kind: constant
+basis: "month"
+entries:
+  - rev: 1
+    appliesFrom: "2017-04-01"
+    appliesTo: null
+    enforcedOn: {"notAfter": "2017-04-01"}
+    status: enacted
+    jurisdiction: "national"
+    conditions: []
+    value: 36
+    sources:
+      - {"type": "web", "url": "https://laws.e-gov.go.jp/api/2/law_data/334AC0000000141_20261001_507AC0000000074?response_format=xml", "retrievedAt": "2026-12-04", "sha256": "04c88d7cd38da702595e915f5e517c109371553efd1282873956c6d6273c0362", "locator": "国民年金法 第52条の4第2項（令和8年10月1日の版）", "quote": "保険料納付済期間が三年以上である者の遺族に支給する死亡一時金の額"}
+      - {"type": "web", "url": "https://laws.e-gov.go.jp/api/2/law_data/334AC0000000141_20170401_429AC0000000004?response_format=xml", "retrievedAt": "2026-12-04", "sha256": "5d079346916b55d497c4d776284742a3b1eb41302945fb1170271e9fcaee38dc", "locator": "国民年金法 第52条の4第2項（平成29年4月1日の版）", "quote": "保険料納付済期間が三年以上である者の遺族に支給する死亡一時金の額"}
+      - {"type": "web", "url": "https://www.nenkin.go.jp/service/jukyu/seido/sonota-kyufu/1go-dokuji/20140422-01.html", "retrievedAt": "2026-12-04", "sha256": "59cf135c63882b938425a67bdb1bef3ac2283d476e12337a08dfd1d0449ca2b5", "locator": "死亡一時金（日本年金機構）", "quote": "付加保険料を納めた月数が36月以上ある場合は、8,500円が加算されます。"}
+      - {"type": "law", "lawNumber": "昭和三十四年法律第百四十一号", "egovRevisionId": "334AC0000000141_20261001_507AC0000000074"}
+    recordedIn: "2026.13.0"
+    supersededIn: null
+    approval: {"method": "reviewed", "paths": 2, "comparedBy": "claude", "comparedOn": "2026-12-04", "tools": ["e-Gov法令API（条文の XML）", "HTML の本文（公表資料）", "引用と原本の指紋（sha256）の機械照合（非公開の原本の写し）"], "note": "国民年金法52条の4第2項の「三年以上」（平成29年4月・令和8年10月の版）と日本年金機構の案内の「36月以上」で一致。施行日は e-Gov の最初の版より前なので notAfter"}

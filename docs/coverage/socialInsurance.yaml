@@ -206,8 +206,8 @@ entries:
     how: >-
       第1号・第2号・第3号の種別は、働き方と配偶者・扶養の状態から月ごとに導きます（20〜59歳）。第1号の月の保険料を払い、産前産後の免除の月（出産の前の月から4か月）と、
       障害の想定で1・2級の障害基礎年金を受ける月（法定免除）は払いません。制度データに値の無い先の年度は、最後の値に賃金上昇率を掛けて10円単位で延ばします
-      （保険料の改定率の近い値）。免除・猶予・未納の期間は、年金の加入の記録で入れます。
-    keywords: [国民年金保険料, 第1号被保険者, 自営業の年金, 産前産後の免除, 法定免除]
+      （保険料の改定率の近い値）。免除・猶予・未納の期間は、年金の加入の記録で入れます。付加保険料（月400円）を納める人は、その分も同じ行に載せます。
+    keywords: [国民年金保険料, 第1号被保険者, 自営業の年金, 産前産後の免除, 法定免除, 付加保険料]
     rules:
       - 国民年金法87条
     regulation:
@@ -217,7 +217,7 @@ entries:
       - socialInsurance.nationalPension.maternityExemption.months
     rows: [cf.taxSi.pension]
     components:
-      socialInsurance.nationalPension: 4
+      socialInsurance.nationalPension: 5
       pension.category: 8
     related:
       - socialInsurance.dependent
