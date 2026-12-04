@@ -5,11 +5,11 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { StoredHousehold } from "../src/engine/host.ts";
 import { DEMO_HOUSEHOLDS } from "../src/workspace/catalog.ts";
-import { CATEGORY_LATER, HouseholdPanel, copyRequest, defaultCategory, FICTIONAL_CONFIRM, type HouseholdPanelProps } from "../src/workspace/store/HouseholdPanel.tsx";
+import { CATEGORY_LATER, CategoryEditor, HouseholdPanel, copyRequest, defaultCategory, FICTIONAL_CONFIRM, type HouseholdPanelProps } from "../src/workspace/store/HouseholdPanel.tsx";
 import { FIRST_SAMPLE_ID, firstSampleId, SAMPLE_SETS, shownSampleSets } from "../src/workspace/samples/sets.ts";
 import { NO_FEATURES } from "../src/workspace/office/featureCodes.ts";
 import { DEFAULT_FEATURES } from "../src/workspace/office/settings.ts";
-import { categoryText, DEFAULT_CATEGORIES, filterCustomers, filterShelf, guessShape, matchesNumber, matchesSampleName, NO_CATEGORY, OWN_GROUP, ownSampleHeading, reservedSampleNames, sampleNameKey, SAMPLE_TRAITS, shapeText, shelfItems, shelfSections, type ShelfSet } from "../src/workspace/store/numbering.ts";
+import { categoryChangeText, categoryText, DEFAULT_CATEGORIES, filterCustomers, SERIAL_MODE_LATER, SERIAL_MODES, filterShelf, guessShape, matchesNumber, matchesSampleName, NO_CATEGORY, OWN_GROUP, ownSampleHeading, reservedSampleNames, sampleNameKey, SAMPLE_TRAITS, shapeText, shelfItems, shelfSections, type ShelfSet } from "../src/workspace/store/numbering.ts";
 import { modelHousehold } from "./helpers.ts";
 
 const row = (customerNo: string, label: Partial<StoredHousehold> = {}): StoredHousehold => ({ id: customerNo, customerNo, summary: "本人", createdAt: "2026-10-21T00:00:00Z", updatedAt: "2026-10-21T00:00:00Z", updatedBy: null, openBy: [], forks: 0, ...label });
@@ -74,6 +74,75 @@ describe("一覧で番号を探す", () => {
     expect(defaultCategory([])).toBeUndefined();
     // 開発中に保存した M・T・P の区分もそのまま使える（C が無ければ最初の区分）
     expect(defaultCategory([{ code: "M", name: "顧問契約" }, { code: "T", name: "単発相談" }, { code: "P", name: "見込み客" }])).toBe("M");
+  });
+});
+
+describe("区分ごとの通し番号と前の番号（0284）", () => {
+  // 区分ごとに1から: A0001・C0001・B0001。C0042 を A へ移して A0015（前の番号 C0042）、さらに C へ戻して C0043（前の番号 C0042・A0015）
+  const per = [
+    row("A0001", { category: "A", serial: 1 }),
+    row("C0001", { category: "C", serial: 1 }),
+    row("B0001", { category: "B", serial: 1 }),
+    { ...row("A0015", { category: "A", serial: 15, formerNos: ["C0042"] }), id: "moved" },
+    { ...row("C0043", { category: "C", serial: 43, formerNos: ["C0042-1", "A0016"] }), id: "back" },
+    row("K-2019-42", { category: "A", formerNos: ["0042"] }),
+  ];
+  const found = (q: string, cat = "") => filterCustomers(per, q, cat).map((h) => h.customerNo);
+  it("数字だけは、どの区分の同じ通し番号も出す（前の番号を含む）", () => {
+    // 自由な番号（K-2019-42）は番号の一部で探す（今まで通り）
+    expect(found("1")).toEqual(["A0001", "C0001", "B0001", "K-2019-42"]);
+    expect(found("0001")).toEqual(["A0001", "C0001", "B0001"]);
+    expect(found("42")).toEqual(["A0015", "C0043", "K-2019-42"]);
+    expect(found("16")).toEqual(["C0043"]);
+  });
+  it("記号つきはその区分の番号だけ（前の番号も同じ決まり）。番号の一部でも前の番号で探せる", () => {
+    expect(found("A1")).toEqual(["A0001"]);
+    expect(found("c42")).toEqual(["A0015", "C0043"]);
+    expect(found("C0042-1")).toEqual(["C0043"]);
+    expect(found("a16")).toEqual(["C0043"]);
+    expect(found("A42")).toEqual([]);
+    expect(found("2019")).toEqual(["K-2019-42"]);
+    // 区分の絞り込みは今の区分で
+    expect(found("42", "A")).toEqual(["A0015", "K-2019-42"]);
+  });
+  it("「区分を変える」の欄の一文: 区分ごとなら新しい番号と前の番号で探せること。見込みが無ければ「新しい番号になります」", () => {
+    const h = row("C0042", { category: "C", serial: 42 });
+    expect(categoryChangeText(h, "A", "perCategory", { A: "A0015", C: "C0043" })).toBe("番号が C0042 から A0015 に変わります。前の番号でも探せます。");
+    expect(categoryChangeText(h, "A", "perCategory", {})).toBe("新しい番号になります。前の番号でも探せます。");
+    expect(categoryChangeText(h, "C", "perCategory", { C: "C0043" })).toBe("今と同じ区分です（番号は変わりません）");
+    expect(categoryChangeText(h, "A", "shared", undefined)).toBe("記号だけが変わり、通し番号はそのままです");
+    expect(categoryChangeText(h, "A", undefined, undefined)).toBe("記号だけが変わり、通し番号はそのままです");
+    expect(categoryChangeText(row("K-1", { category: "C" }), "A", "perCategory", { A: "A0015" })).toBe("自由な番号は番号を変えず、区分だけを持ちます");
+  });
+  it("初めの「区分を使いますか？」の「使う」: 同じ画面で振り方を選べる（既定は区分をまたいで1本）", () => {
+    const html = renderToString(h(CategoryEditor, { categories: [], inUse: new Set<string>(), initial: CATS.map((c) => ({ code: c.code, name: c.name })), saveLabel: "この区分で始める", serialMode: "shared", onSave: async () => null, onClose: () => undefined }));
+    expect(html).toContain("data-serial-mode");
+    expect(html).toContain("通し番号の振り方");
+    for (const m of SERIAL_MODES) expect(html).toContain(m.label);
+    expect(html).toMatch(/checked[^>]*data-serial-mode-option="shared"|data-serial-mode-option="shared"[^>]*checked/);
+    expect(html).not.toMatch(/checked[^>]*data-serial-mode-option="perCategory"|data-serial-mode-option="perCategory"[^>]*checked/);
+    // 初めの選択では「振り方を変えても…」は出さない
+    expect(html).not.toContain(SERIAL_MODE_LATER);
+    expect(SERIAL_MODES.map((m) => m.mode)).toEqual(["shared", "perCategory"]);
+  });
+  it("区分の設定の画面: 今の振り方を選んだ状態で出し、途中で変えても付いた番号は変わらないと書く。区分が無ければ振り方を出さない", () => {
+    const html = renderToString(h(CategoryEditor, { categories: CATS, inUse: new Set(["A"]), serialMode: "perCategory", onSave: async () => null, onClose: () => undefined }));
+    expect(html).toMatch(/checked[^>]*data-serial-mode-option="perCategory"|data-serial-mode-option="perCategory"[^>]*checked/);
+    expect(html).toContain(SERIAL_MODE_LATER);
+    expect(html).toContain("区分を変えた世帯は、その区分の次の番号に変わります（前の番号でも探せます）。");
+    expect(renderToString(h(CategoryEditor, { categories: [], inUse: new Set<string>(), onSave: async () => null, onClose: () => undefined }))).not.toContain("data-serial-mode");
+  });
+  it("世帯の一覧: 前の番号を番号の下に出す。区分ごとのときは新しく作るの説明と区分の欄に振り方を書く", () => {
+    const base = { status: { state: "ready" as const, firstRun: false, recoveryAcknowledged: true, recoveryVerifiedAt: null, lastOpened: null, deletionsPending: 0, deletionsCompleted: 0 }, unavailable: null, error: null, currentId: null, categories: CATS, shelf: [], currentSample: null, currentShape: null, unsavedTitle: null, onOpen: () => undefined, onCreate: () => undefined, onSaveCurrent: () => undefined, onRename: async () => null, onSetCategory: async () => null, onAssignSerial: async () => null, onMakeSample: async () => null, onSaveCategories: async () => null, onDelete: async () => null, onOpenSample: () => undefined, onCustomerFromSample: () => undefined, onCopySample: () => undefined, onUpdateSample: async () => null, onRecovery: () => undefined, onClose: () => undefined };
+    const html = renderToString(h(HouseholdPanel, { ...base, list: per, serialMode: "perCategory", nextNumbers: { A: "A0017" } }));
+    expect(html).toContain('data-household-former="C0042-1 A0016"');
+    expect(html).toContain("前の番号 C0042-1・A0016");
+    expect(html).toContain("区分ごとの通し番号");
+    expect(html).toContain("（通し番号は区分ごと）");
+    const shared = renderToString(h(HouseholdPanel, { ...base, list: per.slice(0, 3) }));
+    expect(shared).not.toContain("data-household-former");
+    expect(shared).toContain("（通し番号は区分をまたいで1本）");
+    expect(shared).toContain("区分を変えても通し番号はそのままです。");
   });
 });
 

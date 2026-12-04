@@ -18,7 +18,8 @@ use std::sync::Arc;
 use household_store::{
     CategoryEdit, CategorySettings, CreateOptions, CreateRequest, HearingPeek, HouseholdEntry,
     OfficeBackup, OfficeBackupPreview, Opened, OsSecretStore, PreviousGeneration, RenameOutcome,
-    SampleRequest, SampleReset, Saved, SecretStore, Status, Store, StoreError, SystemClock,
+    SampleRequest, SampleReset, Saved, SecretStore, SerialMode, Status, Store, StoreError,
+    SystemClock,
 };
 use tauri::{AppHandle, Manager, Runtime};
 
@@ -364,14 +365,15 @@ pub async fn store_categories(app: AppHandle) -> Result<CategorySettings, String
     blocking(app, |s| s.categories()).await
 }
 
-/// 区分の設定を変える（0033）。空の変更は「区分を使わない」
+/// 区分の設定を変える（0033）。空の変更は「区分を使わない」。`serial_mode` は通し番号の振り方（無ければ今のまま。0284）
 #[tauri::command]
 pub async fn store_set_categories(
     app: AppHandle,
     edits: Vec<CategoryEdit>,
+    serial_mode: Option<SerialMode>,
 ) -> Result<CategorySettings, String> {
     with_ai(app, move |s, ai| {
-        let r = s.set_categories(&edits).map_err(code)?;
+        let r = s.set_categories_with(&edits, serial_mode).map_err(code)?;
         // 区分の記号を付け替えたら、顧客のフォローの要約の区分を合わせる（0248）
         ai.refresh_categories(s);
         Ok(r)

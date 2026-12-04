@@ -29,6 +29,12 @@
 .hh-fictional input { width: 16px; height: 16px; }
 .hh-cats { max-width: 40em; }
 .hh-cat-list input { border: 1.5px solid var(--field); border-radius: 6px; padding: 2px 6px; }
+/* 通し番号の振り方（区分をまたいで1本・区分ごと。0284） */
+.hh-serial-mode { border: 0; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 4px; }
+.hh-serial-mode legend { font-weight: 600; padding: 0; margin-bottom: 2px; }
+.hh-serial-mode label { display: flex; align-items: center; gap: 6px; }
+/* 区分を変える前の番号（一覧の番号の下） */
+.hh-former { margin-top: 2px; }
 .hh-shelf-note { margin: 4px 0 8px; }
 /* 見本の棚の種類の見出し（「ファイナンシアの見本」「自分で作った見本」など。出ている種類が2つ以上のときだけ。0247 の2）: 表の列の見出しより控えめに、上を空けて区切る */
 .hh-shelf .hh-group th { background: none; padding: 14px 8px 4px; font-size: 0.86rem; font-weight: 700; color: var(--ink-2); border-bottom: 1.5px solid var(--line); }

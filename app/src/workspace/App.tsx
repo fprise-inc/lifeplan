@@ -128,7 +128,7 @@ import { dropNotesOnPersist, strippedForPersist, stripNotesBeforeSample } from "
 import { HouseholdPanel, storeMessage, openMessage, copyRequest, defaultCategory, APP_SAMPLE_MEMO_TEXT } from "./store/HouseholdPanel.tsx";
 import { PreviousPanel, offersPrevious } from "./store/PreviousPanel.tsx";
 import { editorsOf, mergeForkBodies, presenceText } from "./store/office.ts";
-import { editedCountsOf, editedVersionOf, guessShape, reservedSampleNames, shapeText, shelfItemOf, shelfItems, type Category, type CategoryEdit, type CategorySettings, type SampleInfo, type SampleOrigin, type SampleRequest, type ShelfItem } from "./store/numbering.ts";
+import { editedCountsOf, editedVersionOf, guessShape, reservedSampleNames, shapeText, shelfItemOf, shelfItems, type Category, type CategoryEdit, type CategorySettings, type SampleInfo, type SampleOrigin, type SampleRequest, type SerialMode, type ShelfItem } from "./store/numbering.ts";
 import { SAMPLE_STALE_TEXT, SampleBand, SampleExistsDialog, SampleResetDialog, SampleSetInitialDialog, type SampleExistsChoice, type SampleResetChoice, type SampleSetInitialChoice } from "./store/SampleDialogs.tsx";
 import { OfficePanel } from "./store/OfficePanel.tsx";
 import { RecoveryPanel, type RecoveryMode } from "./store/RecoveryPanel.tsx";
@@ -571,9 +571,14 @@ export function App() {
   const [categories, setCategories] = useState<Category[]>([]);
   /** 区分を使うかを決めたか（まだなら世帯の一覧で1回だけ聞く。読む前は聞かない） */
   const [categoriesDecided, setCategoriesDecided] = useState(true);
+  /** 通し番号の振り方と、区分ごとのときの各区分の次の番号（0284） */
+  const [serialMode, setSerialMode] = useState<SerialMode>("shared");
+  const [nextNumbers, setNextNumbers] = useState<Record<string, string>>({});
   const applyCategories = useCallback((c: CategorySettings) => {
     setCategories(c.categories);
     setCategoriesDecided(c.decided);
+    setSerialMode(c.serialMode ?? "shared");
+    setNextNumbers(c.nextNumbers ?? {});
   }, []);
   const [storedSamples, setStoredSamples] = useState<StoredHousehold[]>([]);
   /**
@@ -3724,6 +3729,8 @@ export function App() {
               currentId={storedInfo?.id ?? null}
               categories={categories}
               categoriesDecided={categoriesDecided}
+              serialMode={serialMode}
+              nextNumbers={nextNumbers}
               shelf={shelf}
               currentSample={currentSample}
               currentShape={opened !== null ? guessShape(opened.wh.request) : null}
@@ -3745,9 +3752,9 @@ export function App() {
                 if (err === null && storedRef.current?.id === id) await openStored(id).catch(() => undefined);
                 return err;
               }}
-              onSaveCategories={async (edits: CategoryEdit[]) => {
+              onSaveCategories={async (edits: CategoryEdit[], mode?: SerialMode) => {
                 try {
-                  applyCategories(await host.store.setCategories(edits));
+                  applyCategories(await host.store.setCategories(edits, mode));
                   await refreshStore();
                   const sr = storedRef.current;
                   if (sr !== null) {

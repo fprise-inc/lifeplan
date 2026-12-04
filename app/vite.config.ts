@@ -59,7 +59,7 @@ function devHearingFormCsp(): Plugin {
 
 /** 開発用のサーバーの世帯の保存（メモリの中だけ。再起動で消える） */
 type DevSample = { name: string; traits: string[]; family: number; age: number; origin?: { set: string; id: string; rev: number }; group?: string; changed?: boolean };
-type DevLabel = { category?: string; serial?: number; branch?: string; sample?: DevSample; fictional?: boolean };
+type DevLabel = { category?: string; serial?: number; branch?: string; sample?: DevSample; fictional?: boolean; formerNos?: string[] };
 const devStore = {
   /** initial は自分で作った見本の最初の状態（本体の sampleInitial の代わり。本文の文字列。0247 の6） */
   households: new Map<string, { customerNo: string; summary: string; createdAt: string; updatedAt: string; body: string; generation: number; updatedBy?: string | null; openBy?: { name: string; since: string }[]; forks?: number; conflict?: boolean; label: DevLabel; initial?: string }>(),
@@ -67,6 +67,9 @@ const devStore = {
   categories: [] as { code: string; name: string }[],
   categoriesDecided: false,
   nextSerial: 1,
+  /** 通し番号の振り方と区分ごとの次の番号（本体の numbering と同じ決まり。0284） */
+  serialMode: "shared" as "shared" | "perCategory",
+  nextByCategory: {} as Record<string, number>,
   lastOpened: null as string | null,
   acknowledgedAt: null as string | null,
   verifiedAt: null as string | null,
@@ -105,11 +108,31 @@ function devStoreOp(op: string, a: Record<string, string>): { ok: true; value?: 
   const fmt = (code: string | undefined, serial: number, branch?: string) => `${code ?? ""}${String(serial).padStart(4, "0")}${branch !== undefined ? `-${branch}` : ""}`;
   const entry = (id: string, e: NonNullable<typeof h>) => ({ id, customerNo: e.customerNo, summary: e.summary, createdAt: e.createdAt, updatedAt: e.updatedAt, updatedBy: e.updatedBy ?? null, openBy: e.openBy ?? [], forks: e.forks ?? 0, ...e.label });
   const opened = (id: string, e: NonNullable<typeof h>) => ({ id, customerNo: e.customerNo, body: withMeta(e.body, e.customerNo, e.label.sample), readOnly: false, generation: e.generation, savedBy: e.updatedBy ?? null, othersOpen: e.openBy ?? [], ...e.label });
-  const nextSerial = () => {
-    const max = Math.max(0, ...[...s.households.values()].map((e) => e.label.serial ?? 0));
-    s.nextSerial = Math.max(s.nextSerial, max + 1);
+  /** 使った通し番号の最大（code があればその区分だけ。前の番号も数える。0284） */
+  const maxUsed = (code?: string) =>
+    Math.max(
+      0,
+      ...[...s.households.values()].flatMap((e) => [
+        ...(e.label.serial !== undefined && (code === undefined || e.label.category === code) ? [e.label.serial] : []),
+        ...(e.label.formerNos ?? []).flatMap((f) => {
+          const m = /^([A-Z]{0,2})(\d{1,6})(?:-.*)?$/.exec(f);
+          return m !== null && (code === undefined || m[1] === code) ? [Number(m[2])] : [];
+        }),
+      ]),
+    );
+  const perCategory = () => s.serialMode === "perCategory" && s.categories.length > 0;
+  const nextSerial = (code?: string) => {
+    if (perCategory() && code !== undefined) {
+      const n = Math.max(s.nextByCategory[code] ?? 1, maxUsed(code) + 1);
+      s.nextByCategory[code] = n + 1;
+      s.nextSerial = Math.max(s.nextSerial, n + 1);
+      return n;
+    }
+    s.nextSerial = Math.max(s.nextSerial, maxUsed() + 1);
+    if (code !== undefined) s.nextByCategory[code] = Math.max(s.nextByCategory[code] ?? 1, s.nextSerial + 1);
     return s.nextSerial++;
   };
+  const nextNumbers = () => (perCategory() ? Object.fromEntries(s.categories.map((c) => [c.code, fmt(c.code, Math.max(s.nextByCategory[c.code] ?? 1, maxUsed(c.code) + 1))])) : {});
   // 見本の名前の重なり（本体と同じく前後の空白を除き NFC で比べる。使えない名前はアプリのセットの見本の名前。0247 の1）
   const nameKey = (n: string) => n.trim().normalize("NFC");
   const nameTaken = (name: string, reserved: string[], except?: string) =>
@@ -166,7 +189,7 @@ function devStoreOp(op: string, a: Record<string, string>): { ok: true; value?: 
       } else {
         const code = a.category ?? (s.categories.some((c) => c.code === "C") ? "C" : s.categories[0]?.code);
         if (code !== undefined && !s.categories.some((c) => c.code === code)) return { ok: false, code: "E_STORE_CATEGORY" };
-        label = { ...(code !== undefined ? { category: code } : {}), serial: nextSerial() };
+        label = { ...(code !== undefined ? { category: code } : {}), serial: nextSerial(code) };
       }
       // 見本は顧客番号も番号も持たない（表示の番号は空。0247 の1）
       const customerNo = label.sample !== undefined ? "" : fmt(label.category, label.serial as number);
@@ -205,7 +228,7 @@ function devStoreOp(op: string, a: Record<string, string>): { ok: true; value?: 
     case "openPrevious":
       return { ok: false, code: "E_STORE_NO_PREVIOUS" };
     case "categories":
-      return { ok: true, value: { categories: s.categories, decided: s.categoriesDecided } };
+      return { ok: true, value: { categories: s.categories, decided: s.categoriesDecided, ...(perCategory() ? { serialMode: "perCategory", nextNumbers: nextNumbers() } : {}) } };
     case "setCategories": {
       const edits = JSON.parse(a.edits ?? "[]") as { from?: string; code: string; name: string }[];
       if (edits.some((e) => !/^[A-Z]{1,2}$/.test(e.code) || e.name.trim() === "" || e.name.length > 20) || new Set(edits.map((e) => e.code)).size !== edits.length) return { ok: false, code: "E_STORE_CATEGORY" };
@@ -219,14 +242,29 @@ function devStoreOp(op: string, a: Record<string, string>): { ok: true; value?: 
           if (x.label.serial !== undefined) x.customerNo = fmt(e.code, x.label.serial, x.label.branch);
         }
       }
+      if (a.serialMode === "perCategory" && edits.length === 0) return { ok: false, code: "E_STORE_CATEGORY" };
+      for (const e of edits) if (e.from !== undefined && e.from !== e.code && s.nextByCategory[e.from] !== undefined) s.nextByCategory[e.code] = Math.max(s.nextByCategory[e.code] ?? 1, s.nextByCategory[e.from] as number);
       s.categories = edits.map((e) => ({ code: e.code, name: e.name }));
       s.categoriesDecided = true;
-      return { ok: true, value: { categories: s.categories, decided: true } };
+      const mode = edits.length === 0 ? "shared" : a.serialMode === "perCategory" || a.serialMode === "shared" ? a.serialMode : s.serialMode;
+      if (mode === "perCategory" && s.serialMode !== "perCategory") for (const c of s.categories) s.nextByCategory[c.code] = Math.max(s.nextByCategory[c.code] ?? 1, maxUsed(c.code) + 1);
+      if (mode === "shared") s.nextSerial = Math.max(s.nextSerial, maxUsed() + 1);
+      s.serialMode = mode;
+      return { ok: true, value: { categories: s.categories, decided: true, ...(perCategory() ? { serialMode: "perCategory", nextNumbers: nextNumbers() } : {}) } };
     }
     case "setCategory":
       if (h === undefined) return { ok: false, code: "E_STORE_UNKNOWN_HOUSEHOLD" };
       if (h.label.sample !== undefined) return { ok: false, code: "E_STORE_SAMPLE" };
       if (!s.categories.some((c) => c.code === a.category)) return { ok: false, code: "E_STORE_CATEGORY" };
+      // 区分ごとの通し番号では、新しい区分の次の番号を振り直し、前の番号を残す（0284）
+      if (perCategory() && h.label.serial !== undefined && h.label.category !== a.category) {
+        const former = [...(h.label.formerNos ?? []).filter((x) => x !== h.customerNo), h.customerNo].slice(-10);
+        const { branch: _branch, ...rest } = h.label;
+        void _branch;
+        h.label = { ...rest, category: a.category, serial: nextSerial(a.category), formerNos: former };
+        h.customerNo = fmt(a.category as string, h.label.serial as number);
+        return { ok: true, value: { customerNo: h.customerNo, duplicate: false } };
+      }
       h.label.category = a.category;
       if (h.label.serial !== undefined) h.customerNo = fmt(a.category as string, h.label.serial, h.label.branch);
       return { ok: true, value: { customerNo: h.customerNo, duplicate: false } };
@@ -235,7 +273,7 @@ function devStoreOp(op: string, a: Record<string, string>): { ok: true; value?: 
       if (h.label.sample !== undefined) return { ok: false, code: "E_STORE_SAMPLE" };
       if (h.label.serial === undefined) {
         const code = h.label.category !== undefined && s.categories.some((c) => c.code === h.label.category) ? h.label.category : s.categories.some((c) => c.code === "C") ? "C" : s.categories[0]?.code;
-        h.label = { ...(code !== undefined ? { category: code } : {}), serial: nextSerial() };
+        h.label = { ...(code !== undefined ? { category: code } : {}), serial: nextSerial(code), ...(h.label.formerNos !== undefined ? { formerNos: h.label.formerNos } : {}) };
         h.customerNo = fmt(code, h.label.serial as number);
       }
       return { ok: true, value: { customerNo: h.customerNo, duplicate: false } };
@@ -324,11 +362,12 @@ function devStoreOp(op: string, a: Record<string, string>): { ok: true; value?: 
       const known = m !== null && (m[1] === "" ? s.categories.length === 0 : s.categories.some((x) => x.code === m[1]));
       if (m !== null && known && Number(m[2]) > 0) {
         const code = m[1] === "" ? undefined : m[1];
-        h.label = { ...(code !== undefined ? { category: code } : {}), serial: Number(m[2]), ...(m[3] !== undefined ? { branch: m[3] } : {}) };
+        h.label = { ...(code !== undefined ? { category: code } : {}), serial: Number(m[2]), ...(m[3] !== undefined ? { branch: m[3] } : {}), ...(h.label.formerNos !== undefined ? { formerNos: h.label.formerNos } : {}) };
         h.customerNo = fmt(code, Number(m[2]), m[3]);
         s.nextSerial = Math.max(s.nextSerial, Number(m[2]) + 1);
+        if (code !== undefined) s.nextByCategory[code] = Math.max(s.nextByCategory[code] ?? 1, Number(m[2]) + 1);
       } else {
-        h.label = h.label.category !== undefined ? { category: h.label.category } : {};
+        h.label = { ...(h.label.category !== undefined ? { category: h.label.category } : {}), ...(h.label.formerNos !== undefined ? { formerNos: h.label.formerNos } : {}) };
         h.customerNo = c;
       }
       return { ok: true, value: { customerNo: h.customerNo, duplicate: [...s.households.entries()].some(([k, e]) => k !== a.id && e.label.sample === undefined && (e.customerNo === h.customerNo || (h.label.serial !== undefined && e.label.serial === h.label.serial && e.label.branch === h.label.branch))) } };

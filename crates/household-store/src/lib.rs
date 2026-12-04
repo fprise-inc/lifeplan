@@ -34,6 +34,7 @@ pub mod vault;
 
 pub use numbering::{
     Category, CategoryEdit, CategorySettings, Label, SampleInfo, SampleOrigin, SampleRequest,
+    SerialMode,
 };
 pub use office::Author;
 pub use secret::{MemorySecretStore, SecretStore};

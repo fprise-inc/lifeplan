@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use household_store::{
     crypto, CategoryEdit, Clock, CreateOptions, CreateRequest, MemorySecretStore, SampleRequest,
-    Store, StoreError,
+    SerialMode, Store, StoreError,
 };
 
 #[derive(Clone)]
@@ -763,4 +763,260 @@ fn fictional_mark_travels_on_the_shared_card() {
     assert!(on_b(&f.id).label.fictional);
     assert!(b.make_client(&f.id).unwrap());
     assert!(!a.list().unwrap().iter().any(|e| e.label.fictional));
+}
+
+// ---- 区分ごとの通し番号（0284） ----
+
+fn abc() -> Vec<CategoryEdit> {
+    vec![
+        edit(None, "A", "顧問契約"),
+        edit(None, "B", "単発相談"),
+        edit(None, "C", "見込み客"),
+    ]
+}
+
+/// 今の区分のまま、振り方だけを変える
+fn keep(store: &Store) -> Vec<CategoryEdit> {
+    store
+        .categories()
+        .unwrap()
+        .categories
+        .into_iter()
+        .map(|c| edit(Some(&c.code), &c.code, &c.name))
+        .collect()
+}
+
+fn entry(store: &Store, id: &str) -> household_store::HouseholdEntry {
+    store
+        .list()
+        .unwrap()
+        .into_iter()
+        .find(|e| e.id == id)
+        .unwrap()
+}
+
+#[test]
+fn per_category_serials() {
+    let base = Base::new();
+    let s = base.store("pc");
+    s.status().unwrap();
+    // 区分を使わない形には区分ごとは選べない
+    assert_eq!(
+        s.set_categories_with(&[], Some(SerialMode::PerCategory))
+            .err(),
+        Some(StoreError::CATEGORY)
+    );
+    assert!(!s.categories().unwrap().decided);
+    // 初めの「区分を使いますか？」で、区分ごとに1から振る形を選ぶ
+    let st = s
+        .set_categories_with(&abc(), Some(SerialMode::PerCategory))
+        .unwrap();
+    assert_eq!(st.serial_mode, SerialMode::PerCategory);
+    let a1 = with(&s, Some("A"));
+    let a2 = with(&s, Some("A"));
+    let c1 = with(&s, None);
+    let b1 = with(&s, Some("B"));
+    assert_eq!(
+        [&a1, &a2, &c1, &b1].map(|o| o.customer_no.as_str()),
+        ["A0001", "A0002", "C0001", "B0001"]
+    );
+    // 区分の設定は振り方と、各区分の次の番号（確定しない）を返す
+    let st = s.categories().unwrap();
+    assert_eq!(st.serial_mode, SerialMode::PerCategory);
+    assert_eq!(st.next_numbers["A"], "A0003");
+    assert_eq!(st.next_numbers["B"], "B0002");
+    assert_eq!(st.next_numbers["C"], "C0002");
+    // 消した番号は使い回さない（区分ごとに同じ）
+    s.delete(&a2.id, "A0002").unwrap();
+    assert_eq!(with(&s, Some("A")).customer_no, "A0003");
+    // 手で先の番号を入れたら、その区分だけその先から
+    assert_eq!(s.rename(&c1.id, "C42").unwrap().customer_no, "C0042");
+    assert_eq!(with(&s, Some("C")).customer_no, "C0043");
+    assert_eq!(with(&s, Some("B")).customer_no, "B0002");
+    // A0001 と C0001 は別の番号（同じ番号の知らせを出さない）。同じ区分の同じ番号は知らせる
+    let r = s.rename(&b1.id, "C1").unwrap();
+    assert!(!r.duplicate);
+    let r = s.rename(&b1.id, "A1").unwrap();
+    assert!(r.duplicate);
+}
+
+#[test]
+fn changing_category_renumbers_and_keeps_former_numbers() {
+    let base = Base::new();
+    let s = base.store("pc");
+    s.status().unwrap();
+    s.set_categories_with(&abc(), Some(SerialMode::PerCategory))
+        .unwrap();
+    for _ in 0..14 {
+        with(&s, Some("A"));
+    }
+    let x = with(&s, Some("C"));
+    s.rename(&x.id, "C0042").unwrap();
+    // 確定前に新しい番号を見せる
+    assert_eq!(s.categories().unwrap().next_numbers["A"], "A0015");
+    // 区分を変えると、新しい区分の次の番号を振り直し、前の番号を残す
+    let r = s.set_category(&x.id, "A").unwrap();
+    assert_eq!(r.customer_no, "A0015");
+    let e = entry(&s, &x.id);
+    assert_eq!(e.label.category.as_deref(), Some("A"));
+    assert_eq!(e.label.serial, Some(15));
+    assert_eq!(e.label.former_nos, ["C0042"]);
+    // 同じ区分を選んでも番号は変わらない
+    assert_eq!(s.set_category(&x.id, "A").unwrap().customer_no, "A0015");
+    assert_eq!(entry(&s, &x.id).label.former_nos, ["C0042"]);
+    // 戻すときは元の番号ではなく新しい番号。前の番号の並びに両方残り、重ならない
+    let r = s.set_category(&x.id, "C").unwrap();
+    assert_eq!(r.customer_no, "C0043");
+    assert_eq!(entry(&s, &x.id).label.former_nos, ["C0042", "A0015"]);
+    // 前の番号は使い回さない（C0042 も A0015 も、ほかの世帯に振らない）
+    assert_eq!(with(&s, Some("A")).customer_no, "A0016");
+    assert_eq!(with(&s, Some("C")).customer_no, "C0044");
+    // もう一度 A へ: A0017。A0015 は前の番号の並びの後ろへ（同じ番号は1つ）
+    s.set_category(&x.id, "A").unwrap();
+    s.set_category(&x.id, "C").unwrap();
+    let e = entry(&s, &x.id);
+    assert_eq!(e.customer_no, "C0045");
+    assert_eq!(e.label.former_nos, ["C0042", "A0015", "C0043", "A0017"]);
+    // 枝番の世帯は、新しい番号に枝番を付けない（前の番号には残る）
+    let y = with(&s, Some("C"));
+    s.rename(&y.id, "C0042-1").unwrap();
+    let r = s.set_category(&y.id, "B").unwrap();
+    assert_eq!(r.customer_no, "B0001");
+    assert_eq!(entry(&s, &y.id).label.former_nos, ["C0042-1"]);
+    // 自由な番号は番号を変えない（区分だけを持つ）
+    let z = with(&s, Some("C"));
+    s.rename(&z.id, "K-2019-42").unwrap();
+    assert_eq!(s.set_category(&z.id, "A").unwrap().customer_no, "K-2019-42");
+    assert!(entry(&s, &z.id).label.former_nos.is_empty());
+    // 通し番号を付けると、その区分の次の番号
+    assert_eq!(s.assign_serial(&z.id).unwrap().customer_no, "A0018");
+    // 前の番号の並びは番号を変えても残る（顧客番号を変える・通し番号を付けるでは足さない）
+    s.rename(&x.id, "C0099").unwrap();
+    assert_eq!(entry(&s, &x.id).label.former_nos.len(), 4);
+}
+
+#[test]
+fn shared_mode_still_changes_only_the_code() {
+    let base = Base::new();
+    let s = base.store("pc");
+    s.status().unwrap();
+    use_categories(&s);
+    assert_eq!(s.categories().unwrap().serial_mode, SerialMode::Shared);
+    assert!(s.categories().unwrap().next_numbers.is_empty());
+    let x = with(&s, Some("C"));
+    let r = s.set_category(&x.id, "A").unwrap();
+    assert_eq!(r.customer_no, "A0001");
+    assert!(entry(&s, &x.id).label.former_nos.is_empty());
+}
+
+#[test]
+fn switching_serial_mode_keeps_numbers() {
+    let base = Base::new();
+    let s = base.store("pc");
+    s.status().unwrap();
+    use_categories(&s);
+    // 区分をまたいで1本: C0001 A0002 C0003（C0003 は消す）
+    let c1 = with(&s, Some("C"));
+    let a2 = with(&s, Some("A"));
+    let c3 = with(&s, Some("C"));
+    s.delete(&c3.id, "C0003").unwrap();
+    // 区分ごとに切り替えても、付いた番号は変えない。各区分の次の番号は、その区分で使った一番大きい番号の次（消した番号も数える。
+    // 使っていなければ 1）
+    let st = s
+        .set_categories_with(&keep(&s), Some(SerialMode::PerCategory))
+        .unwrap();
+    assert_eq!(st.serial_mode, SerialMode::PerCategory);
+    assert_eq!(nos(&s), ["A0002", "C0001"]);
+    assert_eq!(st.next_numbers["A"], "A0003");
+    assert_eq!(st.next_numbers["B"], "B0001");
+    assert_eq!(st.next_numbers["C"], "C0004");
+    assert_eq!(with(&s, Some("B")).customer_no, "B0001");
+    assert_eq!(with(&s, Some("A")).customer_no, "A0003");
+    // 区分を変えて前の番号を作る（C0001 → A0004）
+    assert_eq!(s.set_category(&c1.id, "A").unwrap().customer_no, "A0004");
+    // 区分をまたいで1本に戻しても付け替えない。次は全体で使った一番大きい番号の次
+    s.set_categories_with(&keep(&s), Some(SerialMode::Shared))
+        .unwrap();
+    assert_eq!(nos(&s), ["A0002", "A0003", "A0004", "B0001"]);
+    assert_eq!(with(&s, Some("C")).customer_no, "C0005");
+    // 前の番号はそのまま探せる（一覧の欄に残る）
+    assert_eq!(entry(&s, &c1.id).label.former_nos, ["C0001"]);
+    // 振り方を書かない（None）と今のまま
+    let st = s.set_categories(&keep(&s)).unwrap();
+    assert_eq!(st.serial_mode, SerialMode::Shared);
+    let _ = a2;
+}
+
+#[test]
+fn renaming_a_code_carries_its_next_number() {
+    let base = Base::new();
+    let s = base.store("pc");
+    s.status().unwrap();
+    s.set_categories_with(&abc(), Some(SerialMode::PerCategory))
+        .unwrap();
+    with(&s, Some("A"));
+    let a2 = with(&s, Some("A"));
+    s.delete(&a2.id, "A0002").unwrap();
+    // A を K に付け替えると、K は A の次の番号を引き継ぐ（消した A0002 も使い回さない）
+    s.set_categories(&[
+        edit(Some("A"), "K", "顧問契約"),
+        edit(Some("B"), "B", "単発相談"),
+        edit(Some("C"), "C", "見込み客"),
+    ])
+    .unwrap();
+    assert_eq!(nos(&s), ["K0001"]);
+    assert_eq!(with(&s, Some("K")).customer_no, "K0003");
+    // 区分をすべて消す（使わない形）と、区分をまたいで1本に戻る
+    let base2 = Base::new();
+    let t = base2.store("pc");
+    t.status().unwrap();
+    t.set_categories_with(&abc(), Some(SerialMode::PerCategory))
+        .unwrap();
+    let st = t.set_categories(&[]).unwrap();
+    assert_eq!(st.serial_mode, SerialMode::Shared);
+    assert_eq!(t.create(req()).unwrap().customer_no, "0001");
+}
+
+#[test]
+fn office_shares_serial_mode_and_former_numbers() {
+    let base = Base::new();
+    let folder = base.0.join("共有フォルダ");
+    std::fs::create_dir_all(&folder).unwrap();
+    let a = base.store("a");
+    let b = base.store("b");
+    a.status().unwrap();
+    a.set_categories_with(&abc(), Some(SerialMode::PerCategory))
+        .unwrap();
+    let before = with(&a, Some("C"));
+    assert_eq!(before.customer_no, "C0001");
+    a.office_start(&folder, "担当A", true, &[]).unwrap();
+    a.acknowledge_recovery().unwrap();
+    b.status().unwrap();
+    let st = b.office_join(&folder, "担当B", true, &[]).unwrap();
+    let fp = st.my_fingerprint.unwrap();
+    let rq = a.office_status().unwrap().requests;
+    a.office_approve(&rq[0].request_id, &fp).unwrap();
+    assert_eq!(b.office_status().unwrap().state, "member");
+    // 振り方は名簿にあり、加わった PC も区分ごと（B の PC は区分をまたいで1本のまま決めていなかった）
+    assert_eq!(b.categories().unwrap().serial_mode, SerialMode::PerCategory);
+    // 区分ごとの次の番号は事務所全体で1つ
+    assert_eq!(b.create(req()).unwrap().customer_no, "C0002");
+    assert_eq!(with(&a, Some("A")).customer_no, "A0001");
+    assert_eq!(with(&b, Some("A")).customer_no, "A0002");
+    // 振った後すぐ消した番号も、名簿の次の番号でほかの PC が使い回さない
+    let gone = with(&b, Some("B"));
+    assert_eq!(gone.customer_no, "B0001");
+    b.delete(&gone.id, "B0001").unwrap();
+    assert_eq!(with(&a, Some("B")).customer_no, "B0002");
+    // 区分を変えた前の番号は一覧の欄のファイルに載り、ほかの PC の一覧にも出る
+    assert_eq!(
+        b.set_category(&before.id, "A").unwrap().customer_no,
+        "A0003"
+    );
+    assert_eq!(entry(&a, &before.id).label.former_nos, ["C0001"]);
+    // 振り方を変えると名簿に書き、事務所の全員が同じ振り方になる（付いた番号は変えない）
+    b.set_categories_with(&keep(&b), Some(SerialMode::Shared))
+        .unwrap();
+    assert_eq!(a.categories().unwrap().serial_mode, SerialMode::Shared);
+    assert_eq!(with(&a, Some("C")).customer_no, "C0004");
 }

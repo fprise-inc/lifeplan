@@ -172,7 +172,14 @@ export interface Category {
 export interface CategorySettings {
   categories: Category[];
   decided: boolean;
+  /** 通し番号の振り方（無ければ shared＝区分をまたいで1本。区分を使わないときも shared。0284） */
+  serialMode?: SerialMode;
+  /** 区分ごとの通し番号のときだけ: 区分の記号 → その区分で次に振る番号（例 A0015。確定しない。「区分を変える」の確認に出す） */
+  nextNumbers?: Record<string, string>;
 }
+
+/** 通し番号の振り方（shared＝区分をまたいで1本〔C0001 の次は A0002〕・perCategory＝区分ごとに1から。0284） */
+export type SerialMode = "shared" | "perCategory";
 
 /** 区分の設定の変更の1行（from は今の記号。新しく足す区分は無し） */
 export interface CategoryEdit {
@@ -235,6 +242,8 @@ export interface NumberLabel {
   sample?: SampleInfo;
   /** 架空の世帯（AIの候補から「架空」として作った世帯。本体だけが付け、外すのは「お客さまの世帯にする」だけ）。無ければお客さまの世帯 */
   fictional?: boolean;
+  /** 前の番号（区分ごとの通し番号で区分を変えたときに残る、前の表示の番号。古い順。一覧で探すときに出る。0284） */
+  formerNos?: string[];
 }
 
 /** 保存の状態（本体の household-store の Status） */
@@ -631,7 +640,7 @@ export interface StoreHost {
   sampleSetInitial(id: string): Promise<StoreSaved>;
   categories(): Promise<CategorySettings>;
   /** 区分の設定を変える（空は「区分を使わない」。初めの「区分を使いますか？」の答えもこれで書く） */
-  setCategories(edits: CategoryEdit[]): Promise<CategorySettings>;
+  setCategories(edits: CategoryEdit[], serialMode?: SerialMode): Promise<CategorySettings>;
 }
 
 // ---- AI接続口（0014・0015）。画面には鍵もパスも渡らない（接続の設定の文面は場所を伏せたもの） ----
@@ -1296,7 +1305,7 @@ export function tauriHost(): HostApi {
       sampleReset: (id) => invoke<SampleResetOutcome>("store_sample_reset", { id }),
       sampleSetInitial: (id) => invoke<StoreSaved>("store_sample_set_initial", { id }),
       categories: () => invoke<CategorySettings>("store_categories"),
-      setCategories: (edits) => invoke<CategorySettings>("store_set_categories", { edits }),
+      setCategories: (edits, serialMode) => invoke<CategorySettings>("store_set_categories", { edits, serialMode: serialMode ?? null }),
     },
     office: {
       status: () => invoke<OfficeStatus>("office_status"),
@@ -1593,7 +1602,7 @@ export function devBrowserHost(engine: WebEngine): HostApi {
       sampleReset: async (id) => devJson<SampleResetOutcome>(await devStore("sampleReset", { id })),
       sampleSetInitial: async (id) => devJson<StoreSaved>(await devStore("sampleSetInitial", { id })),
       categories: async () => devJson<CategorySettings>(await devStore("categories")),
-      setCategories: async (edits) => devJson<CategorySettings>(await devStore("setCategories", { edits: JSON.stringify(edits) })),
+      setCategories: async (edits, serialMode) => devJson<CategorySettings>(await devStore("setCategories", { edits: JSON.stringify(edits), ...(serialMode !== undefined ? { serialMode } : {}) })),
     },
     // 事務所での共有: 開発用のサーバーのメモリの中の代わり（フォルダのダイアログは出さず、架空の共有フォルダを選んだことにする）
     office: {

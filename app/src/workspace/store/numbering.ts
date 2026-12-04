@@ -1,9 +1,9 @@
 // 顧客番号の区分と通し番号・見本の棚（0033・0247）。番号を振る・変えるのは本体（household-store）で、画面は一覧の探し方・絞り込みを持つ。
 // 見本は番号を持たない（名前・家族の形・本人の年代・項目で探す。0247 の1）
-import type { Category, NumberLabel } from "../../engine/host.ts";
+import type { Category, NumberLabel, SerialMode } from "../../engine/host.ts";
 import type { EngineRequest } from "../../engine/types.ts";
 
-export type { Category, CategoryEdit, CategorySettings, NumberLabel, SampleInfo, SampleOrigin, SampleRequest } from "../../engine/host.ts";
+export type { Category, CategoryEdit, CategorySettings, NumberLabel, SampleInfo, SampleOrigin, SampleRequest, SerialMode } from "../../engine/host.ts";
 
 export const CATEGORY_CODE = /^[A-Z]{1,2}$/;
 
@@ -46,12 +46,24 @@ function structured(q: string): { code: string; serial: number; branch: string |
 }
 
 /**
- * 一覧で番号を探す: 数字だけ（「0042」「42」）なら通し番号で（枝番の世帯も出す。区分を使わない番号 0042 も同じ）、区分の記号つき（「A42」「a0042-1」）なら
- * 区分と通し番号で、それ以外は番号の一部で探す（自由な番号は数字だけでも一部で探す）
+ * 一覧で番号を探す: 数字だけ（「0042」「42」）なら通し番号で（枝番の世帯も出す。区分を使わない番号 0042 も同じ。区分ごとの通し番号では、
+ * どの区分の 42 も出す）、区分の記号つき（「A42」「a0042-1」）なら区分と通し番号で、それ以外は番号の一部で探す（自由な番号は数字だけでも一部で探す）。
+ * 前の番号（区分ごとの通し番号で区分を変える前の番号。0284）でも同じ決まりで探す
  */
 export function matchesNumber(h: { customerNo: string } & NumberLabel, query: string): boolean {
   const q = query.trim();
   if (q === "") return true;
+  return matchesNow(h, q) || (h.formerNos ?? []).some((no) => matchesNow(formerLabel(no), q));
+}
+
+/** 前の番号を番号の中身に読み直す（区分の記号＋通し番号[-枝番]の形。区分を使わない番号 0042 も。ほかは番号の一部で探す） */
+function formerLabel(no: string): { customerNo: string } & NumberLabel {
+  const m = /^([A-Z]{0,2})(\d{1,6})(?:-(\d{1,2}|C))?$/.exec(no);
+  if (m === null || Number(m[2]) === 0) return { customerNo: no };
+  return { customerNo: no, ...(m[1] !== "" ? { category: m[1] as string } : {}), serial: Number(m[2]), ...(m[3] !== undefined ? { branch: m[3] as string } : {}) };
+}
+
+function matchesNow(h: { customerNo: string } & NumberLabel, q: string): boolean {
   if (/^\d+$/.test(q)) {
     if (h.serial !== undefined) return h.serial === Number(q);
     return h.customerNo.includes(q);
@@ -59,6 +71,27 @@ export function matchesNumber(h: { customerNo: string } & NumberLabel, query: st
   const s = structured(q);
   if (s !== null && h.serial !== undefined) return h.category === s.code && h.serial === s.serial && (s.branch === null || h.branch === s.branch);
   return h.customerNo.toUpperCase().includes(q.toUpperCase());
+}
+
+/** 通し番号の振り方の選び方（区分の設定の画面と、初めの「区分を使いますか？」。0284） */
+export const SERIAL_MODES: readonly { mode: SerialMode; label: string }[] = [
+  { mode: "shared", label: "区分をまたいで1本（例 C0001 の次は A0002）" },
+  { mode: "perCategory", label: "区分ごとに1から（例 A0001・B0001・C0001）" },
+];
+
+/** 振り方を途中で変えるときの一文 */
+export const SERIAL_MODE_LATER = "振り方を変えても、すでに付いた番号は変わりません。";
+
+/**
+ * 「区分を変える」の欄の一文（0033・0284）: 区分をまたいで1本なら記号だけが変わる。区分ごとなら新しい区分の次の番号に変わり、前の番号でも探せる
+ * （次の番号 next は確定前の見込み。分からなければ「新しい番号になります」）。自由な番号は番号を変えない
+ */
+export function categoryChangeText(h: { customerNo: string } & NumberLabel, to: string, mode: SerialMode | undefined, next: Readonly<Record<string, string>> | undefined): string {
+  if (h.serial === undefined) return "自由な番号は番号を変えず、区分だけを持ちます";
+  if (to === h.category) return "今と同じ区分です（番号は変わりません）";
+  if (mode !== "perCategory") return "記号だけが変わり、通し番号はそのままです";
+  const no = next?.[to];
+  return no !== undefined ? `番号が ${h.customerNo} から ${no} に変わります。前の番号でも探せます。` : "新しい番号になります。前の番号でも探せます。";
 }
 
 /** 区分の絞り込み: "" はすべて、"-" は区分なし */

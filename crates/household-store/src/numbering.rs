@@ -34,6 +34,58 @@ pub const MAX_TRAIT: usize = 12;
 pub const MAX_ORIGIN_ID: usize = 64;
 /// FP が名前を付けた見本のグループの名前の長さの上限（文字。0247 の追記 2026-11-26）
 pub const MAX_SAMPLE_GROUP: usize = 40;
+/// 世帯に残す前の番号の数の上限（区分ごとの通し番号で区分を変えたときに残す。古い番号から消す。0284）
+pub const MAX_FORMER_NOS: usize = 10;
+
+/// 通し番号の振り方（0284）。`shared` は区分をまたいで1本（`C0001` の次は `A0002`。既定。欄の無い古いデータもこれ）、
+/// `perCategory` は区分ごとに1から（`A0001`・`B0001`・`C0001`）。区分を使わない事務所では `shared` だけ（区分なしの番号は1本）
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SerialMode {
+    #[default]
+    Shared,
+    PerCategory,
+}
+
+impl SerialMode {
+    pub fn is_shared(&self) -> bool {
+        *self == SerialMode::Shared
+    }
+}
+
+/// 前の番号の並びに足す（同じ番号は1つにして後ろへ。上限を超えたら古い番号から消す。0284）
+pub fn push_former(list: &mut Vec<String>, no: &str) {
+    if no.is_empty() {
+        return;
+    }
+    list.retain(|x| x != no);
+    list.push(no.to_owned());
+    if list.len() > MAX_FORMER_NOS {
+        let extra = list.len() - MAX_FORMER_NOS;
+        list.drain(..extra);
+    }
+}
+
+/// 表示の番号を区分の記号と通し番号に分ける（区分の一覧を見ない。前の番号から「その区分で使った番号」を数えるため。0284）。
+/// `A0042`・`AK0042-1`・`0042` の形だけ読む（自由な番号は None）
+pub fn split_no(s: &str) -> Option<(String, u32)> {
+    let main = match s.split_once('-') {
+        Some((m, b)) if valid_branch(b) => m,
+        Some(_) => return None,
+        None => s,
+    };
+    let split = main.find(|c: char| c.is_ascii_digit())?;
+    let (code, digits) = main.split_at(split);
+    if !(code.is_empty() || valid_code(code))
+        || digits.is_empty()
+        || digits.len() > 6
+        || !digits.bytes().all(|c| c.is_ascii_digit())
+    {
+        return None;
+    }
+    let serial: u32 = digits.parse().ok()?;
+    (serial > 0).then(|| (code.to_owned(), serial))
+}
 
 /// 区分（記号と名前）
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -198,6 +250,10 @@ pub struct Label {
     /// 見本には付けない。欄の無い札・事務所データはお客さまの世帯
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fictional: bool,
+    /// 前の番号（区分ごとの通し番号で区分を変えて番号が変わったときに、前の表示の番号を古い順に残す。最大 [`MAX_FORMER_NOS`]。
+    /// 一覧で番号を探すときに出る。AI には渡さない。欄の無い一覧の欄・事務所データは無し。0284）
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub former_nos: Vec<String>,
 }
 
 impl Label {
@@ -221,6 +277,13 @@ impl Label {
 pub struct CategorySettings {
     pub categories: Vec<Category>,
     pub decided: bool,
+    /// 通し番号の振り方（区分を使わないときは `shared`。`shared` は書かない〔前の版の答えと同じ形〕。0284）
+    #[serde(skip_serializing_if = "SerialMode::is_shared")]
+    pub serial_mode: SerialMode,
+    /// 区分ごとの通し番号のときだけ: 区分の記号 → その区分で次に振る番号の表示（例 `A0015`。「区分を変える」の確認に出す。
+    /// 確定はしない。ほかの PC が先に振れば変わる）
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub next_numbers: std::collections::BTreeMap<String, String>,
 }
 
 /// 区分の記号の書式（英大文字1〜2字）
@@ -594,6 +657,38 @@ mod tests {
     }
 
     #[test]
+    fn former_numbers_and_split() {
+        // 前の番号の並び（0284）: 同じ番号は1つにして後ろへ、上限を超えたら古い番号から消す
+        let mut v = vec![];
+        push_former(&mut v, "C0042");
+        push_former(&mut v, "A0015");
+        push_former(&mut v, "C0042");
+        assert_eq!(v, ["A0015", "C0042"]);
+        push_former(&mut v, "");
+        assert_eq!(v.len(), 2);
+        for i in 1..=MAX_FORMER_NOS as u32 + 3 {
+            push_former(&mut v, &format_no("B", i, None));
+        }
+        assert_eq!(v.len(), MAX_FORMER_NOS);
+        assert_eq!(v.last().map(String::as_str), Some("B0013"));
+        assert!(!v.contains(&"C0042".to_owned()));
+        // 表示の番号を記号と通し番号に分ける（区分の一覧を見ない）
+        assert_eq!(split_no("C0042"), Some(("C".into(), 42)));
+        assert_eq!(split_no("AK0042-1"), Some(("AK".into(), 42)));
+        assert_eq!(split_no("0042-C"), Some(("".into(), 42)));
+        for bad in ["K-2019-42", "A0000", "a0042", "ABC1", "A0042-X", "山田", ""] {
+            assert_eq!(split_no(bad), None, "{bad}");
+        }
+        // 欄の無い一覧の欄は前の番号なし・振り方は区分をまたいで1本
+        assert!(Label::default().former_nos.is_empty());
+        assert_eq!(SerialMode::default(), SerialMode::Shared);
+        assert_eq!(
+            serde_json::to_value(SerialMode::PerCategory).unwrap(),
+            "perCategory"
+        );
+    }
+
+    #[test]
     fn old_sample_numbers_are_read_only_for_migration() {
         assert_eq!(parse_sample_no("3-4-01"), Some((3, 4, 1)));
         assert_eq!(parse_sample_no("5-7-10"), Some((5, 7, 10)));
@@ -888,6 +983,7 @@ mod tests {
             branch: Some("C".into()),
             sample: None,
             fictional: false,
+            former_nos: vec![],
         };
         assert_eq!(s.display().as_deref(), Some("A0042-C"));
         assert_eq!(

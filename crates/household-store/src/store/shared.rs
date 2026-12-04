@@ -1370,6 +1370,15 @@ impl Store {
                 .numbering
                 .decided
                 .then(|| s.data.numbering.categories.clone()),
+            // 通し番号の振り方と区分ごとの次の番号も、始めた PC の設定を事務所の設定にする（0284）
+            serial_mode: s
+                .data
+                .numbering
+                .decided
+                .then_some(s.data.numbering.serial_mode),
+            next_by_category: (s.data.numbering.decided
+                && !s.data.numbering.next_by_category.is_empty())
+            .then(|| s.data.numbering.next_by_category.clone()),
             updated_at: at.clone(),
             updated_by: Some(member_id.clone()),
             extra: Default::default(),
