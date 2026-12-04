@@ -3844,7 +3844,6 @@ export function App() {
         <ScreenBoundary
           scope="tab"
           resetKey={`${tab}:${storedInfo?.id ?? opened?.demo?.title ?? ""}:${closed ? "closed" : ""}:${work.sel}`}
-          onFeedback={() => setFeedbackOpen(true)}
           other={tab !== "main" && opened !== null ? { label: "結果の画面へ", onClick: () => setTab("main") } : tab !== "input" && opened !== null ? { label: "入力の画面へ", onClick: () => setTab("input") } : null}
         >
         {closed && opened === null ? (

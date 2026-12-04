@@ -1,5 +1,5 @@
 // 画面の表示のエラーの受け止め（0234 の追記 2026-12-04）: 描画の途中の例外で画面が消えたまま止まらないよう、上のタブの中身と画面全体で
-// 受け止めて、「この画面でエラーが起きました」の文・もう一度表示する・ほかの画面へ・報告する手段を出し、エラーの記録に1回だけ残す
+// 受け止めて、「この画面でエラーが起きました」の文・もう一度表示する・ほかの画面へ移る手段と、報告の仕方を出し、エラーの記録に1回だけ残す
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { options } from "preact";
@@ -35,15 +35,16 @@ describe("画面の表示のエラーの受け止め", () => {
 
   it("タブの中身の例外: 画面を消さずに文と手段を出し、記録に1回だけ「画面の表示」で残す", () => {
     const html = renderToString(
-      <ScreenBoundary scope="tab" onFeedback={() => undefined} other={{ label: "結果の画面へ", onClick: () => undefined }}>
+      <ScreenBoundary scope="tab" other={{ label: "結果の画面へ", onClick: () => undefined }}>
         <Broken />
       </ScreenBoundary>,
     );
     expect(html).toContain(SCREEN_ERROR_TEXT.tabTitle);
-    expect(html).toContain("AI に「何が起きたか調べて」と聞くか、「要望・不具合を送る」から報告できます");
+    expect(html).toContain("AI に「何が起きたか調べて」と聞くか、FP のメニューの「要望・不具合を送る」から報告できます");
     expect(html).toContain(SCREEN_ERROR_TEXT.tabMove);
     expect(html).toContain(">もう一度表示する<");
-    expect(html).toContain(">要望・不具合を送る<");
+    // 「要望・不具合を送る」の入口は FP のメニューだけ（0245）。ここにはボタンを置かない
+    expect(html).not.toContain(">要望・不具合を送る<");
     expect(html).toContain(">結果の画面へ<");
     expect(html).not.toContain(SCREEN_ERROR_TEXT.reload);
     expect(sent).toHaveLength(1);
@@ -52,7 +53,7 @@ describe("画面の表示のエラーの受け止め", () => {
     expect(sent[0]!.message).toContain("input");
   });
 
-  it("画面全体の例外: 読み込み直す手段を出す（要望・不具合を送るは読み込み直した後の FP のメニューから）", () => {
+  it("画面全体の例外: 読み込み直す手段を出す", () => {
     const html = renderToString(
       <ScreenBoundary scope="app">
         <Broken />
@@ -61,7 +62,6 @@ describe("画面の表示のエラーの受け止め", () => {
     expect(html).toContain(SCREEN_ERROR_TEXT.appTitle);
     expect(html).toContain(SCREEN_ERROR_TEXT.appReload);
     expect(html).toContain(">画面を読み込み直す<");
-    expect(html).not.toContain("data-screen-error-feedback");
     expect(sent).toHaveLength(1);
   });
 
