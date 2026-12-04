@@ -71,13 +71,16 @@ const engineInput = JSON.parse(readFileSync(join(REPO_DIR, "engine", "schemas", 
 const collections: Record<string, { field: string; owners: string[] }> = {};
 for (const [field, def] of Object.entries(engineInput.$defs.household.properties)) if (def["x-collection"] !== undefined) collections[def["x-collection"]] = { field, owners: def["x-owner"] ?? [] };
 // 入力項目の値の中で値の箱を持つ場所と、省けない場所（並びの要素は *。"" は入力項目の値そのもの）。差分を書くときに、値の無い欄を
-// 箱で書くか・「該当なし」で欄を消してよいかを決める（0036 の4・0035 の3）
-type SchemaNode = { $ref?: string; properties?: Record<string, SchemaNode>; required?: string[]; items?: SchemaNode; oneOf?: SchemaNode[]; anyOf?: SchemaNode[]; allOf?: SchemaNode[]; then?: SchemaNode; "x-item"?: string };
+// 箱で書くか・「該当なし」で欄を消してよいかを決める（0036 の4・0035 の3）。どちらか一方だけを持つ欄の組（oneOf の「a があれば b は無い」。
+// 昇給カーブと増減率・段の額と割合など）は、書く欄 → 一緒に消す欄（差分で片方を書くと、もう片方を消す。0036 の追記 2026-12-04）
+type SchemaNode = { $ref?: string; properties?: Record<string, SchemaNode>; required?: string[]; not?: SchemaNode; items?: SchemaNode; oneOf?: SchemaNode[]; anyOf?: SchemaNode[]; allOf?: SchemaNode[]; then?: SchemaNode; "x-item"?: string };
 const schemaDefs = (engineInput as unknown as { $defs: Record<string, SchemaNode> }).$defs;
 const boxed: Record<string, Set<string>> = {};
 const required: Record<string, Set<string>> = {};
+const exclusive: Record<string, Record<string, Set<string>>> = {};
 function walkPlaces(node: SchemaNode | undefined, item: string, path: string[], depth: number): void {
   if (node === undefined || depth > 12) return;
+  for (const b of node.oneOf ?? []) for (const k of b.required ?? []) for (const x of b.not?.required ?? []) ((exclusive[item] ??= {})[[...path, k].join("/")] ??= new Set()).add(x);
   if (node.$ref !== undefined) {
     if (/common#\/\$defs\/box[A-Z]/.test(node.$ref)) (boxed[item] ??= new Set()).add(path.join("/"));
     else if (node.$ref.startsWith("#/$defs/")) walkPlaces(schemaDefs[node.$ref.slice("#/$defs/".length)], item, path, depth + 1);
@@ -109,11 +112,13 @@ for (const d of Object.values(schemaDefs)) findItems(d, 0, seenNodes);
 const sortedPlaces = (m: Record<string, Set<string>>) => Object.fromEntries(Object.entries(m).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => [k, [...v].sort()]));
 const boxedOut = sortedPlaces(boxed);
 const requiredOut = sortedPlaces(required);
+const exclusiveOut = Object.fromEntries(Object.entries(exclusive).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => [k, sortedPlaces(v)]));
 const readingsText = [
   "// 自動生成（scripts/prepare-assets.ts）。手で書き換えない。登録簿（registry/items.yaml・readings.yaml。0035 の6・9）",
   'import type { ReadingEntry } from "../workspace/store/readings.ts";',
   `export const BOXED_PLACES: Readonly<Record<string, readonly string[]>> = ${JSON.stringify(boxedOut, null, 1)};`,
   `export const REQUIRED_PLACES: Readonly<Record<string, readonly string[]>> = ${JSON.stringify(requiredOut, null, 1)};`,
+  `export const EXCLUSIVE_PLACES: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = ${JSON.stringify(exclusiveOut, null, 1)};`,
   `export const COLLECTIONS: Readonly<Record<string, { field: string; owners: readonly string[] }>> = ${JSON.stringify(collections, null, 1)};`,
   `export const ITEM_PLACES: Readonly<Record<string, { collection: string | null; path: readonly string[]; status: string; replacedBy: string | null }>> = ${JSON.stringify(places, null, 1)};`,
   `export const READING_ENTRIES: readonly ReadingEntry[] = ${JSON.stringify(readingDoc.entries, null, 1)} as unknown as readonly ReadingEntry[];`,

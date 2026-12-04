@@ -112,6 +112,21 @@ function changedPlaces(before: Json, after: Json): string[][] {
   return [...out.values()];
 }
 
+const valueAtPath = (o: unknown, path: readonly string[]): unknown => path.reduce<unknown>((n, s) => (isObj(n) || Array.isArray(n) ? (n as Json)[s] : undefined), o);
+
+/**
+ * 欄が書いた1つの値の場所（無ければ null）。変わった場所が1つか、1つの値を書いて同じ物の中の欄を消しただけ（どちらか一方だけを持つ欄の組の
+ * もう片方。昇給カーブと増減率など）のとき。行で書いても消した欄が消えることは、後の「行で書くと欄に書いたのと同じ」の確認で調べる
+ */
+function oneWritten(ch: string[][], after: Json): string[] | null {
+  if (ch.some((p) => p.includes("#len"))) return null;
+  const written = ch.filter((p) => valueAtPath(after, p) !== undefined);
+  if (written.length !== 1) return null;
+  const one = written[0] as string[];
+  const parent = one.slice(0, -1).join("/");
+  return ch.every((p) => p === one || (p.length === one.length && p.slice(0, -1).join("/") === parent)) ? one : null;
+}
+
 /** 鍵の中の ID・番号を型に置き換える */
 function patternOf(key: string, objectId: string | null, memberIds: ReadonlySet<string>): string {
   return key
@@ -194,8 +209,8 @@ export interface LaterResult {
 }
 
 /**
- * 表の行を作る。`known` は先に引く表（0.16 の読み替え表と手で足した合成の対策）で、これに合う欄は作らない。`until` は前に作った行の版を
- * 引き継ぎ、新しい行は `version`
+ * 表の行を作る。`known` は先に引く表（0.16 の読み替え表と手で足した合成の対策）で、これに合う欄は作らない。`previous`（前に作った表）の行の版を
+ * 引き継ぎ、新しい行は `version`。どの見本の世帯にも出なかった欄の前の行は残す
  */
 export function generateLater(known: readonly ReadingEntry[], previous: readonly ReadingEntry[], version: string): LaterResult {
   const rows = new Map<string, To>();
@@ -220,7 +235,7 @@ export function generateLater(known: readonly ReadingEntry[], previous: readonly
       }
       const ch = changedPlaces(input, after.request.input as unknown as Json);
       if (ch.length === 0) continue;
-      const one = ch.length === 1 && !(ch[0] as string[]).includes("#len") ? (ch[0] as string[]) : null;
+      const one = oneWritten(ch, after.request.input as unknown as Json);
       const stored = one === null ? undefined : unbox(one.reduce<unknown>((n, s) => (isObj(n) || Array.isArray(n) ? (n as Json)[s] : undefined), after.request.input));
       if (one === null || !sameValue(stored, v1)) {
         bad.set(fallback, `1つの値をそのまま書きません（${ch.length}か所。${name}）`);
@@ -240,7 +255,11 @@ export function generateLater(known: readonly ReadingEntry[], previous: readonly
   // 1つの世帯でも1つの値をそのまま書かなかった型は、行を作らない
   for (const p of bad.keys()) rows.delete(p);
   const until = new Map(previous.map((e) => [e.from, e.until]));
-  const entries: ReadingEntry[] = [...rows].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([from, to]) => ({ from, until: until.get(from) ?? version, to }));
+  const made: ReadingEntry[] = [...rows].map(([from, to]) => ({ from, until: until.get(from) ?? version, to }));
+  // 前に作った行のうち、どの見本の世帯にも出なかった欄（借地の物件の地代・収益不動産の予定の詳細の欄など、条件つきで出る欄）の行は、そのまま残す
+  // （世帯ファイルの差分は書き込み先〔向き先・入力項目ID・場所〕で書くので、行を消すと、その欄を保存できなくなる）
+  const kept = previous.filter((e) => !rows.has(e.from) && !bad.has(e.from));
+  const entries = [...made, ...kept].sort((a, b) => (a.from < b.from ? -1 : 1));
   // 行で当て先に書くと、欄に書いたのと同じ世帯になること（値の状態の行は比較しない: 欄は、書いた値を含む並び全体の推定の行〔標準の
   // 進路の型など〕も外すことがあるが、当て先に書く差分は当て先の行だけを書く。0.16 の欄の行と同じ）
   for (const c of checks) {
