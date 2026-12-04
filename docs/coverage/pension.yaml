@@ -12,7 +12,7 @@ entries:
     how: >-
       満額は基準額×その年度の改定率（100円単位）で、保険料を納めた月数（全額・4分の3・半額・4分の1免除の月は法定の割合で数える）÷480を掛けます。
       ねんきん定期便などで額を入れたときは、その額×（その年度の改定率÷記録の年度の改定率）です。繰上げ・繰下げの減額・増額をした後に、
-      振替加算を足します。支払いは偶数月に前の2か月分で、各支払いの1円未満を切り捨てます。
+      振替加算を足します。付加年金のある人は、200円×付加保険料の納付月数（繰上げ・繰下げの率をかけた額）も足します。支払いは偶数月に前の2か月分で、各支払いの1円未満を切り捨てます。
     keywords: [老齢基礎年金, 国民年金, 基礎年金, 満額, 納付月数, 480月, 受給資格期間, 10年, 免除]
     items: [pensionRecord.kind, pensionRecord.months, pensionRecord.amounts, pensionRecord.history]
     fields:
@@ -30,7 +30,7 @@ entries:
       - pension.payment.rounding
     rows: [cf.income.pension]
     components:
-      pension.oldAgeBase: 9
+      pension.oldAgeBase: 10
       pension.oldAge: 8
       pension.revision: 4
     related:
@@ -69,7 +69,7 @@ entries:
       - pension.employee.revisionFactor
     rows: [cf.income.pension]
     components:
-      pension.oldAgeBase: 9
+      pension.oldAgeBase: 10
       pension.oldAge: 8
       pension.record: 8
     related:
@@ -105,7 +105,7 @@ entries:
       - pension.normalStartAge
     rows: [cf.income.pension]
     components:
-      pension.oldAgeBase: 9
+      pension.oldAgeBase: 10
       pension.survivorRight: 3
     related:
       - pension.oldAgeBasic
@@ -133,7 +133,7 @@ entries:
       - pension.workingAdjustment.threshold.rounding
     rows: [cf.income.pension]
     components:
-      pension.oldAgeBase: 9
+      pension.oldAgeBase: 10
       pension.oldAge: 8
     related:
       - pension.oldAgeEmployee
@@ -172,7 +172,7 @@ entries:
       - pension.transferAddition.coefficient
     rows: [cf.income.pension]
     components:
-      pension.oldAgeBase: 9
+      pension.oldAgeBase: 10
       pension.employeeMonths: 5
       pension.oldAge: 8
     related:
@@ -226,7 +226,7 @@ entries:
       - pension.deathLumpSum
     rows: [cf.income.pension.survivor, cf.income.lumpSum.other]
     components:
-      pension.survivor: 9
+      pension.survivor: 10
       pension.survivorRight: 3
     related:
       - pension.disability
@@ -423,16 +423,42 @@ entries:
 
   - id: pension.additionalPension
     title: 付加年金・付加保険料
-    status: notYet
-    summary: まだ入っていません。第1号の付加保険料と、老齢基礎年金に足す付加年金は計算していません。
-    reason: 付加保険料と付加年金の計算を、まだ作っていないためです。
-    instead: >-
-      付加年金の見込みの年額を「年金」の入力項目の入るお金の行で、付加保険料（月額）を出るお金の行で入れると、お金の流れには入ります
-      （税の扱いは行の課税の扱いで選びます）。
-    keywords: [付加年金, 付加保険料, 400円, 200円, 国民年金の上乗せ, 第1号]
-    items: [incomeFlow.amount, periodicExpense.amount]
+    status: approximated
+    summary: >-
+      近似して入っています。第1号被保険者が国民年金の保険料に月400円（付加保険料）を上乗せして納めると、老齢基礎年金に 200円×付加保険料の納付月数 の年額を足します。
+    how: >-
+      「年金」の入力項目の付加年金の欄（自営業などの第1号の期間がある人に出します）で、これまで付加保険料を納めた月数と、これから納めるかを入れます。
+      これから納めるときは、第1号の月（産前産後の免除の月を含み、障害の想定の法定免除の月と国民年金基金の掛金を出す月を除く）に400円を翌月に払い、
+      社会保険料控除に入れます。付加年金の額は 200円×（これまでの月数＋受け取りの始まりの前までに納める月数）で、改定率はかけず、繰上げ・繰下げの減額・増額は
+      老齢基礎年金と同じ率です。障害年金を選んで老齢基礎年金が止まる月は一緒に止まります。死亡一時金には、付加保険料を納めた月数が36月以上なら8,500円を足します。
+      遺族基礎年金・遺族厚生年金・寡婦年金には付きません。
+    approximation: >-
+      受給中の記録（年金額改定通知書）の人は、通知書の老齢基礎年金の額に付加年金が含まれるとみなして足しません（知らせを出します）。
+      国民年金基金の掛金を出す月は付加保険料を納めないとみなします（知らせを出します）。任意加入の期間の付加保険料は計算に入れていません。
+    reason: 任意加入の期間を計算に入れていないためです。
+    keywords: [付加年金, 付加保険料, 400円, 200円, 国民年金の上乗せ, 第1号, 自営業の年金, 死亡一時金の加算]
+    items: [member.additionalPension]
+    fields:
+      - 「年金」の入力項目の「付加年金」
+    rules:
+      - 国民年金法43条
+      - 国民年金法44条
+      - 国民年金法46条
+      - 国民年金法87条の2
+      - 国民年金法52条の4
+    regulation:
+      - pension.additional.perMonth
+      - socialInsurance.nationalPension.additionalPremium
+      - pension.deathLumpSum.additionalAddition
+      - pension.deathLumpSum.additionalRequiredMonths
+    rows: [cf.income.pension, cf.taxSi.pension, cf.income.lumpSum.other]
+    components:
+      pension.oldAgeBase: 10
+      socialInsurance.nationalPension: 5
+      pension.survivor: 10
     related:
       - pension.oldAgeBasic
+      - socialInsurance.nationalPension
 
   - id: pension.pensionSplit
     title: 離婚時の年金分割

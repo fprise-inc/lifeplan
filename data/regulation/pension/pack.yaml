@@ -29,9 +29,12 @@
 #   新しいファイルで足した（日本年金機構のページで読んだ値で、原本での確認待ち）
 # 2026.12.0: 年金額の改定率（pension.revisionRate）に令和3〜6年度の行を足した（令和6年度以前に作った定期便・年金額の通知の額を、その年度の水準として
 #   読むため。前は令和7年度の値とみなした。0281）。政令の本文と日本年金機構の公表の満額で照らし合わせた（reviewed）。既存の行は変えていない
+# 2026.13.0: 付加年金の額（pension.additional.perMonth。200円×付加保険料の納付月数）と、死亡一時金の付加保険料の加算（pension.deathLumpSum.additionalAddition 8,500円・
+#   additionalRequiredMonths 36月）を新しいファイルで足した（国民年金法44条・52条の4第2項を e-Gov の原本〔平成29年4月・令和8年10月の版〕と日本年金機構の案内で
+#   照らし合わせた。reviewed。0283）。既存のファイルは変えていない
 packId: regulation.pension
 formatVersion: "0.1"
-version: "2026.12.0"
+version: "2026.13.0"
 features: []
 title: 公的年金
 requires:

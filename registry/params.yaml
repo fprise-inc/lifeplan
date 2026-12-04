@@ -2540,6 +2540,12 @@ entries:
     since: draft
     aliases: []
     replacedBy: null
+  - id: pension.additional.perMonth
+    status: active
+    label: "付加年金の額（付加保険料の納付月数1月あたりの年額）"
+    since: draft
+    aliases: []
+    replacedBy: null
   - id: pension.amount.rounding
     status: active
     label: "年金額（年額）の端数処理（1円未満四捨五入）"
@@ -2633,6 +2639,18 @@ entries:
   - id: pension.deathLumpSum
     status: active
     label: "死亡一時金の額（第1号被保険者としての保険料の納付月数の段階）"
+    since: draft
+    aliases: []
+    replacedBy: null
+  - id: pension.deathLumpSum.additionalAddition
+    status: active
+    label: "死亡一時金の付加保険料の加算額（付加保険料の納付済期間が3年以上）"
+    since: draft
+    aliases: []
+    replacedBy: null
+  - id: pension.deathLumpSum.additionalRequiredMonths
+    status: active
+    label: "死亡一時金の付加保険料の加算の要件（死亡日の属する月の前月までの付加保険料の納付済期間。36月＝3年）"
     since: draft
     aliases: []
     replacedBy: null
@@ -4277,6 +4295,12 @@ entries:
   - id: socialInsurance.nationalHealth.reduction.twentyPerInsured
     status: active
     label: "国民健康保険の2割軽減の判定の被保険者1人あたりの額"
+    since: draft
+    aliases: []
+    replacedBy: null
+  - id: socialInsurance.nationalPension.additionalPremium
+    status: active
+    label: "付加保険料（月額。第1号被保険者が国民年金の保険料に上乗せして納める額）"
     since: draft
     aliases: []
     replacedBy: null

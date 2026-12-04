@@ -383,6 +383,25 @@ fn every_format_version_has_a_fixture_and_opens() {
                 "{v}: 信託報酬の無い配分に fees を書き足さない"
             );
         }
+        // 0.96 から: 構成員の付加年金 members[].additionalPension（0283）。変換で書き足さない（前の版の世帯は付加年金なし）。
+        // 0.96 の見本は配偶者（自営業の期間がある）に、これまで60か月・これから納める
+        let additional: Vec<&Value> = now["household"]["request"]["input"]["household"]["members"]
+            .as_array()
+            .map(|ms| {
+                ms.iter()
+                    .filter_map(|m| m.get("additionalPension"))
+                    .collect::<Vec<&Value>>()
+            })
+            .unwrap_or_default();
+        if migrate::parse(v).unwrap() >= migrate::parse(migrate::ADDITIONAL_PENSION).unwrap() {
+            assert_eq!(additional.len(), 1, "{v}: 0.96 からの見本は付加年金を持つ");
+            assert_eq!(
+                *additional[0],
+                serde_json::json!({"paidMonths": 60, "paying": true})
+            );
+        } else {
+            assert!(additional.is_empty(), "{v}: 付加年金は変換で書き足さない");
+        }
         // 0.95 から: 年金の保障の始まりの前の死亡給付金 insuranceContracts[].coverages[].deathBeforeStart（0281）。変換で書き足さない
         // （前の版の世帯は空欄＝個人年金保険は払った保険料の合計）。0.95 の見本は配偶者の個人年金保険に200万円
         let death_before: Vec<&Value> = now["household"]["request"]["input"]["household"]

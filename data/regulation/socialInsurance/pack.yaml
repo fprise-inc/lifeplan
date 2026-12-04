@@ -44,9 +44,11 @@
 #   （socialInsurance.care.incomeIndicator.salaryPensionDeduction）、出生後休業支援給付の産後休業をした人の対象期間（16週間を4か月。
 #   employmentInsurance.postBirthBenefit.withinMonthsAfterMaternity）を新しいファイルで足した（既存の行は変えていない）。条文は e-Gov の原本と sha256 で
 #   照合したが、2つ目の読み方が無いので原本での確認待ち（pendingReview）
+# 2026.13.0: 付加保険料（socialInsurance.nationalPension.additionalPremium。月400円）を新しいファイルで足した（国民年金法87条の2第1項を e-Gov の原本
+#   〔平成29年4月・令和8年10月の版〕と日本年金機構の案内で照らし合わせた。reviewed。0283）。既存のファイルは変えていない
 packId: regulation.socialInsurance
 formatVersion: "0.1"
-version: "2026.12.0"
+version: "2026.13.0"
 features: []
 title: 社会保険（被用者保険・国民年金・国民健康保険・後期高齢者医療・介護保険・休業の給付）
 requires:
