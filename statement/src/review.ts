@@ -44,6 +44,7 @@ const PRIORITY: Record<Flag, number> = {
   familyCard: 9,
   engineTax: 9,
   deposit: 9,
+  cardPaymentOutside: 9,
 };
 
 /** 迷う行の一覧（重い印から、同じ重さなら金額の大きい順） */
@@ -165,20 +166,28 @@ export function learnFromDecisions(log: StatementLog, decisions: readonly RowDec
 }
 
 /**
- * 決めた項目を取り消した行（category: null）のうち、その決めたことで覚えた辞書の行（同じ店の鍵・同じ項目・覚えた日時が決めた日時と同じ）を
- * 消す行（取り消しても辞書が覚えたままだと、行は辞書の項目に戻るだけで取り消せないため）。before は取り消す前の記録
+ * 決めた項目を取り消した行（category: null）のうち、その世帯で覚えた辞書の行を消す行（取り消しても辞書が覚えたままだと、行は辞書の項目に戻るだけで
+ * 取り消せないため）。before は取り消す前の記録。消すのは次のすべてに当たるとき（2026-12-05 の再点検）:
+ * - 辞書の行が、取り消した行の項目と同じ項目
+ * - この世帯のほかの行（取り消さない行）に、同じ店で同じ項目を FP が決めた行が無い
+ * - 辞書の行を覚えた世帯（from）がこの世帯だけ（ほかの世帯でも覚えた・上書きした行は消さない）。覚えた世帯を持たない前の行は、覚えた日時が
+ *   取り消した行の決めた日時と同じときだけ
  */
-export function forgetFromDecisions(before: StatementLog, decisions: readonly RowDecision[], office: readonly DictionaryEntry[], at: string, by?: string): DictionaryEntry[] {
+export function forgetFromDecisions(before: StatementLog, decisions: readonly RowDecision[], office: readonly DictionaryEntry[], at: string, by?: string, household?: string): DictionaryEntry[] {
   const idx = officeIndex(office);
+  const cancelled = new Set(decisions.filter((d) => d.category === null).map((d) => `${d.importId}\u001f${d.rowId}`));
   const rowOf = new Map<string, StatementRow>();
   for (const imp of before.imports) for (const r of imp.rows) rowOf.set(`${imp.id}\u001f${r.id}`, r);
   const out = new Map<string, DictionaryEntry>();
-  for (const d of decisions) {
-    if (d.category !== null) continue;
-    const r = rowOf.get(`${d.importId}\u001f${d.rowId}`);
-    if (r === undefined || r.category === undefined || r.decidedAt === undefined || r.key === "") continue;
+  for (const id of cancelled) {
+    const r = rowOf.get(id);
+    if (r === undefined || r.category === undefined || r.key === "") continue;
     const e = idx.get(r.key);
-    if (e !== undefined && e.category === r.category && e.at === r.decidedAt) out.set(r.key, forgetEntry(r.key, at, by));
+    if (e === undefined || e.category !== r.category) continue;
+    const others = [...rowOf].some(([k, x]) => !cancelled.has(k) && x.key === r.key && x.category === r.category);
+    if (others) continue;
+    const mine = e.from !== undefined && e.from.length > 0 ? household !== undefined && e.from.every((h) => h === household) : e.at === r.decidedAt;
+    if (mine) out.set(r.key, forgetEntry(r.key, at, by));
   }
   return [...out.values()];
 }

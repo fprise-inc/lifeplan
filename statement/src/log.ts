@@ -231,12 +231,16 @@ export function estimatePeriod(dates: readonly string[]): { from: string; to: st
 
 export type PeriodBasis = "statement" | "usage" | "household";
 
-/** 取り込みの期間の初期値: 明細に書かれた期間（使った日を含むときだけ）、無ければ使った日から見積もった期間 */
+/** 取り込みの期間の初期値: 明細に書かれた期間（外れた行が1割以下のとき。外れた行の分は広げる）、無ければ使った日から見積もった期間 */
 export function defaultPeriod(rows: readonly Pick<ReadRow, "date">[], statementPeriod?: { from: string; to: string }): { period: { from: string; to: string }; basis: PeriodBasis } {
   const dates = rows.map((r) => r.date).sort();
   const lo = dates[0];
   const hi = dates[dates.length - 1];
-  if (statementPeriod !== undefined && lo !== undefined && hi !== undefined && statementPeriod.from <= lo && statementPeriod.to >= hi) return { period: { from: statementPeriod.from, to: statementPeriod.to }, basis: "statement" };
+  // 書かれた期間から外れた行（前の締めの遅れて載った行など）が1割以下なら、書かれた期間を使い、外れた行の分だけ広げる（2026-12-05 の再点検）
+  if (statementPeriod !== undefined && lo !== undefined && hi !== undefined) {
+    const outside = dates.filter((d) => d < statementPeriod.from || d > statementPeriod.to).length;
+    if (outside * 10 <= dates.length) return { period: { from: lo < statementPeriod.from ? lo : statementPeriod.from, to: hi > statementPeriod.to ? hi : statementPeriod.to }, basis: "statement" };
+  }
   return { period: estimatePeriod(dates) ?? { from: lo ?? "", to: hi ?? "" }, basis: "usage" };
 }
 
@@ -247,7 +251,7 @@ export const periodDays = (p: { from: string; to: string }) => (p.from === "" ||
 export const wholeMonths = (p: { from: string; to: string }) => ({ from: monthStart(p.from), to: monthEnd(p.to) });
 
 /**
- * 取り込もうとしている明細の期間の初期値（画面の期間の欄に入れる）。期間が3か月（85日）に満たず、ほかの口座の明細（FP が外していないもの）が
+ * 取り込もうとしている明細の期間の初期値（画面の期間の欄に入れる）。数行だけ（5行以下・使った日が3日以下）で期間が3か月（85日）に満たず、ほかの口座の明細（FP が外していないもの）が
  * 3か月以上あってその期間の中に入るときは、ほかの口座と同じ期間にする（ほとんど使っていないカードの数行を、その数日で割って月平均が膨らまないように。
  * 新しいカード・1か月分だけの明細なら、FP がその明細の期間に直す）
  */
@@ -255,7 +259,9 @@ export function suggestImportPeriod(log: StatementLog, account: string, rows: re
   const d = defaultPeriod(rows, statementPeriod);
   const dates = rows.map((r) => r.date).sort();
   const usage = dates.length === 0 ? null : { from: dates[0] as string, to: dates[dates.length - 1] as string };
-  if (d.basis === "statement" || usage === null || periodDays(d.period) >= SHORT_DAYS) return { ...d, usage };
+  // 広げるのは数行だけの明細（5行以下・使った日が3日以下。ほとんど使わないカード）。行の多い短い明細（主に使うカードの1か月分など）は、
+  // その明細の期間のまま（ほかの口座と同じ1年にすると、月平均が12分の1になる。2026-12-05 の再点検）
+  if (d.basis === "statement" || usage === null || periodDays(d.period) >= SHORT_DAYS || rows.length > FEW_ROWS || new Set(dates).size > FEW_DAYS) return { ...d, usage };
   const others = log.imports.filter((i) => i.include && i.account !== account && log.accounts.some((a) => a.id === i.account) && i.period.from !== "" && i.period.to !== "");
   if (others.length === 0) return { ...d, usage };
   const from = others.map((i) => i.period.from).sort()[0] as string;
@@ -266,6 +272,9 @@ export function suggestImportPeriod(log: StatementLog, account: string, rows: re
 
 /** 短い期間（3か月に満たない。summary の MIN_DAYS_FOR_CANDIDATE と同じ） */
 const SHORT_DAYS = 85;
+/** ほかの口座と同じ期間にする明細の行の数・使った日の数の上限 */
+const FEW_ROWS = 5;
+const FEW_DAYS = 3;
 
 // ---- 同じ明細を別の口座に取り込もうとしていないか（0180 の6） ----
 

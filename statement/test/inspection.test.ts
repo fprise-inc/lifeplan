@@ -549,3 +549,136 @@ describe("生活費の候補", () => {
     expect(c?.note).toContain("生活費の行が 2 行");
   });
 });
+
+describe("再点検で見つかった、直しで新しく出た誤り", () => {
+  const H = ["利用日", "利用店名", "利用金額"];
+  const BH = ["日付", "内容", "出金金額(円)", "入金金額(円)", "残高(円)", "メモ"];
+  const CARD_J: StatementAccount = { id: "cardj", kind: "card", label: "JCB のカード", owner: SELF, issuer: "jcb" };
+
+  it("銀行12か月＋そのカード会社のカード3か月: 覆っていない月の引き落としを「その他」に足さない（カードは自分の期間の月平均で1年を代表する）", async () => {
+    const bankRows: string[][] = [BH];
+    for (let m = 1; m <= 12; m++) bankRows.push([`2025/${pad(m)}/10`, "JCB", "100,000", "", "1", ""], [`2025/${pad(m)}/27`, "デンキリヨウキン", "8,000", "", "1", ""]);
+    const cardRows: string[][] = [H];
+    for (const m of [10, 11, 12]) for (const d of [1, 8, 15, 22, 28]) cardRows.push([`2025/${pad(m)}/${pad(d)}`, "ひかりスーパー", "20,000"]);
+    const base = take(emptyLog(), await readCsv(bankRows, "bank"), BANK);
+    for (const acc of [CARD_J, CARD]) {
+      const log = take(base, await readCsv(cardRows, "card"), acc);
+      const s = summaryOf(log);
+      // 本当は 月 約108,000円（カード 10万＋電気 8千）。前は 18万円を超えた
+      expect(within(s.livingTotal, 108000, 0.05), acc.id).toBe(true);
+      expect(s.notices.map((n) => n.code)).toContain("S_CARD_PAYMENT_OUTSIDE");
+      expect(s.notices.map((n) => n.code)).not.toContain("S_CARD_PAYMENT_KEPT");
+    }
+  });
+
+  it("銀行12か月の後に主に使うカードの1か月分（30行）を取り込むとき、期間の初期値をほかの口座と同じ1年にしない（12分の1にしない）", async () => {
+    const bankRows: string[][] = [BH];
+    for (let m = 1; m <= 12; m++) bankRows.push([`2025/${pad(m)}/27`, "デンキリヨウキン", "8,000", "", "1", ""], [`2025/${pad(m)}/05`, "スイドウ", "4,000", "", "1", ""]);
+    const log = take(emptyLog(), await readCsv(bankRows, "bank"), BANK);
+    const cardRows: string[][] = [H];
+    for (let d = 1; d <= 30; d++) cardRows.push([`2025/11/${pad(d)}`, "ひかりスーパー", "5,000"]);
+    const out = await readCsv(cardRows, "card");
+    expect(suggestImportPeriod(log, CARD.id, out.rows).basis).toBe("usage");
+    const s = summaryOf(take(log, out, CARD, suggestImportPeriod(log, CARD.id, out.rows).period));
+    expect(within(s.livingTotal, 162000, 0.05)).toBe(true);
+  });
+
+  it("使った日の幅が期間の3分の1に満たない口座は知らせる（ほかの明細と同じ期間に広げた口座の見落としに気づけるように）", async () => {
+    let log = emptyLog();
+    log = take(log, await readCsv([H, ["2025/06/01", "ひかりスーパー", "10,000"], ["2025/06/11", "ひかりスーパー", "10,000"]], "card"), CARD, { from: "2025-01-01", to: "2025-12-31" });
+    expect(summaryOf(log).notices.map((n) => n.code)).toContain("S_SPARSE_ACCOUNT");
+  });
+
+  it("長音を外す照合は、長音つきで当たらず4文字以上の言葉のときだけ。「カド」「マト」「スパ」などを読み違えない", () => {
+    const at = (t: string, bank = true) => lookupBuiltin(merchantKey(t), bank);
+    for (const t of ["デビット カドヤ", "ミカドシヨクヒン", "カドカワ", "ナカドオリ シヨクドウ"]) expect(at(t), t).toBeNull();
+    expect(at("ヤマト運輸", false)).toBeNull();
+    expect(at("トマト銀行", false)).toBeNull();
+    expect(at("スパ ラクーア", false)).toBeNull();
+    // 「ジーユー」「コーナン」の長音を外した「ジユ」「コナン」では決めない（書店・ドラッグは別の言葉で決まる）
+    expect(at("ジュンク堂書店", false)?.category).toBe("recreation");
+    expect(at("ジユウガオカ デンタル", false)?.category).not.toBe("clothing");
+    expect(at("コナンドラッグ", false)?.category).toBe("dailyGoods");
+    expect(at("コナン", false)).toBeNull();
+    // 長音を全角のハイフンで書いた引き落としは今までどおり見分ける
+    expect(at("ＳＭＢＣ（ミツイスミトモカ－ド")?.issuer).toBe("smbc");
+    expect(at("ラクテンカ－ドサ－ビス")?.issuer).toBe("rakuten");
+    expect(at("ｾﾌﾞﾝｲﾚﾌﾞﾝ", false)?.category).toBe("food");
+  });
+
+  it("カード会社の短い名前は、ほかの言葉の一部では引き落としとみなさない（GOLDカード・オリコン・ニコスマイル）", () => {
+    const at = (t: string) => lookupBuiltin(merchantKey(t), true);
+    expect(at("GOLDカード")?.issuer).not.toBe("dcard");
+    expect(at("オリコン")?.issuer).toBeUndefined();
+    expect(at("ニコスマイル")?.issuer).toBeUndefined();
+    expect(at("口座振替 JCB")?.issuer).toBe("jcb");
+    expect(at("JCB")?.issuer).toBe("jcb");
+    expect(at("オリコ")?.issuer).toBe("orico");
+    expect(at("Dカード")?.issuer).toBe("dcard");
+  });
+
+  it("出ていく振込・送金の相手の名前は、言葉が前にあればどんな形でも残さない（振込手数料は残す）。入金の1語の行も名前を残さない", async () => {
+    const out = await readCsv(
+      [
+        ["日付", "摘要", "摘要内容", "支払い金額", "預かり金額", "差引残高"],
+        ["2026/1/5", "振込ＩＢ１", "ヤマダ タロウ", "50,000", "", "1"],
+        ["2026/1/6", "振込１", "スズキ ハナコ", "30,000", "", "1"],
+        ["2026/1/9", "ことら送金", "タナカ イチロウ", "5,000", "", "1"],
+        ["2026/1/10", "ネット振込", "ヤマダ タロウ", "10,000", "", "1"],
+        ["2026/1/13", "振込手数料", "", "220", "", "1"],
+        ["2026/1/14", "給与ヤマダショウジ", "", "", "250,000", "1"],
+        ["2026/1/15", "イオン ハナコ", "", "", "10,000", "1"],
+      ],
+      "bank",
+    );
+    const text = JSON.stringify(out.rows);
+    for (const name of ["ヤマダ", "スズキ", "タナカ", "ハナコ"]) expect(text, name).not.toContain(name);
+    expect(out.rows.find((r) => r.amount === 220)?.merchant).toBe("振込手数料");
+  });
+
+  it("家計簿アプリで収入も支出も正の数の書き出しは、支出を負にしない", async () => {
+    const out = await readCsv([["日付", "内容", "金額", "カテゴリ"], ["2026/1/5", "ひかりスーパー", "3000", "食費"], ["2026/1/6", "でんき", "8000", "水道・光熱費"], ["2026/1/25", "給与", "300000", "収入"]], "app");
+    expect(out.rows.find((r) => r.merchant === "ひかりスーパー")?.amount).toBe(3000);
+  });
+
+  it("銀行で「摘要内容」だけ（「摘要」なし）の見出しも、店の名前として読む", async () => {
+    const out = await readCsv([["日付", "摘要内容", "お支払金額", "お預り金額", "残高"], ["2026/1/5", "デンキ", "8,000", "", "1"], ["2026/1/6", "ガス", "3,000", "", "1"]], "bank");
+    expect(out.rows.map((r) => [r.merchant, r.amount])).toEqual([
+      ["デンキ", 8000],
+      ["ガス", 3000],
+    ]);
+  });
+
+  it("取り消し: 項目の後に区分を決めても、取り消すと覚えた辞書の行を消す。ほかの世帯でも覚えた行は消さない", async () => {
+    const out = await readCsv([H, ["2026/10/03", "あおばの謎の店", "3,000"]], "card");
+    const log = take(emptyLog(), out, CARD);
+    const imp = log.imports[0] as StatementLog["imports"][number];
+    const row = imp.rows[0] as StatementLog["imports"][number]["rows"][number];
+    const t1 = "2026-11-02T10:00:00+09:00";
+    const d1 = applyDecisions(log, [{ importId: imp.id, rowId: row.id, category: "food" }], t1);
+    const d2 = applyDecisions(d1, [{ importId: imp.id, rowId: row.id, bucket: "household" }], "2026-11-02T10:03:00+09:00");
+    const me = "00000000-0000-4000-8000-0000000000f1";
+    const other = "00000000-0000-4000-8000-0000000000f2";
+    const cancel = [{ importId: imp.id, rowId: row.id, category: null, bucket: null, share: null, owner: null }];
+    const later = "2026-11-02T10:05:00+09:00";
+    expect(forgetFromDecisions(d2, cancel, [{ key: row.key, category: "food", at: t1, from: [me] }], later, undefined, me)).toEqual([{ key: row.key, category: "otherLiving", at: later, removed: true }]);
+    expect(forgetFromDecisions(d2, cancel, [{ key: row.key, category: "food", at: t1, from: [me, other] }], later, undefined, me)).toEqual([]);
+  });
+
+  it("明細に書かれた期間より使った日がずっと短いときは知らせる。書かれた期間から少し外れた行が1割以下なら、書かれた期間を使う（外れた行の分だけ広げる）", async () => {
+    const rows = [["照会期間", "2025/01/01", "2025/12/31"], H];
+    for (const m of [10, 11, 12]) for (const d of [5, 15, 25]) rows.push([`2025/${pad(m)}/${pad(d)}`, "ひかりスーパー", "10,000"]);
+    const out = await readCsv(rows, "card");
+    expect(out.issues.map((i) => i.code)).toContain("S_PERIOD_LONGER");
+    const rows2 = [["ご利用期間", "2025/09/16～2025/10/15"], H, ["2025/09/14", "ひかりスーパー", "1,000"]];
+    for (let d = 16; d <= 30; d += 2) rows2.push([`2025/09/${pad(d)}`, "ひかりスーパー", "1,000"]);
+    for (let d = 1; d <= 15; d += 2) rows2.push([`2025/10/${pad(d)}`, "ひかりスーパー", "1,000"]);
+    const out2 = await readCsv(rows2, "card");
+    expect(take(emptyLog(), out2, CARD).imports[0]?.period).toEqual({ from: "2025-09-14", to: "2025-10-15" });
+  });
+
+  it("入払区分の「購入」を入金と読まない", async () => {
+    const out = await readCsv([["取引日", "取引区分", "摘要", "金額", "残高"], ["2026/1/5", "購入", "ひかりスーパー", "3,000", "1"], ["2026/1/6", "振込入金", "キユウヨ", "300,000", "1"]], "bank");
+    expect(out.rows.map((r) => r.amount)).toEqual([3000, -300000]);
+  });
+});

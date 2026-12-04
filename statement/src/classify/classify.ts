@@ -46,7 +46,8 @@ export type Flag =
   | "durable"
   | "readUncertain"
   | "deposit"
-  | "cardPaymentUnsure";
+  | "cardPaymentUnsure"
+  | "cardPaymentOutside";
 
 /** 迷う行の印（ヒアリングの画面で FP が決める） */
 export const REVIEW_FLAGS: readonly Flag[] = ["readUncertain", "unknownMerchant", "bucketUndecided", "bucketNotAllowed", "highAmount", "annualUnsure", "cardPaymentKept", "cardPaymentUnsure", "revolving", "refundUnmatched"];
@@ -70,6 +71,7 @@ export const FLAG_LABELS: Record<Flag, string> = {
   durable: "家電・家具の店の3万円以上の買い物（月平均から外し、家電・家具の買い替えの候補）",
   readUncertain: "読み取りが不確か（日付・金額・店を確認する）",
   deposit: "入金（給与・振込・返金など。生活費に数えない）",
+  cardPaymentOutside: "カード会社への引き落とし（カードの明細の無い月の分。カードの支出はカードの明細の期間の月平均で数えるので、数えない）",
 };
 
 export interface AnnualInfo {
@@ -263,20 +265,25 @@ export function classify(ctx: ClassifyContext): ClassifiedRow[] {
     }
   }
 
-  // 3. カード会社への引き落とし: そのカードの明細がその頃を覆っていれば除外、無ければ数えて知らせる。
-  //    どのカード会社か分かる引き落としは、同じカード会社のカード（issuer）の明細だけで覆う。カード会社を決めていないカードの明細は、どの引き落としも覆う
+  // 3. カード会社への引き落とし: そのカード会社のカード（会社を選んでいないカードも）の明細が1つでもあれば、引き落としは数えない
+  //    （カードの支出は、カードの明細の期間の月平均で1年を代表する。明細の無い月の引き落としを足すと二重に数える。2026-12-05 の再点検）。
+  //    その頃を覆う明細が無い引き落としには印を付けて知らせる。そのカード会社のカードの明細が1つも無ければ、数えて知らせる。
+  //    どのカード会社か分かる引き落としは、同じカード会社のカード（issuer）の明細で覆う。カード会社を決めていないカードの明細は、どの引き落としも覆う
   for (const w of work) {
     if (!w.flags.has("cardPaymentExcluded")) continue;
     const d = dayOf(w.r.date);
-    const covers = (i: StatementImport) => {
+    const fits = (i: StatementImport) => {
       const iss = accountOf.get(i.account)?.issuer;
-      return (w.issuer === undefined || iss === undefined || iss === w.issuer) && dayOf(i.period.to) >= d - 62 && dayOf(i.period.from) <= d;
+      return w.issuer === undefined || iss === undefined || iss === w.issuer;
     };
-    const covered = cardImports.some(covers);
-    if (!covered) {
+    const covers = (i: StatementImport) => fits(i) && dayOf(i.period.to) >= d - 62 && dayOf(i.period.from) <= d;
+    if (!cardImports.some(fits)) {
       w.flags.delete("cardPaymentExcluded");
       w.flags.add("cardPaymentKept");
-    } else if (w.issuer !== undefined && !cardImports.some((i) => accountOf.get(i.account)?.issuer === w.issuer && covers(i))) {
+      continue;
+    }
+    if (!cardImports.some(covers)) w.flags.add("cardPaymentOutside");
+    if (w.issuer !== undefined && !cardImports.some((i) => accountOf.get(i.account)?.issuer === w.issuer)) {
       // どのカード会社か分かる引き落としを、カード会社を選んでいないカードの明細だけで外した: 別の会社のカードかもしれないので FP に聞く
       w.flags.add("cardPaymentUnsure");
     }

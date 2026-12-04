@@ -139,6 +139,18 @@ describe("画面（ソースの文字で見る）", () => {
     expect(fv).toMatch(/data-section-link=\{section\.key\}>\s*\{link\.label\}\s*<\/button>/);
   });
 
+  it("はじめて口座を登録したときも、取り込みの手順で最初の口座が選ばれている（再点検）", () => {
+    expect(st).toContain("const acc = log.accounts.find((a) => a.id === account) ?? log.accounts[0] ?? null;");
+  });
+
+  it("取り込んでいない明細があるときは、承認してもパネルを閉じない（閉じるときに確認する。再点検）", () => {
+    expect(st).toMatch(/onApprove\(next\);\s*\/\/[^\n]*\n\s*if \(pending\) \{\s*setMsg\(`\$\{n\}件を現状に入れました。取り込んでいない明細があるので、パネルを開いたままにしています/);
+  });
+
+  it("取り消しで辞書の行を消すかどうかに、保存した世帯の内部ID を渡す（ほかの世帯でも覚えた行は消さない。再点検）", () => {
+    expect(st).toContain("decide(log, decisions, office.dictionary, at, householdId)");
+  });
+
   it("承認して戻ったときの知らせに、現状に入れてあり「保存」が要らないことを書く", () => {
     expect(src("workspace", "input", "InputView.tsx")).toContain("明細から${approved}件を現状に入れました（推定の値として。このパネルの「保存」は要りません）");
   });

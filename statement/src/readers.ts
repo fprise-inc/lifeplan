@@ -400,6 +400,13 @@ export async function readStatement(bytes: Uint8Array, ctx: ReadContext): Promis
   const needsMapping = source === "guessed" || tr.rows.length === 0 || tr.issues.some((i) => i.code === "S_ROW_NO_MERCHANT");
   // 明細に書かれた期間: PDF は読み手が見出しの部分から、CSV は見出しの行より前の行から
   const statementPeriod = rt.statementPeriod ?? (mapping.headerRow !== null && mapping.headerRow > 0 ? findStatementPeriod(table.cells.slice(0, mapping.headerRow)) : undefined);
+  // 書かれた期間よりずっと短い間しか使っていない明細（書かれた期間の半分に満たない）: 書かれた期間で割るので、月平均が少なく出ていないか確認してもらう
+  if (statementPeriod !== undefined && rows.length > 0) {
+    const ds = rows.map((r) => r.date).sort();
+    const span = (Date.parse(ds[ds.length - 1] as string) - Date.parse(ds[0] as string)) / 86_400_000 + 1;
+    const whole = (Date.parse(statementPeriod.to) - Date.parse(statementPeriod.from)) / 86_400_000 + 1;
+    if (span * 2 < whole) issues.push(issue("warning", "S_PERIOD_LONGER", `明細に書かれた期間（${statementPeriod.from}〜${statementPeriod.to}）のうち、使った日は ${ds[0] as string}〜${ds[ds.length - 1] as string} だけです。書かれた期間の日数で割るので、ほかの期間の行が抜けていないか確認してください（抜けていれば月平均が少なく出ます）`));
+  }
   const yearless =
     tr.yearless !== undefined && rt.statementDate === undefined
       ? { rows: tr.yearless.rows, end: tr.yearless.end, suggested: suggestYear(tr.yearless.end, ctx.today), ...(ctx.yearHint !== undefined ? { year: ctx.yearHint } : {}) }

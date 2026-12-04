@@ -4,6 +4,7 @@
 // - 列の対応付け（日付・店の名前・金額・支払い回数…がどの列か）は、見出しの並びの指紋で覚える（初回に FP が選んだものを次から使う）
 // - 見出しの言葉から対応付けを推し量る。カード会社ごとの決まった形（プリセット）は、公開された説明が見つかったものだけを足す
 import { categoryInfo } from "./classify/categories.ts";
+import { BUILTIN } from "./classify/builtin.ts";
 import { lookupBuiltin, lookupSourceCategory } from "./classify/dictionary.ts";
 import { issue, type Issue } from "./issues.ts";
 import { merchantKey } from "./merchant.ts";
@@ -328,6 +329,11 @@ export function guessMapping(table: Table, kind: SourceKind): ColumnMapping {
   const columns = headerRow !== null ? guessFromHeader(table.cells[headerRow] as readonly string[], kind, columnShapes(table, headerRow)) : guessFromContent(table, kind);
   // 銀行の明細で、出金の列と「金額」の列があり入金の列が無いときは、その「金額」の列を入金とみなす（出金の列がある明細の残りの金額の列は入金。
   // 「金額」を使った額として先に読むと、入金が支出になる）
+  // 「摘要」が無く「摘要内容」だけの銀行の明細は、摘要内容を店の名前にする（2026-12-05 の再点検）
+  if (columns.merchant === undefined && columns.merchantDetail !== undefined) {
+    columns.merchant = columns.merchantDetail;
+    delete columns.merchantDetail;
+  }
   if (kind === "bank" && columns.withdrawal !== undefined && columns.amount !== undefined && columns.deposit === undefined) {
     columns.deposit = columns.amount;
     delete columns.amount;
@@ -338,15 +344,21 @@ export function guessMapping(table: Table, kind: SourceKind): ColumnMapping {
 function guessSign(table: Table, headerRow: number | null, columns: Partial<Record<ColumnRole, number>>, kind: SourceKind): ColumnMapping["sign"] {
   const j = columns.amount;
   if (j === undefined || kind === "card") return "expensePositive";
-  // 家計簿アプリの分類の欄があれば、収入の分類の行の符号で決める（収入が正なら、支出は負の数）。行の少ない明細でも取り違えない
+  // 家計簿アプリの分類の欄があり、収入の分類の行とそれ以外の行の符号が逆のときは、収入の行の符号で決める（収入が正なら、支出は負の数）。
+  // 行の少ない書き出しでも取り違えない。収入も支出も正の数の書き出しは、この決め方を使わない（2026-12-05 の再点検）
   const cj = columns.category;
   if (kind === "app" && cj !== undefined) {
-    const income = table.cells
-      .slice((headerRow ?? -1) + 1, (headerRow ?? -1) + 201)
-      .filter((r) => lookupSourceCategory(r[cj] ?? "") === "income")
-      .map((r) => parseAmount(r[j] ?? ""))
-      .filter((v): v is number => v !== null && v !== 0);
-    if (income.length > 0) return income.filter((v) => v > 0).length * 2 > income.length ? "expenseNegative" : "expensePositive";
+    const body = table.cells.slice((headerRow ?? -1) + 1, (headerRow ?? -1) + 201);
+    const signOf = (rows: readonly (readonly string[])[]) => {
+      const v = rows.map((r) => parseAmount(r[j] ?? "")).filter((x): x is number => x !== null && x !== 0);
+      if (v.length === 0) return 0;
+      const pos = v.filter((x) => x > 0).length;
+      return pos * 2 > v.length ? 1 : pos * 2 < v.length ? -1 : 0;
+    };
+    const isIncome = (r: readonly string[]) => lookupSourceCategory(r[cj] ?? "") === "income";
+    const inc = signOf(body.filter(isIncome));
+    const rest = signOf(body.filter((r) => !isIncome(r)));
+    if (inc !== 0 && rest !== 0 && inc !== rest) return inc > 0 ? "expenseNegative" : "expensePositive";
   }
   // 銀行の「入出金」の1つの欄は、出金が負の数（楽天銀行の形など）。家計簿アプリの「金額」も支出が負の数のことが多いが、中身で決める
   if (kind === "bank" && headerRow !== null && looseKey(table.cells[headerRow]?.[j] ?? "").includes(looseKey("入出金"))) return "expenseNegative";
@@ -425,11 +437,21 @@ export function isTotalRow(text: string): boolean {
 /** 振込・送金の相手の名前は残さない（0012。前の言葉だけ残す） */
 const TRANSFER_PREFIX = /^(振込|振替|送金|フリコミ|フリカエ|ソウキン|ﾌﾘｺﾐ|ﾌﾘｶｴ|仕送り|PAYPAY送金|ペイペイ送金)(?:[\s:：*＊/／]|$)/iu;
 
-/** 店の名前の欄の後始末（振込の相手の名前を外す） */
+/** 振込・送金の言葉（行のどこにあっても、その後ろは相手の名前として残さない。振替は口座振替の会社の名前を残すので前の言葉のときだけ） */
+const TRANSFER_WORD = /(振込|送金|フリコミ|ソウキン|仕送り)([A-Za-z0-9]*)/iu;
+const FEE_WORD = /手数料|テスウリヨウ|テスウリョウ/u;
+
+/**
+ * 店の名前の欄の後始末（振込の相手の名前を外す）。銀行・家計簿アプリの行で、振込・送金の言葉があれば、その言葉（と続く英数字。「振込IB1」）までを
+ * 残して後ろを外す（「ネット振込 ○○」「ことら送金 ○○」「振込1 ○○」も。2026-12-05 の再点検）。振込手数料の行はそのまま
+ */
 export function sanitizeMerchant(kind: SourceKind, text: string): string {
   const s = nfkc(text);
+  if (kind === "card" || FEE_WORD.test(s)) return s;
+  const w = TRANSFER_WORD.exec(s);
+  if (w !== null) return `${s.slice(0, w.index + w[0].length)}（相手の名前は残しません）`;
   const m = TRANSFER_PREFIX.exec(s);
-  if (m !== null && kind !== "card") return `${m[1] as string}（相手の名前は残しません）`;
+  if (m !== null) return `${m[1] as string}（相手の名前は残しません）`;
   return s;
 }
 
@@ -445,21 +467,35 @@ export const DEPOSIT_MERCHANT = "入金（相手の名前は残しません）";
 function depositName(merchant: string, kind: SourceKind, sourceCategory: string, sourceSub: string): string {
   const spend = (c: Parameters<typeof categoryInfo>[0] | null) => c !== null && categoryInfo(c).group !== "income" && categoryInfo(c).group !== "transfer";
   if (kind === "app" && spend(lookupSourceCategory(sourceCategory === "" ? undefined : sourceCategory, sourceSub === "" ? undefined : sourceSub))) return merchant;
-  const b = lookupBuiltin(merchantKey(merchant), false);
-  if (b !== null && spend(b.category) && b.category !== "cash") return merchant;
   const words = merchant.split(/[\s*:：/／]+/u).filter((w) => w !== "");
   const head = words[0] ?? "";
-  const hb = head === "" ? null : lookupBuiltin(merchantKey(head), false);
-  if (hb !== null && (hb.category === "income" || hb.category === "transfer" || hb.category === "cash")) return words.length === 1 ? merchant : `${head}（相手の名前は残しません）`;
+  // 支出の店の返金（電気・ガスなど）: 1語ならそのまま、後ろに言葉が続く行（「イオン ハナコ」）は前の言葉だけ
+  const hs = head === "" ? null : lookupBuiltin(merchantKey(head), false);
+  if (hs !== null && spend(hs.category) && hs.category !== "cash") return words.length === 1 ? merchant : `${head}（相手の名前は残しません）`;
+  // 収入・振替・現金の言葉: 辞書の言葉そのものの行（「ATM」「利息」）は残し、辞書の言葉で始まる行（「給与ヤマダショウジ」「給与 ○○」）は辞書の言葉だけ
+  const hk = merchantKey(head);
+  const word = DEPOSIT_WORDS().find((x) => hk.startsWith(x.key));
+  if (word !== undefined) return words.length === 1 && hk === word.key ? merchant : `${word.text}（相手の名前は残しません）`;
   return DEPOSIT_MERCHANT;
+}
+
+/** 同梱の辞書の収入・振替・現金の言葉（店の鍵の形の長い順） */
+let depositWords: { key: string; text: string }[] | null = null;
+function DEPOSIT_WORDS(): { key: string; text: string }[] {
+  depositWords ??= BUILTIN.filter(([, c]) => c === "income" || c === "transfer" || c === "cash")
+    .map(([p]) => ({ key: merchantKey(p), text: p }))
+    .filter((x) => x.key !== "")
+    .sort((a, b) => b.key.length - a.key.length);
+  return depositWords;
 }
 
 /** 入金か支払いかの欄（入払区分・取引名）の値: 入金なら "in"、支払いなら "out"、分からなければ null */
 function directionOf(raw: string): "in" | "out" | null {
   const s = nfkc(raw);
   if (s === "") return null;
-  if (/入金|預入|預け入れ|受入|入$/u.test(s)) return "in";
-  if (/支払|出金|払出|引出|引き出し|払$/u.test(s)) return "out";
+  // 「購入」の「入」を入金と読まない（1文字の「入」と、入金の言葉だけ）
+  if (s === "入" || /入金|預入|預け入れ|受入/u.test(s)) return "in";
+  if (s === "払" || s === "出" || /支払|出金|払出|引出|引き出し|購入/u.test(s)) return "out";
   return null;
 }
 

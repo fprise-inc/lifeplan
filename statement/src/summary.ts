@@ -272,6 +272,20 @@ export function summarize(log: StatementLog, rows: readonly ClassifiedRow[]): St
   }
   const excluded = rows.filter((r) => r.counted && r.flags.includes("cardPaymentExcluded") && !r.flags.includes("cardPaymentUnsure")).length;
   if (excluded > 0) notices.push(issue("info", "S_CARD_PAYMENT_EXCLUDED", `カード会社への引き落とし ${excluded} 件は、カードの明細の行で数えるので、引き落としは数えていません`));
+  // 使った日の幅が期間の3分の1に満たない口座（ほかの明細と同じ期間に広げた口座・期間を広く入れた口座）: 短い期間の明細なら期間を直してもらう
+  for (const c of coverage) {
+    const dates = imports.filter((i) => i.account === c.account).flatMap((i) => i.rows.map((r) => r.date)).sort();
+    const first = dates[0];
+    const last = dates[dates.length - 1];
+    if (first === undefined || last === undefined || c.days < 60) continue;
+    const span = countDays([{ from: first, to: last }]);
+    if (span * 3 < c.days) notices.push(issue("info", "S_SPARSE_ACCOUNT", `「${labelOf.get(c.account) ?? ""}」の明細は、期間 ${monthsText(c.days)}か月のうち、使った日が ${first}〜${last} だけです。この期間の分だけの明細（新しいカードなど）なら、明細の期間を直してください（月平均が少なく出ます）`));
+  }
+  const noCardMonths = rows.filter((r) => r.counted && r.flags.includes("cardPaymentOutside"));
+  if (noCardMonths.length > 0) {
+    const total = noCardMonths.reduce((n, r) => n + r.row.amount, 0);
+    notices.push(issue("info", "S_CARD_PAYMENT_OUTSIDE", `カードの明細の無い月のカード会社への引き落とし ${noCardMonths.length} 件（合計 ${total.toLocaleString("ja-JP")}円）は数えていません。カードの支出は、取り込んだカードの明細の期間の月平均で数えています（カードの明細を足すと、その月平均がより確かになります）`));
+  }
   const unsure = rows.filter((r) => r.counted && r.flags.includes("cardPaymentUnsure"));
   if (unsure.length > 0) {
     const total = unsure.reduce((n, r) => n + r.row.amount, 0);

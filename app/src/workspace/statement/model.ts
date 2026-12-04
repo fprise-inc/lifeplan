@@ -463,10 +463,10 @@ export interface DecideResult {
   learn: DictionaryEntry[];
 }
 
-/** 決めたことを行に書き、覚える辞書の行を作る（項目を取り消した行は、その決めたことで覚えた辞書の行を消す） */
-export function decide(log: StatementLog, decisions: readonly RowDecision[], office: readonly DictionaryEntry[], at: string): DecideResult {
+/** 決めたことを行に書き、覚える辞書の行を作る（項目を取り消した行は、この世帯だけで覚えた辞書の行を消す。household は保存した世帯の内部ID） */
+export function decide(log: StatementLog, decisions: readonly RowDecision[], office: readonly DictionaryEntry[], at: string, household?: string): DecideResult {
   const next = applyDecisions(log, decisions, at);
-  return { log: next, learn: [...learnFromDecisions(next, decisions, office, at), ...forgetFromDecisions(log, decisions, office, at)] };
+  return { log: next, learn: [...learnFromDecisions(next, decisions, office, at), ...forgetFromDecisions(log, decisions, office, at, undefined, household)] };
 }
 
 /** ％（1〜100）を割合の文字列（"0.6" など）に。読めなければ null */

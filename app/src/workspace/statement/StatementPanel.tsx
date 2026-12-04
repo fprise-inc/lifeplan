@@ -453,7 +453,8 @@ export function ImportStep({ wh, log, office, host, readers, onLog, onOffice, on
     setPeriodMsg(p === null ? null : { id, text: p });
     if (p === null) onLog(setPeriod(log, id, period));
   };
-  const acc = log.accounts.find((a) => a.id === account) ?? null;
+  // 選んだ口座が無い（はじめて口座を登録したとき・外したとき）は、最初の口座を使う（2026-12-05 の再点検）
+  const acc = log.accounts.find((a) => a.id === account) ?? log.accounts[0] ?? null;
   const accLabel = (id: string) => log.accounts.find((a) => a.id === id)?.label ?? "（外した口座）";
   void wh;
 
@@ -1113,7 +1114,7 @@ function SheetSection({ wh, log, an, office, host, customerNo, onLog, onLearn }:
   );
 }
 
-function ReviewStep({ wh, log, an, office, host, customerNo, onLog, onLearn, onNext }: { wh: WorkingHousehold; log: StatementLog; an: Analysis; office: StatementOfficeData; host: StatementHost; customerNo?: string; onLog: (l: StatementLog) => void; onLearn: (e: ReturnType<typeof decide>["learn"]) => void; onNext: () => void }) {
+function ReviewStep({ wh, log, an, office, host, customerNo, householdId, onLog, onLearn, onNext }: { wh: WorkingHousehold; log: StatementLog; an: Analysis; office: StatementOfficeData; host: StatementHost; customerNo?: string; householdId?: string; onLog: (l: StatementLog) => void; onLearn: (e: ReturnType<typeof decide>["learn"]) => void; onNext: () => void }) {
   const [asRule, setAsRule] = useState(false);
   const [showDecided, setShowDecided] = useState(false);
   const [rule, setRule] = useState<{ category: StatementCategory; owner: string; bucket: Bucket; share: string }>({ category: "communication", owner: "", bucket: "business", share: "50" });
@@ -1126,7 +1127,7 @@ function ReviewStep({ wh, log, an, office, host, customerNo, onLog, onLearn, onN
   const rest = an.review.length;
   const apply = (decisions: Parameters<typeof decide>[1], extra?: (l: StatementLog) => StatementLog) => {
     const at = approvalTime();
-    const r = decide(log, decisions, office.dictionary, at);
+    const r = decide(log, decisions, office.dictionary, at, householdId);
     onLog(extra !== undefined ? extra(r.log) : r.log);
     if (r.learn.length > 0) onLearn(r.learn);
   };
@@ -1671,7 +1672,7 @@ export function StatementPanel({ wh, host, onLog, onApprove, onApproved, onClose
           ) : step === "accounts" ? (
             <AccountsStep wh={wh} log={log} onLog={onLog} onNext={() => setStep("import")} />
           ) : step === "import" ? null : step === "review" ? (
-            <ReviewStep wh={wh} log={log} an={an} office={office} host={host} {...(customerNo !== undefined ? { customerNo } : {})} onLog={onLog} onLearn={learn} onNext={() => setStep("result")} />
+            <ReviewStep wh={wh} log={log} an={an} office={office} host={host} {...(customerNo !== undefined ? { customerNo } : {})} {...(householdId !== undefined ? { householdId } : {})} onLog={onLog} onLearn={learn} onNext={() => setStep("result")} />
           ) : (
             <ResultStep
               wh={wh}
@@ -1683,6 +1684,12 @@ export function StatementPanel({ wh, host, onLog, onApprove, onApproved, onClose
                 // 承認した仕分けのうち、事務所の辞書と同じ項目の店を「この世帯でも覚えた」にする（ほかの世帯を完全削除しても残るように。0268）
                 if (householdId !== undefined && office !== null) learn(keepFromRows(an.rows, office.dictionary, householdId));
                 onApprove(next);
+                // 取り込んでいない明細があるときは、パネルを閉じずに知らせる（閉じると読んだ明細が消えるため。閉じるときに確認する。2026-12-05 の再点検）
+                if (pending) {
+                  setMsg(`${n}件を現状に入れました。取り込んでいない明細があるので、パネルを開いたままにしています（「明細の取り込み」で取り込むか、閉じるときに捨てるかを選べます）`);
+                  panel.current?.querySelector(".ip-body")?.scrollTo({ top: 0 });
+                  return;
+                }
                 if (onApproved !== undefined) {
                   onApproved(n);
                   return;
