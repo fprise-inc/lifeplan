@@ -145,8 +145,9 @@ describe("区分ごとの通し番号と前の番号（0284）", () => {
     expect(html).toContain(SERIAL_MODE_LATER);
     expect(html).toContain("data-serial-mode-later");
     expect(html).toContain(CATEGORY_NAME_NOTE);
-    // 注意は場面の名前を書く（今の画面の見出しと同じ言葉）
-    expect(CATEGORY_NAME_NOTE).toContain(`「${CLOSED_TITLE}」の画面`);
+    // 注意は、画面の題名ではなく、どんなときに出る画面かで言う（2026-12-04）
+    expect(CATEGORY_NAME_NOTE).toContain("どの世帯も開いていないときの画面（世帯を閉じた後や、起動した直後）");
+    expect(CATEGORY_NAME_NOTE).not.toContain(`「${CLOSED_TITLE}」`);
     expect(CATEGORY_NAME_NOTE).toContain("「世帯を選ぶ」の一覧");
     expect(CATEGORY_NAME_NOTE).toContain("見られても困らない名前");
     // 選んでいない方（全体で通し番号）の説明も出ている
