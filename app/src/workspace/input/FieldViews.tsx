@@ -5,7 +5,6 @@
 import { createContext, Fragment, type ComponentChildren } from "preact";
 import { useContext, useEffect, useId, useRef, useState } from "preact/hooks";
 import { Help, HelpOf } from "../../presentation/Help.tsx";
-import { PopIcon } from "../../presentation/icons.tsx";
 import { FieldIcon } from "./fieldIcons.tsx";
 import { InfoNote } from "./InfoNote.tsx";
 import { FoldClose, FoldedGroup, useFold } from "./FoldedGroup.tsx";
@@ -498,9 +497,9 @@ export function Section({ section, wh, level, onEdit }: { section: SectionDef; w
               {section.summary !== undefined ? <small class="in-sum">{section.summary}</small> : null}
             </h3>
             {/* 押したときに欄からフォーカスを外さない（外すと、欄の値が入れ直されて「保存していない変更」になるため） */}
+            {/* 別のパネルが開く印（↗）は付けない: 今のパネルを閉じて別のパネルに入れ替わるリンク（icons.tsx の PopIcon の「付けないもの」） */}
             <button type="button" class="link-btn in-section-link" onMouseDown={(e) => e.preventDefault()} onClick={link.onClick} {...(link.title !== undefined ? { title: link.title } : {})} data-section-link={section.key}>
               {link.label}
-              <PopIcon />
             </button>
           </div>
         ) : (

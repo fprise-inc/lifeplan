@@ -212,7 +212,7 @@ async function readBook(book: Book, bytes: Uint8Array, o: ReadMarkSheetOptions, 
           "info",
           "S_SHEET_ROW_GONE",
           shop
-            ? `${no}番（同じ店をまとめた行）のうち ${refs.length - rows.length}行は、明細の取り込みを外したか仕分けに使っていないため、照らし合わせられません（読みませんでした。迷う行のまま残ります）`
+            ? `${no}番（同じ店をまとめた行）のうち ${refs.length - rows.length}行は、明細の取り込みを外したか仕分けに使っていないため、照らし合わせられません（読みませんでした。確認する行のまま残ります）`
             : `${no}番の行は、明細の取り込みを外したか仕分けに使っていないため読みませんでした`,
         ),
       );
@@ -252,7 +252,7 @@ async function readBook(book: Book, bytes: Uint8Array, o: ReadMarkSheetOptions, 
     });
   }
   const missing = request.rows.filter((x) => !seen.has(x.no)).length;
-  if (missing > 0) issues.push(issue("info", "S_SHEET_ROW_GONE", `書き出した明細の行のうち ${missing}行がシートに見つかりませんでした（迷う行のまま残ります）`));
+  if (missing > 0) issues.push(issue("info", "S_SHEET_ROW_GONE", `書き出した明細の行のうち ${missing}行がシートに見つかりませんでした（確認する行のまま残ります）`));
   if (candidates.length === 0) issues.push(issue("info", "S_SHEET_NO_MARKS", "印の付いた行はありませんでした"));
   return { ok: true, request, file, candidates, memos, unmarked, issues };
 }

@@ -78,7 +78,8 @@ describe("期間の短い口座", () => {
     if (!r.ok) throw new Error(r.reason);
     const wh2 = withLog(wh, r.log);
     const an = analyze(wh2, []);
-    expect(an.summary.notices.find((x) => x.code === "S_VERY_SHORT_ACCOUNT")?.message).toContain("「配偶者のカード」0.8か月");
+    // 期間の初期値は、使った日（12/1〜12/25）に使った日の間隔の分を足し、月の初日・末日までにした期間（1.0か月。0034 の 2026-12-05 の追記）
+    expect(an.summary.notices.find((x) => x.code === "S_VERY_SHORT_ACCOUNT")?.message).toContain("「配偶者のカード」1.0か月");
     const list = candidatesOf(wh2, an.summary, "00000000-0000-4000-8000-0000000000aa", seq);
     expect(list.find((c) => c.collection === "livingExpenses")?.status).toBe("needsReview");
   });

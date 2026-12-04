@@ -83,7 +83,7 @@ const box = (value: number, ref: string, method: string, basis: string): Box<num
 /** 月平均の候補は百円単位に丸める（明細の期間から出した推定の値なので、1円の桁まで見せない） */
 const round100 = (v: number) => Math.round(v / 100) * 100;
 
-/** 今の値が、これより少なくなる候補は要確認（取り込んでいない口座・現金の支出の抜けを確かめてもらう） */
+/** 今の値が、これより少なくなる候補は要確認（取り込んでいない口座・現金の支出の抜けを確認してもらう） */
 export const LIVING_DROP_RATIO = 0.7;
 
 /** 次の回の年月（最後に使った月を、計算基準日より後になるまで1年ずつ進める） */
@@ -105,7 +105,7 @@ export function buildCandidates(summary: StatementSummary, household: CandidateH
   const notes: string[] = [];
   if (summary.days < MIN_DAYS_FOR_CANDIDATE) notes.push(`期間が ${monthsText(summary.days)} か月と短いため、参考の値です`);
   else if (shortAccounts.length > 0) notes.push(`期間が3か月に満たない口座（${shortAccounts.map((a) => `「${a.label}」${monthsText(a.days)}か月`).join("・")}）があるため、参考の値です`);
-  if (summary.review > 0) notes.push(`迷う行が ${summary.review} 行残っています`);
+  if (summary.review > 0) notes.push(`確認する行が ${summary.review} 行残っています`);
   const status: StatementCandidate["status"] = short || summary.review > 0 ? "needsReview" : "pending";
   const base = { enabled: true as const, origin: { kind: "import" as const, ref: o.ref }, source: "import" as const, sourceRef: o.ref };
 

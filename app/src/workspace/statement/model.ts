@@ -27,6 +27,7 @@ import {
   planToText,
   totalCheck,
   emptyLog,
+  forgetFromDecisions,
   includedImports,
   learnFromDecisions,
   looseKey,
@@ -40,8 +41,10 @@ import {
   removeRule,
   reviewList,
   sheetRequestId,
+  suggestImportPeriod,
   summarize,
   unknownMerchants,
+  wholeMonths,
   workStyleAt,
   type Bucket,
   type ClassifiedRow,
@@ -58,6 +61,7 @@ import {
   type MarkCandidate,
   type MarkSheetResult,
   type OneOffItem,
+  type PeriodBasis,
   type ReadMarkSheetResult,
   type ReadOutcome,
   type ReviewItem,
@@ -392,6 +396,38 @@ export function rowsSpan(out: ReadOk): { from: string; to: string } | null {
   return d.length === 0 ? null : { from: d[0] as string, to: d[d.length - 1] as string };
 }
 
+export interface ReadingPeriod {
+  readonly period: { from: string; to: string };
+  readonly basis: PeriodBasis;
+  /** 使った日の最初と最後 */
+  readonly usage: { from: string; to: string } | null;
+}
+
+/**
+ * 読んだ明細の期間の初期値（0034 の 2026-12-05 の追記）: 明細に書かれた期間（ご利用期間など）→ ほかの口座の明細と同じ期間（期間が3か月に満たない
+ * 明細で、ほかの口座の明細の期間の中に入るとき。ほとんど使わないカードの数行を、その数日で割らない）→ 使った日から見積もった期間。
+ * dates は読んだ行の使った日（画像の横で直した行はその日付）
+ */
+export function readingPeriod(log: StatementLog, account: string, outs: readonly ReadOk[], dates: readonly string[]): ReadingPeriod {
+  const sp = outs.length === 1 ? outs[0]?.statementPeriod : undefined;
+  return suggestImportPeriod(log, account, dates.map((date) => ({ date })), sp);
+}
+
+/** 期間を、最初の月の1日〜最後の月の末日にそろえる（画面の「月の初日〜末日にそろえる」） */
+export const monthsOf = (p: { from: string; to: string }) => wholeMonths(p);
+
+/** 口座の明細の期間を、ほかの明細と同じ期間まで広げる（期間の短い口座を、世帯の期間で割るとき。0034 の 2026-12-05 の追記） */
+export function widenAccountPeriod(log: StatementLog, account: string, range: { from: string; to: string }): StatementLog {
+  return { ...log, imports: log.imports.map((i) => (i.account !== account ? i : { ...i, period: { from: i.period.from < range.from ? i.period.from : range.from, to: i.period.to > range.to ? i.period.to : range.to } })) };
+}
+
+/** 期間の短い口座の、2つの割り方の基本生活費の月平均（この口座の期間で割る＝今・ほかの明細と同じ期間で割る） */
+export function shortAccountChoice(wh: WorkingHousehold, office: readonly DictionaryEntry[], account: string, range: { from: string; to: string }): { own: number; wide: number } {
+  const own = analyze(wh, office).summary.livingTotal;
+  const wide = analyze(withLog(wh, widenAccountPeriod(logOf(wh), account, range)), office).summary.livingTotal;
+  return { own, wide };
+}
+
 // ---- 仕分け・迷う行・数 ----
 
 export interface Analysis {
@@ -408,9 +444,12 @@ export function analyze(wh: WorkingHousehold, office: readonly DictionaryEntry[]
   return { rows, review: reviewList(rows), unknown: unknownMerchants(rows), summary: summarize(log, rows) };
 }
 
-/** 迷う行のうち、分からない店のまとめ（unknown）で決めるもの以外 */
+/**
+ * 確認する行のうち、分からない店のまとめ（unknown）で決めるもの以外。分からない店の行は、上のまとめで項目を決めてから出す
+ * （同じ行が2か所に出ないように）。店の名前が空の行はまとめに入らないので、ここに出す
+ */
 export function otherReview(review: readonly ReviewItem[]): ReviewItem[] {
-  return review.filter((r) => r.reasons.some((f) => f !== "unknownMerchant"));
+  return review.filter((r) => !r.reasons.includes("unknownMerchant") || r.key === "");
 }
 
 /** FP が決めた行（取り消せるように一覧に出す） */
@@ -424,10 +463,10 @@ export interface DecideResult {
   learn: DictionaryEntry[];
 }
 
-/** 決めたことを行に書き、覚える辞書の行を作る */
+/** 決めたことを行に書き、覚える辞書の行を作る（項目を取り消した行は、その決めたことで覚えた辞書の行を消す） */
 export function decide(log: StatementLog, decisions: readonly RowDecision[], office: readonly DictionaryEntry[], at: string): DecideResult {
   const next = applyDecisions(log, decisions, at);
-  return { log: next, learn: learnFromDecisions(next, decisions, office, at) };
+  return { log: next, learn: [...learnFromDecisions(next, decisions, office, at), ...forgetFromDecisions(log, decisions, office, at)] };
 }
 
 /** ％（1〜100）を割合の文字列（"0.6" など）に。読めなければ null */
@@ -541,7 +580,8 @@ export function beforeText(c: StatementCandidate): string | null {
     return v === undefined ? "今は値がありません" : `今は 月${v.toLocaleString("ja-JP")}円`;
   }
   const now = (c.before ?? []) as { monthly: BoxLike }[];
-  const total = now.reduce((n, x) => n + (x.monthly?.value ?? 0), 0);
+  // 計算に使う今の合計（内訳の合計をそろえる月額があればその額。0262）
+  const total = c.beforeTotal ?? now.reduce((n, x) => n + (x.monthly?.value ?? 0), 0);
   return now.length === 0 ? "今は内訳がありません" : `今の内訳の合計は 月${total.toLocaleString("ja-JP")}円`;
 }
 
@@ -579,7 +619,10 @@ export const yen = (n: number) => `${n.toLocaleString("ja-JP")}円`;
 export function oneOffNote(o: OneOffItem): string {
   const when = o.annual !== undefined ? (o.annual.confidence === "low" ? "年1回かは分からない" : o.annual.everyYears === 2 ? "2年に1回" : "年1回") : `${o.occurrences.length}回`;
   const sure = o.annual !== undefined && o.annual.confidence !== "low" ? `（確かさ ${o.annual.confidence === "high" ? "高" : "中"}）` : "";
-  return o.durable === true ? `家電・家具の買い替えの候補・${when}${sure}` : `${when}${sure}・年 ${yen(o.perYear)}`;
+  if (o.durable === true) return `家電・家具の買い替えの候補・${when}${sure}`;
+  // 年1回と分からない1回だけの支払いは、年の額を出さない（短い期間の明細の1回の支払いを年に直すと、何倍にも大きく出るため）
+  if (o.occurrences.length === 1 && (o.annual === undefined || o.annual.confidence === "low")) return `${o.annual !== undefined ? "年1回かは分からない・" : ""}1回だけ・${yen(o.amount)}`;
+  return `${when}${sure}・年 ${yen(o.perYear)}`;
 }
 
 // ---- 確認シート（前もってお客さまに印を付けてもらう表計算のファイル。0034 の9） ----

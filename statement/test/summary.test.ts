@@ -434,7 +434,7 @@ describe("候補", () => {
     const unknown = synth([{ id: "a", kind: "card", label: "A", owner: SELF, period: YEAR, rows: [...monthly(10, "ひかりスーパー", 1000), { date: "2026-01-01", merchant: "架空の謎の店", amount: 500 }] }]);
     const c = buildCandidates(summaryOf(unknown), {}, { ref: "r", baseMonth: BASE_MONTH, newId: ids() })[0];
     expect(c?.status).toBe("needsReview");
-    expect(c?.note).toContain("迷う行が 1 行");
+    expect(c?.note).toContain("確認する行が 1 行");
     expect(buildCandidates(summaryOf(emptyLog()), {}, { ref: "r", baseMonth: BASE_MONTH, newId: ids() })).toEqual([]);
   });
 

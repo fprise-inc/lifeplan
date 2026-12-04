@@ -93,7 +93,7 @@ export function markSheetWarnings(items: readonly ReviewItem[] | SheetPlan): Iss
   const plan = "lines" in items ? items : planMarkSheet(items);
   const out = [issue("warning", "S_SHEET_PLAINTEXT", "暗号化されない表計算のファイルに、店の名前・金額・使った日が載ります（カード番号・口座番号は消してあります）。送り方と保管に気をつけてください（書き出したことを記録します）")];
   if (plan.shops > 0) out.push(issue("info", "S_SHEET_GROUPED", `同じ店の ${plan.grouped}行を、店ごとに ${plan.shops}行にまとめます（お客さまが選んだ答えは、その店の行すべてに使います）`));
-  if (plan.overflow > 0) out.push(issue("warning", "S_SHEET_OVERFLOW", `迷う行が ${plan.items}行あります。シートには迷う度合いの重いものから ${plan.lines.length}行（明細の ${plan.items - plan.overflow}行）を載せます（シートは ${MAX_REQUEST_ROWS}行まで）`));
+  if (plan.overflow > 0) out.push(issue("warning", "S_SHEET_OVERFLOW", `確認する行が ${plan.items}行あります。シートには確認の要るものから ${plan.lines.length}行（明細の ${plan.items - plan.overflow}行）を載せます（シートは ${MAX_REQUEST_ROWS}行まで）`));
   return out;
 }
 

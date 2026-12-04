@@ -396,7 +396,7 @@ export async function readStatement(bytes: Uint8Array, ctx: ReadContext): Promis
   const unsure = new Set([...(rt.uncertain ?? []), ...why.keys()]);
   const rows = unsure.size === 0 ? tr.rows : tr.rows.map((r) => (unsure.has(r.line) ? { ...r, readUncertain: true as const } : r));
   const nUnsure = rows.filter((r) => r.readUncertain === true).length;
-  if (nUnsure > 0) issues.push(issue("warning", "S_OCR_UNCERTAIN", `読み取りが不確かな行が ${nUnsure}行あります。画像と照らし合わせて確認してください（確認しないで取り込むと、ヒアリングの迷う行に残ります）`));
+  if (nUnsure > 0) issues.push(issue("warning", "S_OCR_UNCERTAIN", `読み取りが不確かな行が ${nUnsure}行あります。画像と照らし合わせて確認してください（確認しないで取り込むと、ヒアリングの確認する行に残ります）`));
   const needsMapping = source === "guessed" || tr.rows.length === 0 || tr.issues.some((i) => i.code === "S_ROW_NO_MERCHANT");
   // 明細に書かれた期間: PDF は読み手が見出しの部分から、CSV は見出しの行より前の行から
   const statementPeriod = rt.statementPeriod ?? (mapping.headerRow !== null && mapping.headerRow > 0 ? findStatementPeriod(table.cells.slice(0, mapping.headerRow)) : undefined);
