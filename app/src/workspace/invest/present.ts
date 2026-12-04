@@ -142,6 +142,16 @@ export function stressRequests(req: EngineRequest): Record<StressKey, EngineRequ
   };
 }
 
+/**
+ * 計算の枠に足す、相場が下がった場合の3つの型（`stress:<型>`）。選んだプランの要求が無い（帯に無いプランを選んでいる）ときは重ねない
+ * （undefined のまま stressRequests に渡すと req.input で止まり、画面が壊れる）
+ */
+export function stressSlots(req: EngineRequest | undefined): Record<string, EngineRequest> {
+  if (req === undefined) return {};
+  const sr = stressRequests(req);
+  return Object.fromEntries(STRESS_KEYS.map((k) => [`stress:${k}`, sr[k]]));
+}
+
 export function stressLabel(req: EngineRequest, key: StressKey): string {
   // 退職済み（退職・取り崩しの始まりが計算基準年より前）の世帯は「退職の直後」と書かず、計算基準年を書く（0281）
   const y = refYears(req);

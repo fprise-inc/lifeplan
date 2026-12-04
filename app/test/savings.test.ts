@@ -8,7 +8,7 @@ import { allFields } from "../src/workspace/input/form.ts";
 import { buildStage } from "../src/workspace/input/stages/index.ts";
 import { lastsMatches, lastsText, maxDrawdown, maxMatches, USE_TARGETS, usedText, useOfLasts, useOfMax, useTargetKeys, useTargetText, withDrawdown, type CalcInputs, type LastsAnswer } from "../src/workspace/invest/DrawdownCalc.tsx";
 import { DEFAULT_DISPLAY_SETTINGS } from "../src/workspace/settings.ts";
-import { bandOf, breakdownOf, donutShown, investVerdict, lastsAge, stressLabel, stressRequests } from "../src/workspace/invest/present.ts";
+import { bandOf, breakdownOf, donutShown, investVerdict, lastsAge, stressLabel, stressRequests, stressSlots } from "../src/workspace/invest/present.ts";
 import { buildCatalog } from "../src/workspace/plans/items.ts";
 import { modelHousehold } from "./helpers.ts";
 
@@ -189,6 +189,15 @@ describe("資産の推移の値", () => {
     expect(sr.low.input.stressTest).toEqual({ template: "lowReturnPeriod", params: { year: 2046, years: 10, cap: "0.005" } });
     expect(sr.minus1.input.stressTest).toEqual({ template: "returnShortfall", params: { add: "-0.01" } });
     expect(stressLabel(open().request, "drop")).toBe("退職の直後に株などが3割下がる");
+  });
+
+  it("重ねる枠は stress:<型> の3つ。選んだプランの要求が無い（帯に無いプランを選んでいる）ときは重ねずに飛ばす（前は undefined を渡して req.input で止まった）", () => {
+    const req = open().request;
+    const slots = stressSlots(req);
+    expect(Object.keys(slots)).toEqual(["stress:drop", "stress:low", "stress:minus1"]);
+    expect(slots["stress:drop"]).toEqual(stressRequests(req).drop);
+    expect(() => stressSlots(undefined)).not.toThrow();
+    expect(stressSlots(undefined)).toEqual({});
   });
 
   it("退職済みの世帯（退職の年が計算基準年より前）は、計算基準年の年末に下げ、文にその年を書く（前は過ぎた年に下げて何も変わらなかった。0281）", () => {
