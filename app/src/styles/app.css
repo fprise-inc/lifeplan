@@ -732,6 +732,10 @@ html.big .ih-ill { aspect-ratio: 2 / 1; }
 /* 入力済み: 下の縁に項目の色の帯＋イラストに薄く色 */
 .ih-card.s-done .ih-ill { background: var(--tint); }
 .ih-card.s-done .ih-band { background: var(--c); }
+/* 事務所の既定値どおり（前提条件。std）: 直さなくてよい状態なので、絵の所は入力済みと同じ薄い色（決まりが無いと白い地のまま絵が白く浮く）。
+   帯は項目の色を薄めた色にして、入力済み（濃い帯）・推定（オレンジ）・未入力（帯なし・灰色の絵）と区別する（0242 の追記） */
+.ih-card.s-std .ih-ill { background: var(--tint); }
+.ih-card.s-std .ih-band { background: color-mix(in srgb, var(--c) 40%, var(--card)); }
 /* 推定あり: 薄いオレンジの帯（斜線は使わない）＋イラストにごく薄く色 */
 .ih-card.s-est .ih-ill { background: color-mix(in srgb, var(--c) 6%, var(--card)); }
 .ih-card.s-est .ih-band { background: var(--est-band); }

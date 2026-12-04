@@ -91,6 +91,22 @@ describe("入力のホームの状態の色と枠（0242）", () => {
     expect(rule(".ih-prog-miss.on")).toBe(" border: 2px solid var(--short); background: var(--short-bg); ");
   });
 
+  it("事務所の既定値どおり（前提条件）も、絵の所に入力済みと同じ薄い色を敷く（白いままにしない）。下の帯は項目の色を薄めた色で、入力済み・推定・未入力と区別がつく", () => {
+    // 絵は白い地の webp を乗算で重ねるので、絵の所の地の色が無いと白く見える
+    expect(rule(".ih-ill img")).toContain("mix-blend-mode: multiply;");
+    expect(rule(".ih-card.s-std .ih-ill")).toBe(" background: var(--tint); ");
+    const band = rule(".ih-card.s-std .ih-band");
+    expect(band).toMatch(/background: color-mix\(in srgb, var\(--c\) \d+%, var\(--card\)\);/);
+    expect(band).not.toContain("--est-band");
+    expect(band).not.toBe(rule(".ih-card.s-done .ih-band"));
+    expect(band).not.toContain("display: none");
+    // 色を抜いたり薄くしたりしない（未入力・該当なしの見せ方と取り違えない）
+    for (const body of rulesWith(".ih-card.s-std")) {
+      expect(body).not.toContain("grayscale");
+      expect(body).not.toContain("opacity");
+    }
+  });
+
   it("印「未入力」は絵の左上（右上はプランで直した所の数の場所）。薄い赤の地・赤い文字・赤い枠", () => {
     const chip = rule(".ih-miss");
     for (const part of ["position: absolute;", "top: 10px;", "left: 10px;", "font-size: 0.8rem;", "font-weight: 700;", "border-radius: 6px;", "background: var(--short-bg);", "color: var(--short-ink);", "border: 1.5px solid var(--short);"]) expect(chip).toContain(part);
