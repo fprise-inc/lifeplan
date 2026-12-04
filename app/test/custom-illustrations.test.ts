@@ -189,16 +189,16 @@ describe("開発用のサーバーの代わり（画面の確かめ用）", () =
     devIllustrationOp(st, "simulateIllustration", {}, now, true);
     const c = st.candidates[0]!;
     expect(c.changes.map((x) => x.key)).toEqual(["housing", "family", "savings"]);
-    devIllustrationOp(st, "applyIllustration", { candidate: c.candidateId, key: "housing" }, now, true);
-    devIllustrationOp(st, "takeIllustration", { candidate: c.candidateId, key: "family" }, now, true);
+    devIllustrationOp(st, "applyIllustration", { candidate: c.candidateId, art: "housing" }, now, true);
+    devIllustrationOp(st, "takeIllustration", { candidate: c.candidateId, art: "family" }, now, true);
     expect(Object.keys(st.office)).toEqual(["housing"]);
     expect(readIllustrations(st.office).housing?.width).toBe(960);
     // 差し替えてある絵があると、戻す案が届く
     devIllustrationOp(st, "simulateIllustration", {}, now, true);
     const r = st.candidates.at(-1)!;
     expect(r.changes).toEqual([{ key: "housing", image: null, note: "最初の絵に戻して" }]);
-    devIllustrationOp(st, "applyIllustration", { candidate: r.candidateId, key: "housing" }, now, true);
+    devIllustrationOp(st, "applyIllustration", { candidate: r.candidateId, art: "housing" }, now, true);
     expect(st.office).toEqual({});
-    expect(devIllustrationOp(st, "applyIllustration", { candidate: "none", key: "housing" }, now, true)).toEqual({ ok: false, code: "E_AI_CANDIDATE_UNKNOWN" });
+    expect(devIllustrationOp(st, "applyIllustration", { candidate: "none", art: "housing" }, now, true)).toEqual({ ok: false, code: "E_AI_CANDIDATE_UNKNOWN" });
   });
 });

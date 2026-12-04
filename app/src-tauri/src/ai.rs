@@ -2525,12 +2525,12 @@ pub async fn ai_illustration_candidates(
 pub async fn ai_illustration_apply(
     app: AppHandle,
     candidate: String,
-    key: String,
+    art: String,
 ) -> Result<household_store::illustrations::Illustrations, String> {
     blocking(app, move |ai, store| {
         let change = ai
             .registry
-            .illustration_change(&candidate, &key)
+            .illustration_change(&candidate, &art)
             .ok_or("E_AI_CANDIDATE_UNKNOWN")?;
         if !ai_share::illustrations::known_key(&change.key) {
             return Err(code(StoreError::ILLUSTRATION));
@@ -2549,7 +2549,7 @@ pub async fn ai_illustration_apply(
         let list = store
             .set_office_illustration(&change.key, data)
             .map_err(code)?;
-        ai.registry.take_illustration_change(&candidate, &key);
+        ai.registry.take_illustration_change(&candidate, &art);
         Ok(list)
     })
     .await
@@ -2560,10 +2560,10 @@ pub async fn ai_illustration_apply(
 pub async fn ai_illustration_take(
     app: AppHandle,
     candidate: String,
-    key: String,
+    art: String,
 ) -> Result<Vec<IllustrationCandidate>, String> {
     blocking(app, move |ai, _| {
-        if !ai.registry.take_illustration_change(&candidate, &key) {
+        if !ai.registry.take_illustration_change(&candidate, &art) {
             return Err("E_AI_CANDIDATE_UNKNOWN".to_owned());
         }
         Ok(ai.registry.illustration_candidates())

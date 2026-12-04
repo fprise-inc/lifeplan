@@ -137,7 +137,7 @@ export function devIllustrationOp(st: DevIllustrationState, op: string, a: Recor
     case "applyIllustration":
     case "takeIllustration": {
       const c = st.candidates.find((x) => x.candidateId === a.candidate);
-      const ch = c?.changes.find((x) => x.key === a.key);
+      const ch = c?.changes.find((x) => x.key === a.art);
       if (c === undefined || ch === undefined) return { ok: false, code: "E_AI_CANDIDATE_UNKNOWN" };
       if (op === "applyIllustration") {
         if (ch.image !== undefined && ch.image !== null) st.office[ch.key] = { ...ch.image, updatedAt: now };

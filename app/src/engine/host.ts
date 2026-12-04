@@ -1074,9 +1074,9 @@ export interface AiHost {
   /** 入力項目の挿絵の差し替えの案（承認待ち。0285。無い本体は使えない） */
   illustrationCandidates?(): Promise<AiIllustrationCandidate[]>;
   /** 案の1つの入力項目を反映する（本体が画像を確認して事務所データに書き、承認待ちから外す。反映した後の差し替えの一覧を返す） */
-  applyIllustration?(candidate: string, key: string): Promise<unknown>;
+  applyIllustration?(candidate: string, art: string): Promise<unknown>;
   /** 案の1つの入力項目を、反映せずに承認待ちから外す（「捨てる」） */
-  takeIllustration?(candidate: string, key: string): Promise<AiIllustrationCandidate[]>;
+  takeIllustration?(candidate: string, art: string): Promise<AiIllustrationCandidate[]>;
   /** 表示の設定の案の1つの設定を承認待ちから外す（FP が「反映する」で事務所の既定値に書いた後か、「捨てる」を押したとき。設定は変えない） */
   takeDisplayChange(candidate: string, setting: string): Promise<AiDisplayCandidate[]>;
   /** 世帯ごとの表示の設定の案の1つの設定を承認待ちから外す（FP が「反映する」でその世帯に書いた後か、「捨てる」を押したとき。設定は変えない） */
@@ -1397,8 +1397,8 @@ export function tauriHost(): HostApi {
       issueReportCandidates: () => invoke<AiIssueReportCandidate[]>("ai_issue_report_candidates"),
       takeIssueReport: (candidate) => invoke<AiIssueReportCandidate[]>("ai_issue_report_take", { candidate }),
       illustrationCandidates: () => invoke<AiIllustrationCandidate[]>("ai_illustration_candidates"),
-      applyIllustration: (candidate, key) => invoke<unknown>("ai_illustration_apply", { candidate, key }),
-      takeIllustration: (candidate, key) => invoke<AiIllustrationCandidate[]>("ai_illustration_take", { candidate, key }),
+      applyIllustration: (candidate, art) => invoke<unknown>("ai_illustration_apply", { candidate, art }),
+      takeIllustration: (candidate, art) => invoke<AiIllustrationCandidate[]>("ai_illustration_take", { candidate, art }),
       takeDisplayChange: (candidate, setting) => invoke<AiDisplayCandidate[]>("ai_display_change_take", { candidate, setting }),
       takeHouseholdDisplayChange: (id, candidate, setting) => invoke<AiHouseholdView>("ai_household_display_take", { id, candidate, setting }),
       createFromCandidate: (candidate, kind, body, summary, category) => invoke<StoredOpened>("ai_household_candidate_create", { candidate, kind, body, summary, category }),
@@ -1688,8 +1688,8 @@ export function devBrowserHost(engine: WebEngine): HostApi {
       issueReportCandidates: async () => devJson<AiIssueReportCandidate[]>(await devAi("issueReports")),
       takeIssueReport: async (candidate) => devJson<AiIssueReportCandidate[]>(await devAi("takeIssueReport", { candidate })),
       illustrationCandidates: async () => devJson<AiIllustrationCandidate[]>(await devAi("illustrationCandidates")),
-      applyIllustration: async (candidate, key) => devJson<unknown>(await devAi("applyIllustration", { candidate, key })),
-      takeIllustration: async (candidate, key) => devJson<AiIllustrationCandidate[]>(await devAi("takeIllustration", { candidate, key })),
+      applyIllustration: async (candidate, art) => devJson<unknown>(await devAi("applyIllustration", { candidate, art })),
+      takeIllustration: async (candidate, art) => devJson<AiIllustrationCandidate[]>(await devAi("takeIllustration", { candidate, art })),
       takeDisplayChange: async (candidate, setting) => devJson<AiDisplayCandidate[]>(await devAi("takeDisplayChange", { candidate, setting })),
       takeHouseholdDisplayChange: async (id, candidate, setting) => devJson<AiHouseholdView>(await devAi("takeHouseholdDisplayChange", { id, candidate, setting })),
       createFromCandidate: async (candidate, kind, body, summary, category) => devJson<StoredOpened>(await devAi("createFromCandidate", { candidate, kind, body, summary, ...(category !== undefined ? { category } : {}) })),
