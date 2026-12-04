@@ -494,7 +494,7 @@
       "description": "載せる章（帳票の並び）。省略はすべての章。cover・assumptions は必ず入れる（宛名欄と必須の記載の欄。0009 の3・6）。拡張の章は ext.<作成者>.<名前>（0114 の6）",
       "type": "array",
       "uniqueItems": true,
-      "items": { "anyOf": [{ "enum": ["cover", "assumptions", "summary", "basics", "dreams", "events", "cashflow", "moneyThree", "education", "housing", "rental", "retirement", "investment", "marketDrop", "contingency", "insurance", "changes", "comparison"] }, { "type": "string", "pattern": "^ext\\.[a-z][A-Za-z0-9]*\\.[a-z][A-Za-z0-9]*$" }] },
+      "items": { "anyOf": [{ "enum": ["cover", "review", "assumptions", "summary", "basics", "dreams", "events", "cashflow", "moneyThree", "education", "housing", "rental", "retirement", "investment", "marketDrop", "contingency", "insurance", "changes", "comparison"] }, { "type": "string", "pattern": "^ext\\.[a-z][A-Za-z0-9]*\\.[a-z][A-Za-z0-9]*$" }] },
       "allOf": [{ "contains": { "const": "cover" } }, { "contains": { "const": "assumptions" } }]
     },
     "investment": {
@@ -589,6 +589,22 @@
         "need": {"type": "integer"},
         "overFinancial": {"type": "integer", "minimum": 0},
         "say": {"type": "object", "additionalProperties": false, "required": ["head", "sub", "eq"], "properties": {"head": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["text"], "properties": {"text": {"type": "string"}, "strong": {"type": "boolean"}}}}, "sub": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["text"], "properties": {"text": {"type": "string"}, "strong": {"type": "boolean"}}}}, "eq": {"type": ["string", "null"]}}}
+      }
+    },
+    "review": {
+      "description": "前回の面談からの変化（0286）: 前回の控えの現状の入力を今の計算の仕組みで計算し直した結果と、今の現状。良し悪しの印は持たず、変化は言葉で書く。控えを選ばない・章を外したときは null。省略は、この欄の前の版の入力",
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["previousOn", "previousBaseMonthLabel", "headline", "metrics", "years", "assets", "changes", "message"],
+      "properties": {
+        "previousOn": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"},
+        "previousBaseMonthLabel": {"type": "string"},
+        "headline": {"type": "string"},
+        "metrics": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["key", "label", "unit", "before", "after", "beforeNote", "afterNote", "diff", "change"], "properties": {"key": {"type": "string"}, "label": {"type": "string"}, "unit": {"enum": ["yen", "age"]}, "before": {"type": ["integer", "null"]}, "after": {"type": ["integer", "null"]}, "beforeNote": {"type": ["string", "null"]}, "afterNote": {"type": ["string", "null"]}, "diff": {"type": ["integer", "null"]}, "change": {"type": "string"}}}},
+        "years": {"$ref": "#/$defs/years"},
+        "assets": {"type": "object", "additionalProperties": false, "required": ["previous", "now"], "properties": {"previous": {"$ref": "#/$defs/yens"}, "now": {"$ref": "#/$defs/yens"}}},
+        "changes": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["group", "label", "before", "after", "comment"], "properties": {"group": {"type": "string"}, "label": {"type": "string"}, "before": {"type": "string"}, "after": {"type": "string"}, "comment": {"type": ["string", "null"]}}}},
+        "message": {"type": ["string", "null"]}
       }
     },
     "extensions": {

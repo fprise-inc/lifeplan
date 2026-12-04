@@ -18,7 +18,10 @@ import type { Values } from "../plans/plans.ts";
 import type { SnapshotDraft } from "../snapshots/snapshots.ts";
 import type { BsColumn, BsPointKey, MoneyThreeSettings } from "../../presentation/model.ts";
 import { BS_POINT_CHOICES, DEFAULT_BS_POINTS } from "../balanceTab.ts";
-import { DEFAULT_CHAPTERS, DEFAULT_LAYOUT, estimatedCards, planReport, reportInput, today, type ReportChoice } from "./assemble.ts";
+import { DEFAULT_CHAPTERS, DEFAULT_LAYOUT, estimatedCards, isReviewOnly, planReport, reportInput, today, type ReportChoice } from "./assemble.ts";
+import { defaultReviewSnapshot, newestSnapshots, REVIEW_COMMENT_MAX, REVIEW_HEADLINE_MAX, REVIEW_MESSAGE_MAX, reviewChangeRows, type ReviewChangeRow, type ReviewChoice } from "./review.ts";
+import { TRIGGER_TEXT, type Snapshot } from "../snapshots/snapshots.ts";
+import { listDateTimeWritten } from "../../dates.ts";
 import { ReportViewer } from "./ReportViewer.tsx";
 import { TakeawayPanel } from "../takeaway/TakeawayPanel.tsx";
 import { rowNamesOf } from "../office/customTexts.ts";
@@ -52,6 +55,8 @@ interface Props {
   onSnapshot?: (d: SnapshotDraft) => Promise<void>;
   /** 最初に開く形（提案書の PDF・持ち帰り用のレポート） */
   initialMode?: "pdf" | "takeaway";
+  /** 面談の準備の「前回から変わったこと」から開いたとき（0286）: 比較する控えと、前回の面談からの変化だけの資料にするか */
+  initialReview?: { snapshot: string; only: boolean } | null;
 }
 
 /** 提案書のタブ: 上の切り替えで、提案書の PDF と持ち帰り用のレポート（0030）を選ぶ */
@@ -117,10 +122,14 @@ const CASHFLOWS: { id: CashflowLayout; label: string; note: string }[] = [
   { id: "full", label: "全年（全部の行）", note: "内訳まですべて。ページが増えます" },
 ];
 
+/** 前回の控えの計算ができなかったとき（0286） */
+export const E_REPORT_REVIEW_COMPUTE = "E_REPORT_REVIEW_COMPUTE";
+
 /** 作れなかったときの文。直し方が決まっているものは案内を出し、ほかは符号をそのまま出す */
 export function reportErrorText(code: string): string {
   // 時間切れ: 本体は時間切れの計算だけを2回まで頼み直している（0180 の2）。それでも終わらなかったときの文。「作り直す」を押せばよい
   if (code === "E_HOST_TIMEOUT") return "作れませんでした。計算に時間がかかりすぎて、途中で止まりました。入力のせいではなく、パソコンの負荷が高いときに起きます。ほかのアプリを閉じるか、少し待ってから、「作り直す」を押してください（E_HOST_TIMEOUT）";
+  if (code === E_REPORT_REVIEW_COMPUTE) return "作れませんでした。比較する控えの入力を、今の計算の仕組みで計算できませんでした。別の控えを選ぶか、章の「前回の面談からの変化」の印を外してください（E_REPORT_REVIEW_COMPUTE）";
   if (code === E_REPORT_NO_YEARS) return "作れませんでした（表に載る年がありません。表は計算基準月の翌年から載せます。前提条件の「表を何歳まで見るか」で、表の最後の年を計算基準の年より後にしてください）";
   return `作れませんでした（${code}）`;
 }
@@ -138,7 +147,18 @@ function ProposalPdf(p: Props) {
   const firstProposal = p.selected !== CURRENT ? p.selected : (p.band[0] ?? CURRENT);
   const [proposal, setProposal] = useState(firstProposal);
   const [compare, setCompare] = useState<string[]>(slots);
-  const [chapters, setChapters] = useState<Set<ChapterId>>(new Set(DEFAULT_CHAPTERS));
+  const [chapters, setChapters] = useState<Set<ChapterId>>(new Set(p.initialReview?.only === true ? ["review"] : DEFAULT_CHAPTERS));
+  // 前回の面談からの変化（0286）: 比較する控え・載せない入力の変化・ひとこと・表紙の一言・担当FPから（どれも保存しない）
+  const snaps = useMemo(() => newestSnapshots(p.wh.snapshots ?? []), [p.wh.snapshots]);
+  const [reviewSnap, setReviewSnap] = useState<string | null>(() => (p.initialReview != null && snaps.some((x) => x.id === p.initialReview?.snapshot) ? p.initialReview.snapshot : (defaultReviewSnapshot(snaps, today())?.id ?? null)));
+  const snap = snaps.find((x) => x.id === reviewSnap) ?? null;
+  const reviewRows = useMemo(() => (snap === null ? [] : reviewChangeRows(snap, p.wh)), [snap, p.wh]);
+  const [reviewOff, setReviewOff] = useState<ReadonlySet<string>>(new Set());
+  const [reviewComments, setReviewComments] = useState<Record<string, string>>({});
+  const [headline, setHeadline] = useState("");
+  const [message, setMessage] = useState("");
+  // 帯にプランが無い（見直しの面談でプランを作っていない）ときは、前回の面談からの変化だけを作れる
+  const noPlan = p.band.length === 0;
   // 提案書の拡張の章（合算BS など。0114 の6）は、今使える束の章だけを「提案での変更点」の後に出す
   const extKey = (p.extChapters ?? []).map((c) => c.id).join(",");
   const shownChapters = useMemo(() => chapterList(p.extChapters ?? []), [extKey]);
@@ -162,17 +182,24 @@ function ProposalPdf(p: Props) {
   // 画面を離れたら、本体の中の PDF（宛名入り）を捨てる
   useEffect(() => () => void p.host.report.discard().catch(() => undefined), [p.host]);
 
-  const choice: ReportChoice = useMemo(
-    () => ({ proposal, compare: slots.filter((id) => compare.includes(id) || id === proposal), base: p.base, chapters: shownChapters.filter((c) => c.fixed || chapters.has(c.id)).map((c) => c.id), targetAge: p.targetAge, issuedOn: today(), preparedBy, layout: { orientation, cashflow }, bsPoints: p.bsPoints ?? DEFAULT_BS_POINTS, bsColumns: p.bsColumns ?? null, ...(p.moneyThree !== undefined ? { moneyThree: p.moneyThree } : {}) }),
-    [proposal, compare.join(","), p.base, [...chapters].join(","), extKey, p.targetAge, preparedBy, slots.join(","), orientation, cashflow, JSON.stringify(p.bsPoints ?? null), JSON.stringify(p.bsColumns ?? null), JSON.stringify(p.moneyThree ?? null)],
+  const review: ReviewChoice | null = useMemo(
+    () => (snap === null ? null : { snapshot: snap, changes: reviewRows.filter((r) => !reviewOff.has(r.key)).map((r) => ({ ...r, comment: reviewComments[r.key] ?? "" })), headline, message }),
+    [snap, reviewRows, reviewOff, reviewComments, headline, message],
   );
-  // 何を変えたら作り直しが要るか（宛名も PDF に入るので含める。帳票の入力そのものは保存しない）
-  const key = JSON.stringify({ choice, addressee: addressee.trim(), names: rowNames ?? null, wh: p.wh.request, ext: p.wh.extValues ?? null, values: slots.map((id) => p.valuesOf(id)) });
+  const choice: ReportChoice = useMemo(
+    () => ({ proposal: noPlan ? CURRENT : proposal, compare: slots.filter((id) => compare.includes(id) || id === proposal), base: p.base, chapters: shownChapters.filter((c) => c.fixed || (noPlan ? c.id === "review" : chapters.has(c.id))).map((c) => c.id), targetAge: p.targetAge, issuedOn: today(), preparedBy, layout: { orientation, cashflow }, bsPoints: p.bsPoints ?? DEFAULT_BS_POINTS, bsColumns: p.bsColumns ?? null, ...(p.moneyThree !== undefined ? { moneyThree: p.moneyThree } : {}), review }),
+    [noPlan, proposal, compare.join(","), p.base, [...chapters].join(","), extKey, p.targetAge, preparedBy, slots.join(","), orientation, cashflow, JSON.stringify(p.bsPoints ?? null), JSON.stringify(p.bsColumns ?? null), JSON.stringify(p.moneyThree ?? null), review],
+  );
+  const reviewOnly = isReviewOnly(choice);
+  // 提案のプランを選ばずに作れるのは、前回の面談からの変化だけの資料
+  const canBuild = choice.proposal !== CURRENT || reviewOnly;
+  // 何を変えたら作り直しが要るか（宛名も PDF に入るので含める。帳票の入力そのものは保存しない。控えは ID だけ）
+  const key = JSON.stringify({ choice: { ...choice, review: review === null ? null : { ...review, snapshot: review.snapshot.id } }, addressee: addressee.trim(), names: rowNames ?? null, wh: p.wh.request, ext: p.wh.extValues ?? null, values: slots.map((id) => p.valuesOf(id)) });
   const stale = built !== null && built.key !== key;
   const busy = status.kind === "busy";
 
   const build = async () => {
-    if (proposal === CURRENT) return;
+    if (!canBuild) return;
     setSaved(null);
     setSaveErr(null);
     const t0 = performance.now();
@@ -184,6 +211,8 @@ function ProposalPdf(p: Props) {
       const results: Record<string, PreviewResult> = {};
       for (const id of names) {
         const r = res.slots[id]?.result;
+        // 前回の控えの計算ができないとき（前の版の入力など）は、そう分かる符号にする
+        if ((r === undefined || isEngineError(r)) && id.startsWith("review")) throw E_REPORT_REVIEW_COMPUTE;
         if (r === undefined || isEngineError(r)) throw r !== undefined && isEngineError(r) ? r.error.code : "E_REPORT_COMPUTE";
         results[id] = r;
       }
@@ -215,12 +244,12 @@ function ProposalPdf(p: Props) {
       warnedThisSession = true;
       setSaved(r);
       if (r.saved && built !== null && p.onSnapshot !== undefined) {
-        const l = p.letterOf(proposal);
+        const l = p.letterOf(choice.proposal);
         const input = built.input;
         await p.onSnapshot({
           trigger: "pdf",
-          memo: `提案書（${built.timings.pages}ページ）`,
-          plan: { id: proposal, letter: l.letter, name: l.name },
+          memo: reviewOnly ? `前回の面談からの変化（${built.timings.pages}ページ）` : `提案書（${built.timings.pages}ページ）`,
+          plan: { id: choice.proposal, letter: l.letter, name: l.name },
           report: { chapters: [...(input.chapters ?? choice.chapters)], orientation: (input.layout ?? DEFAULT_LAYOUT).orientation, cashflow: (input.layout ?? DEFAULT_LAYOUT).cashflow, targetAge: choice.targetAge, issuedOn: input.document.issuedOn },
           outputs: { summary: input.summary, dataSet: input.assumptions.dataSet },
         }).catch(() => undefined);
@@ -235,7 +264,7 @@ function ProposalPdf(p: Props) {
   const drafted = [proposal, ...compare].some((id) => p.modified.has(id));
   const estimates = useMemo(() => estimatedCards(p.wh), [p.wh]);
 
-  if (p.band.length === 0)
+  if (noPlan && snaps.length === 0)
     return (
       <section class="card rp-empty">
         <h2>提案書</h2>
@@ -251,7 +280,7 @@ function ProposalPdf(p: Props) {
           <span class="aside">各ページの下に制度データの版と計算基準日が入ります</span>
         </div>
         <div class="rp-actions">
-          <button type="button" class="btn primary" disabled={busy || proposal === CURRENT || (built !== null && !stale && status.kind === "ready")} onClick={() => void build()} data-report-build>
+          <button type="button" class="btn primary" disabled={busy || !canBuild || (built !== null && !stale && status.kind === "ready")} onClick={() => void build()} data-report-build>
             {built === null ? "見本を作る" : stale || status.kind !== "ready" ? "作り直す" : "見本は最新です"}
           </button>
           <button type="button" class="btn" disabled={busy || built === null || stale || status.kind !== "ready"} onClick={save} data-report-save>
@@ -270,6 +299,13 @@ function ProposalPdf(p: Props) {
             {built.timings.pages}ページ・{Math.round(built.timings.bytes / 1024)}KB（作成 {seconds(built.timings.totalMs)}：計算 {seconds(built.timings.computeMs)}・PDF {seconds(built.timings.renderMs)}）
           </p>
         ) : null}
+        {noPlan ? (
+          <p class="rp-note" data-report-noplan>
+            帯にプランが無いので、前回の面談からの変化だけの資料を作ります（提案のプランを載せるときは、結果でプランを作り、帯に並べてください）。
+          </p>
+        ) : null}
+        {/* 前回の面談からの変化だけの資料では、提案のプランは載らないので選ばせない */}
+        {noPlan || reviewOnly ? null : (
         <fieldset class="rp-set">
           <legend>載せるプラン</legend>
           <label class="rp-row">
@@ -302,6 +338,28 @@ function ProposalPdf(p: Props) {
             </p>
           ) : null}
         </fieldset>
+        )}
+        <ReviewSettings
+          snaps={snaps}
+          snap={snap}
+          onSnap={(id) => setReviewSnap(id)}
+          rows={reviewRows}
+          off={reviewOff}
+          onOff={setReviewOff}
+          comments={reviewComments}
+          onComment={(k, v) => setReviewComments((c) => ({ ...c, [k]: v }))}
+          headline={headline}
+          onHeadline={setHeadline}
+          autoHeadline={built !== null && headline.trim() === "" ? (built.input.review?.headline ?? null) : null}
+          message={message}
+          onMessage={setMessage}
+          on={noPlan || chapters.has("review")}
+          noPlan={noPlan}
+          only={reviewOnly}
+          onOnly={() => setChapters(new Set<ChapterId>(["review"]))}
+          onAll={() => setChapters(new Set(DEFAULT_CHAPTERS))}
+        />
+        {noPlan ? null : (
         <fieldset class="rp-set">
           <legend>章</legend>
           <div class="rp-checks cols" role="group" aria-label="載せる章">
@@ -327,6 +385,7 @@ function ProposalPdf(p: Props) {
             ))}
           </div>
         </fieldset>
+        )}
         <fieldset class="rp-set">
           <legend>紙の向きとキャッシュフロー表</legend>
           <div class="rp-checks" role="radiogroup" aria-label="紙の向き">
@@ -394,5 +453,121 @@ function ProposalPdf(p: Props) {
         )}
       </section>
     </div>
+  );
+}
+
+interface ReviewSettingsProps {
+  snaps: readonly Snapshot[];
+  snap: Snapshot | null;
+  onSnap: (id: string) => void;
+  rows: readonly ReviewChangeRow[];
+  off: ReadonlySet<string>;
+  onOff: (s: ReadonlySet<string>) => void;
+  comments: Readonly<Record<string, string>>;
+  onComment: (key: string, v: string) => void;
+  headline: string;
+  onHeadline: (v: string) => void;
+  /** 作った見本の、数字の変化から作った一言（FP が一言を書いていないとき） */
+  autoHeadline: string | null;
+  message: string;
+  onMessage: (v: string) => void;
+  /** 章に印が付いているか */
+  on: boolean;
+  noPlan: boolean;
+  /** 前回の面談からの変化だけの資料か */
+  only: boolean;
+  onOnly: () => void;
+  onAll: () => void;
+}
+
+/** 提案書の設定の「前回の面談からの変化」（0286）: 比較する控え・表紙の一言・載せる入力の変化とひとこと・担当FPから */
+export function ReviewSettings(r: ReviewSettingsProps) {
+  const shown = r.rows.filter((x) => !r.off.has(x.key)).length;
+  return (
+    <fieldset class="rp-set rp-review" data-report-review>
+      <legend>前回の面談からの変化</legend>
+      {r.snaps.length === 0 || r.snap === null ? (
+        <p class="rp-note" data-report-review-none>
+          控えがまだありません。面談の区切りで「この時点を残す」を押すと、次の面談から前回と今回を比較した資料を作れます。
+        </p>
+      ) : (
+        <>
+          <label class="rp-row">
+            <span>比較する控え</span>
+            <select value={r.snap.id} onChange={(e) => r.onSnap((e.currentTarget as HTMLSelectElement).value)} data-report-review-snapshot>
+              {r.snaps.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {listDateTimeWritten(s.createdAt)}（{TRIGGER_TEXT[s.trigger]}
+                  {s.memo !== "" ? `・${s.memo}` : ""}）
+                </option>
+              ))}
+            </select>
+          </label>
+          <p class="rp-note">表紙に一言、表紙の次に主な数字の変化・金融資産の残高の推移（前回と今回）・前回から変わったことを載せます。前回の数字は、控えの入力を今の計算の仕組みで計算し直します。</p>
+          {!r.on ? <p class="rp-note warn">章の「前回の面談からの変化」の印を外しているので、載りません。</p> : null}
+          {r.noPlan ? null : (
+            <div class="rp-actions">
+              <button type="button" class="btn" disabled={r.only} onClick={r.onOnly} data-report-review-only>
+                前回の面談からの変化だけの資料にする
+              </button>
+              {r.only ? (
+                <button type="button" class="link-btn" onClick={r.onAll} data-report-review-all>
+                  章をすべて載せる
+                </button>
+              ) : null}
+            </div>
+          )}
+          {r.only ? <p class="rp-note">表紙の題は「前回の面談からの変化」になります。前提条件と注意書きは外せません。</p> : null}
+          <label class="rp-row rp-wide">
+            <span>表紙の一言</span>
+            <input type="text" value={r.headline} maxLength={REVIEW_HEADLINE_MAX} autocomplete="off" placeholder="空のときは、数字の変化から作ります" onInput={(e) => r.onHeadline((e.currentTarget as HTMLInputElement).value)} data-report-review-headline />
+          </label>
+          {r.autoHeadline !== null ? (
+            <p class="rp-note" data-report-review-auto>
+              今の一言: {r.autoHeadline}
+            </p>
+          ) : null}
+          <details class="rp-review-rows" open={r.rows.length > 0 && r.rows.length <= 8}>
+            <summary>
+              載せる入力の変化（{r.rows.length}件中{shown}件）
+            </summary>
+            {r.rows.length === 0 ? <p class="rp-note">控えの時点から入力は変わっていません。</p> : null}
+            <ul class="rp-review-list">
+              {r.rows.map((x) => (
+                <li key={x.key} data-report-review-row={x.key}>
+                  <label class="rp-check">
+                    <input
+                      type="checkbox"
+                      checked={!r.off.has(x.key)}
+                      onChange={(e) => {
+                        const n = new Set(r.off);
+                        if ((e.currentTarget as HTMLInputElement).checked) n.delete(x.key);
+                        else n.add(x.key);
+                        r.onOff(n);
+                      }}
+                    />
+                    <span class="rp-review-what">
+                      <small>{x.group}</small>
+                      {x.label}
+                    </span>
+                    <span class="rp-review-v">
+                      {x.before} → <b>{x.after}</b>
+                    </span>
+                  </label>
+                  {!r.off.has(x.key) ? (
+                    <input type="text" class="rp-review-comment" value={r.comments[x.key] ?? ""} maxLength={REVIEW_COMMENT_MAX} autocomplete="off" placeholder="ひとこと（任意）" aria-label={`${x.label}のひとこと`} onInput={(e) => r.onComment(x.key, (e.currentTarget as HTMLInputElement).value)} />
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          </details>
+          <label class="rp-row rp-wide">
+            <span>担当FPから</span>
+            <textarea rows={3} value={r.message} maxLength={REVIEW_MESSAGE_MAX} placeholder="お客さまへのひとこと（任意）" onInput={(e) => r.onMessage((e.currentTarget as HTMLTextAreaElement).value)} data-report-review-message />
+          </label>
+          <p class="rp-note">表紙の一言・ひとこと・担当FPからは PDF に載せるだけで、保存しません（画面を閉じると消えます）。</p>
+        </>
+      )}
+    </fieldset>
   );
 }

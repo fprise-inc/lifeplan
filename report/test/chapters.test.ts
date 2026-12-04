@@ -17,8 +17,9 @@ describe("章を選ぶ", () => {
   it("省略はすべての章（chapters の欄を持たない）。材料はそろっている", () => {
     expect(full.chapters).toBeUndefined();
     // 資産運用の計画・相場が下がった場合（0026）は、材料（画面が作る文と型の計算）があるときだけ。収益不動産のまとめ（0082）は貸している物件のある世帯だけ。
-    // ご家族の夢（0103）は夢のある世帯だけ
-    for (const c of CHAPTERS) expect(hasMaterial(full, c.id), c.id).toBe(c.id !== "investment" && c.id !== "marketDrop" && c.id !== "rental" && c.id !== "dreams");
+    // ご家族の夢（0103）は夢のある世帯だけ。前回の面談からの変化（0286）は控えを選んだときだけ
+    for (const c of CHAPTERS) expect(hasMaterial(full, c.id), c.id).toBe(c.id !== "investment" && c.id !== "marketDrop" && c.id !== "rental" && c.id !== "dreams" && c.id !== "review");
+    expect(full.review).toBeNull();
     expect(full.rental).toBeNull();
     expect(full.dreams).toBeNull();
     expect(full.extensions).toBeNull();

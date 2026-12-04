@@ -311,6 +311,44 @@ export interface ProposalInput {
   realEstate?: RealEstateByPlan;
   /** 収益不動産のまとめ（公式の帳票。提案のプランの貸している物件。0082）。物件が無い・章を外したときは null。省略は、この欄の前の版の入力 */
   rental?: RentalView | null;
+  /** 前回の面談からの変化（0286。前回の控えの現状と今の現状）。控えを選ばない・章を外したときは null。省略は、この欄の前の版の入力 */
+  review?: ReviewView | null;
+}
+
+/** 主な数字の1行（前回 → 今回）。金額は円、年齢は歳。良し悪しの印は持たない（言葉だけで変化を書く。0286） */
+export interface ReviewMetric {
+  /** target（目標の年齢の金融資産）・peak（金融資産のピーク）・retiredMin（退職後のいちばん少ない金融資産）・depletion（資金が尽きる年齢）・protection:<self|spouse>（必要保障額） */
+  key: string;
+  label: string;
+  unit: "yen" | "age";
+  /** 前回・今回の値（depletion の null は「尽きない」） */
+  before: number | null;
+  after: number | null;
+  /** 値に添える時点（例: 「ご本人58歳（2045年）」）。無ければ null */
+  beforeNote: string | null;
+  afterNote: string | null;
+  /** 差（今回−前回。金額は円・年齢は年。どちらかが null なら null） */
+  diff: number | null;
+  /** 変化の言葉（例: 「増えました」「3年遅くなりました」「尽きない見通しになりました」） */
+  change: string;
+}
+
+/** 前回の面談からの変化（0286）。前回は控えの現状の入力を今の計算の仕組みで計算し直した結果、今回は今の現状 */
+export interface ReviewView {
+  /** 前回の控えを作った日（YYYY-MM-DD） */
+  previousOn: string;
+  /** 前回の計算基準月（例: 「2025年10月」） */
+  previousBaseMonthLabel: string;
+  /** 表紙と章の頭に出す一言（FP が書いた文か、数字の変化から作った文） */
+  headline: string;
+  metrics: ReviewMetric[];
+  /** 金融資産の残高の推移を重ねる年（今回の表の年のうち、前回の計算にもある年） */
+  years: number[];
+  assets: { previous: Yen[]; now: Yen[] };
+  /** 前回から変わった入力（FP が載せると選んだもの）。group は入力項目の名前、comment は FP のひとこと */
+  changes: { group: string; label: string; before: string; after: string; comment: string | null }[];
+  /** 担当 FP からのひとこと（任意） */
+  message: string | null;
 }
 
 /** 収益不動産のまとめ（公式の帳票の章。提案のプラン。0082） */

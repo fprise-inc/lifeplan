@@ -267,6 +267,41 @@ export function rentalPropertyBundle(): ProposalBundle {
   };
 }
 
+/**
+ * 前回の面談からの変化の見本（0286。SAMPLES には入れない。テストと画面の画像で使う）: 会社員の夫婦と子2人の今の入力を「今回」、
+ * 生活費が月32万円で NISA の積立をしていなかった入力を「前回」とし、どちらも夫婦の必要保障額を計算する
+ */
+export function reviewBundle(o: { headline?: string | null; message?: string | null } = {}): ProposalBundle {
+  const current = modelHousehold("salariedCoupleTwoKids");
+  const previous = setNisaMonthly(setLivingMonthly(current, 320000), 0);
+  const me = self(current);
+  const wife = spouse(current) as Member;
+  const withProtection = (req: EngineRequest): EngineRequest => {
+    const out = clone(req);
+    (out.input as { protection?: unknown }).protection = { members: [me.id, wife.id], method: "accumulation", survivor: { funeral: 2000000, reserveMonths: 6 } };
+    return out;
+  };
+  const runs = runAll([current, previous, withProtection(previous), withProtection(current)]);
+  return {
+    document: { title: "前回の面談からの変化", issuedOn: "2026-10-17", preparedBy: "見本FP事務所（架空）" },
+    current: runOf(runs, 0),
+    proposal: runOf(runs, 0),
+    targetAge: 90,
+    chapters: ["cover", "review", "assumptions"],
+    review: {
+      previous: runOf(runs, 1),
+      previousOn: "2025-10-12",
+      protection: { previous: runOf(runs, 2), now: runOf(runs, 3) },
+      changes: [
+        { group: "生活費", label: "毎月の生活費", before: "32万円", after: "30万円", comment: "通信費と保険の見直しで下がりました" },
+        { group: "NISA・iDeCo", label: "ご本人のNISA: 毎月の積立", before: "なし", after: "1万円", comment: null },
+      ],
+      headline: o.headline ?? null,
+      message: o.message ?? null,
+    },
+  };
+}
+
 export const SAMPLES: { id: string; title: string; bundle: () => ProposalBundle }[] = [
   { id: "salariedCoupleTwoKids", title: "会社員の夫婦と子2人（生活費・NISA・FP顧問料、万一、年金の繰下げ）", bundle: salariedCoupleBundle },
   { id: "advisoryFeeProposal", title: "FP顧問料つきの提案（打ち手ごとの効果と、運用の前提の変更を除いた効果）", bundle: advisoryFeeBundle },

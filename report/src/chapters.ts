@@ -3,7 +3,7 @@
 // 提案書の拡張の章（0114 の6。束の章。id は ext.<作成者>.<名前>）は、「提案での変更点」の後・「プランの比較」の前に、束の id の順で並ぶ
 import type { ProposalInput } from "./input.ts";
 
-export type OfficialChapterId = "cover" | "assumptions" | "summary" | "basics" | "dreams" | "events" | "cashflow" | "moneyThree" | "education" | "housing" | "rental" | "retirement" | "investment" | "marketDrop" | "contingency" | "insurance" | "changes" | "comparison";
+export type OfficialChapterId = "cover" | "review" | "assumptions" | "summary" | "basics" | "dreams" | "events" | "cashflow" | "moneyThree" | "education" | "housing" | "rental" | "retirement" | "investment" | "marketDrop" | "contingency" | "insurance" | "changes" | "comparison";
 /** 拡張の章の id（ext.<作成者>.<名前>） */
 export type ExtChapterId = `ext.${string}`;
 export type ChapterId = OfficialChapterId | ExtChapterId;
@@ -22,6 +22,8 @@ export interface ChapterDef {
 /** 帳票の中の並び（lib.typ と同じ順） */
 export const CHAPTERS: readonly ChapterDef[] = [
   { id: "cover", label: "表紙（目次）", fixed: true },
+  // 前回の面談からの変化（0286）: 2回目以降の面談で、前回の控えの時点と今の見通しを並べる。表紙の次（見直しの面談のいちばんの話題）
+  { id: "review", label: "前回の面談からの変化（前回の控えと今回を比較）", fixed: false },
   { id: "assumptions", label: "前提条件と注意書き", fixed: true },
   { id: "summary", label: "ご家族のまとめ", fixed: false },
   { id: "basics", label: "基本項目", fixed: false },
@@ -86,6 +88,8 @@ export function hasMaterial(input: ProposalInput, id: ChapterId): boolean {
       return input.marketDrop != null;
     case "moneyThree":
       return input.moneyThree != null;
+    case "review":
+      return input.review != null;
     default:
       return true;
   }
@@ -112,6 +116,7 @@ export function selectChapters(input: ProposalInput, chosen: readonly ChapterId[
   if (!on.has("investment")) out.investment = null;
   if (!on.has("marketDrop")) out.marketDrop = null;
   if (!on.has("moneyThree")) out.moneyThree = null;
+  if (!on.has("review")) out.review = null;
   // 拡張の章: 選んだ章の材料だけを渡す
   const kept = Object.entries(input.extensions ?? {}).filter(([id]) => isExtChapterId(id) && on.has(id));
   out.extensions = kept.length > 0 ? Object.fromEntries(kept) : null;

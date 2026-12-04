@@ -79,6 +79,25 @@ describe("前回（控え）との入力の違い", () => {
     expect(rows.filter((r) => r.key.includes("0000000000e2"))).toHaveLength(1);
     if ((lv as unknown as { monthly?: unknown }).monthly !== undefined) expect(rows.some((r) => r.card === "living")).toBe(true);
   });
+
+  it("口座の積立の始まり・やめた・額の変化も出す（0286。積立は欄の一覧に無いので、口座ごとに額と期間の文で比較する）", () => {
+    const wh = open("salariedCoupleTwoKids");
+    const nisa = wh.request.input.household.accounts!.find((a) => a.kind === "nisa")!;
+    const none = structuredClone(wh.request);
+    (none.input.household.accounts!.find((a) => a.id === nisa.id) as { contributions: unknown[] }).contributions = [];
+    const started = inputChanges(none, wh).find((r) => r.key === `contributions:${nisa.id}`);
+    expect(started).toMatchObject({ card: "savings", before: "なし", after: "月1万円（2026年10月〜2041年6月）" });
+    expect(started!.label).toBe("NISA（ご本人）: 積立");
+    expect(inputChanges(wh.request, { ...wh, request: none }).find((r) => r.key === `contributions:${nisa.id}`)).toMatchObject({ before: "月1万円（2026年10月〜2041年6月）", after: "なし" });
+    const more = mutate(wh, (h) => {
+      (h.accounts!.find((a) => a.id === nisa.id)!.contributions![0] as { monthly: number }).monthly = 30000;
+    });
+    expect(inputChanges(wh.request, more).find((r) => r.key === `contributions:${nisa.id}`)).toMatchObject({ before: "月1万円（2026年10月〜2041年6月）", after: "月3万円（2026年10月〜2041年6月）" });
+    // 積立の行の ID だけが違うときは、違いにしない
+    const reid = structuredClone(wh.request);
+    (reid.input.household.accounts!.find((a) => a.id === nisa.id)!.contributions![0] as { id?: string }).id = "00000000-0000-4000-8000-0000000000c1";
+    expect(inputChanges(reid, wh)).toEqual([]);
+  });
 });
 
 describe("ポイント（0074 の追記 2026-11-12 の見直し）", () => {

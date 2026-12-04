@@ -552,6 +552,11 @@ export function App() {
   const [fpOpen, setFpOpen] = useState<FpOpen>(initial.snapshots === true ? "snapList" : initial.meetings === true ? "meetings" : null);
   /** 面談の履歴で開く記録（前回から変わったことから。n は押した回数。0182） */
   const [meetingFocus, setMeetingFocus] = useState<{ id: string; n: number } | null>(null);
+  // 面談の準備の「前回から変わったこと」から提案書のタブを開いたときの控え（0286）。提案書のタブを離れたら忘れる
+  const [reviewPick, setReviewPick] = useState<{ snapshot: string; only: boolean } | null>(null);
+  useEffect(() => {
+    if (tab !== "report") setReviewPick(null);
+  }, [tab]);
   // 世帯の保存（0011・0013）
   const [storeStatus, setStoreStatus] = useState<StoreStatus | null>(null);
   /** 事務所データが新しい版か（世帯を閲覧だけで開いたときの理由に使う。0222） */
@@ -3945,6 +3950,10 @@ export function App() {
                       setMeetingFocus((f) => ({ id, n: (f?.n ?? 0) + 1 }));
                       setFpOpen("meetings");
                     }}
+                    onReviewReport={(id) => {
+                      setReviewPick({ snapshot: id, only: true });
+                      setTab("report");
+                    }}
                   />
                   {fpOpen === "meetings" ? (
                     <MeetingTools
@@ -4064,7 +4073,8 @@ export function App() {
             extChapters={extChapters}
             extensions={activeExts}
             onSnapshot={takeSnapshot}
-            {...(initial.reportMode !== undefined ? { initialMode: initial.reportMode } : {})}
+            {...(initial.reportMode !== undefined && reviewPick === null ? { initialMode: initial.reportMode } : {})}
+            initialReview={reviewPick}
           />
         ) : tab === "balance" && opened !== null ? (
           bsPlans === null || bsPlans.length === 0 || band === null || model === null ? (

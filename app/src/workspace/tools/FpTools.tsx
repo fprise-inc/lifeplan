@@ -13,6 +13,7 @@ import { householdContents, inputChanges, nextYearEvents, pastPlans, resultFigur
 import { consultNotes, gateNotes } from "../hearing/web.ts";
 import { HEARING_EXCEL_SHOWN } from "../hearing/excelSwitch.ts";
 import { latestMeeting, type Meeting } from "../meetings/meetings.ts";
+import { defaultReviewSnapshot } from "../report/review.ts";
 import { listDateTimeWritten, proseDate, proseDateWritten } from "../../dates.ts";
 
 export interface FpToolsProps {
@@ -35,12 +36,17 @@ export interface FpToolsProps {
   bar?: boolean;
   /** 面談の履歴の記録を開く（前回から変わったことの「前回の面談の記録」。0182） */
   onMeeting?: ((id: string) => void) | undefined;
+  /** 選んだ控えとの比較を、お客さまに渡す資料にする（提案書のタブの「前回の面談からの変化」。0286） */
+  onReviewReport?: ((snapId: string) => void) | undefined;
 }
 
 export type FpTool = "contents" | "year" | "review";
 type Tool = FpTool;
 
 const newest = (list: readonly Snapshot[]) => [...list].sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
+
+/** 端末の今日（YYYY-MM-DD） */
+const localDay = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 /** 最後の見直し（いちばん新しい控え）と次の目安（1年後） */
 export function reviewTiming(list: readonly Snapshot[]): { last: string; next: string } | null {
@@ -50,7 +56,7 @@ export function reviewTiming(list: readonly Snapshot[]): { last: string; next: s
   return { last: ym, next: addMonths(ym, 12) };
 }
 
-export function FpTools({ wh, result, computeOne, onOpen, onSnapshot, onBalance, atAge = 90, tool: outer, onTool, bar = true, onMeeting }: FpToolsProps) {
+export function FpTools({ wh, result, computeOne, onOpen, onSnapshot, onBalance, atAge = 90, tool: outer, onTool, bar = true, onMeeting, onReviewReport }: FpToolsProps) {
   const [inner, setInner] = useState<Tool | null>(null);
   const tool = outer !== undefined ? outer : inner;
   const setTool = (t: Tool | null) => (onTool !== undefined ? onTool(t) : setInner(t));
@@ -80,7 +86,7 @@ export function FpTools({ wh, result, computeOne, onOpen, onSnapshot, onBalance,
     ) : null}
       {tool === "contents" ? <Contents wh={wh} onOpen={onOpen} onClose={() => setTool(null)} /> : null}
       {tool === "year" ? <NextYear wh={wh} result={result} onOpen={onOpen} onClose={() => setTool(null)} /> : null}
-      {tool === "review" ? <Review wh={wh} result={result} computeOne={computeOne} onOpen={onOpen} onSnapshot={onSnapshot} onBalance={onBalance} atAge={atAge} onMeeting={onMeeting} onClose={() => setTool(null)} /> : null}
+      {tool === "review" ? <Review wh={wh} result={result} computeOne={computeOne} onOpen={onOpen} onSnapshot={onSnapshot} onBalance={onBalance} atAge={atAge} onMeeting={onMeeting} onReviewReport={onReviewReport} onClose={() => setTool(null)} /> : null}
     </>
   );
 }
@@ -222,9 +228,10 @@ export function meetingForReview(list: readonly Meeting[], snapId: string | null
   return linked ?? latestMeeting(list);
 }
 
-function Review({ wh, result, computeOne, onOpen, onSnapshot, onBalance, atAge, onMeeting, onClose }: { wh: WorkingHousehold; result: PreviewResult | null; computeOne?: ((req: EngineRequest) => Promise<PreviewResult | null>) | undefined; onOpen: (card: string) => void; onSnapshot?: ((memo: string) => Promise<void>) | undefined; onBalance?: (() => void) | undefined; atAge: number; onMeeting?: ((id: string) => void) | undefined; onClose: () => void }) {
+export function Review({ wh, result, computeOne, onOpen, onSnapshot, onBalance, atAge, onMeeting, onReviewReport, onClose, today }: { wh: WorkingHousehold; result: PreviewResult | null; computeOne?: ((req: EngineRequest) => Promise<PreviewResult | null>) | undefined; onOpen: (card: string) => void; onSnapshot?: ((memo: string) => Promise<void>) | undefined; onBalance?: (() => void) | undefined; atAge: number; onMeeting?: ((id: string) => void) | undefined; onReviewReport?: ((snapId: string) => void) | undefined; onClose: () => void; today?: string }) {
   const snaps = useMemo(() => newest(wh.snapshots ?? []), [wh.snapshots]);
-  const [sel, setSel] = useState<string>(snaps[0]?.id ?? "");
+  // 既定は今日より前のいちばん新しい控え（1つ目の「この時点を残す」で今日残した控えは今と同じなので、前回として選ばない。0286）
+  const [sel, setSel] = useState<string>(() => defaultReviewSnapshot(snaps, today ?? localDay(new Date()))?.id ?? "");
   const [taken, setTaken] = useState(false);
   // 選んでいない（控えを今作った）ときは、いちばん新しい控え
   const snap = snaps.find((s) => s.id === sel) ?? snaps[0] ?? null;
@@ -300,6 +307,13 @@ function Review({ wh, result, computeOne, onOpen, onSnapshot, onBalance, atAge, 
                   ))}
                 </select>
               </label>
+              {onReviewReport !== undefined ? (
+                <p class="fp-meeting-link">
+                  <button type="button" class="btn" onClick={() => onReviewReport(snap.id)} data-fp-review-report>
+                    お客さまに渡す資料にする（前回の面談からの変化の PDF）
+                  </button>
+                </p>
+              ) : null}
               <SnapshotCompare wh={wh} snap={snap} result={result} computeOne={computeOne} onOpen={onOpen} onBalance={onBalance} atAge={atAge} />
             </>
           )}

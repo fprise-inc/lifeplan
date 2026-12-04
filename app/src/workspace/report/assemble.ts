@@ -14,8 +14,12 @@ import type { EngineRequest, PreviewResult } from "../../engine/types.ts";
 import { withoutDreams } from "../../engine/moneyRows.ts";
 import { adults, baseRequest, defaultYear, occursMonth, scenarioRequest, scenarios, survivorOf } from "../contingency/requests.ts";
 import { premiseFor } from "../contingency/planPremise.ts";
-import type { WorkingHousehold } from "../input/household.ts";
+import { fromRequest, type WorkingHousehold } from "../input/household.ts";
 import { inputItems } from "../input/items.ts";
+import type { ContingencyPlan } from "../contingency/planData.ts";
+import type { Snapshot } from "../snapshots/snapshots.ts";
+import { withoutRemovedAssumptions } from "../surplus.ts";
+import type { ReviewChoice } from "./review.ts";
 import { hasAdvisoryFee } from "../levers.ts";
 import { CURRENT } from "../plans/band.ts";
 import type { Catalog } from "../plans/items.ts";
@@ -57,6 +61,8 @@ export interface ReportChoice {
   bsColumns?: readonly BsColumn[] | null;
   /** お金の3つの分け方の何か月分・何年先まで・呼び方（資産と負債のタブの表示の設定。省略は既定。0032） */
   moneyThree?: MoneyThreeSettings;
+  /** 前回の面談からの変化（0286）: 比較する控え・載せる入力の変化とひとこと・表紙の一言・担当FPから。省略・null は載せない */
+  review?: ReviewChoice | null;
 }
 
 /**
@@ -109,7 +115,9 @@ function stepOrder(values: Values, cat: Catalog): string[] {
 /** 提案書に要る計算の要求と、結果から材料を組み立てる関数 */
 export function planReport(ctx: ReportContext, choice: ReportChoice): Plan {
   const { wh, catalog: cat } = ctx;
-  if (choice.proposal === CURRENT) throw new Error("E_REPORT_NO_PROPOSAL");
+  // 提案のプランを選ばずに作れるのは、前回の面談からの変化だけの資料（帯にプランが無い見直しの面談。0286）
+  const reviewOnly = isReviewOnly(choice);
+  if (choice.proposal === CURRENT && !reviewOnly) throw new Error("E_REPORT_NO_PROPOSAL");
   const on = new Set(choice.chapters);
   const values = ctx.valuesOf(choice.proposal);
   const current = wh.request;
@@ -144,14 +152,20 @@ export function planReport(ctx: ReportContext, choice: ReportChoice): Plan {
   const deaths = on.has("contingency") ? scenarios(whP).filter((s) => s.kind === "death") : [];
   const year = defaultYear(proposal);
   deaths.forEach((s, i) => (requests[`death${i}`] = scenarioRequest(whP, s, year)));
-  const grown = adults(proposal.input.household).map((a) => a.member.id);
-  if (on.has("contingency") && grown.length > 0 && deaths.length > 0) {
-    const p = baseRequest(proposal);
-    const s = survivorOf(premise.survivor);
-    // 出し方も、そのプランの前提（万一のタブで逆算の方式を選んだプランは逆算の方式。0168 の追記）
-    const how = premise.protection?.method === "reverse" ? { method: "reverse" as const, ...(premise.protection.reverseUntilAge !== undefined ? { reverseUntilAge: premise.protection.reverseUntilAge } : {}) } : { method: "accumulation" as const };
-    p.input.protection = { members: grown, ...how, ...(s !== undefined ? { survivor: s } : {}), ...(premise.horizon !== undefined ? { horizon: { ...premise.horizon } } : {}) };
-    requests.protection = p;
+  if (on.has("contingency") && deaths.length > 0) {
+    const p = protectionRequest(proposal, premise);
+    if (p !== null) requests.protection = p;
+  }
+
+  // 前回の面談からの変化（0286）: 前回の控えの現状の入力を今の計算の仕組みで計算し直す。必要保障額は前回と今の現状のそれぞれの前提で
+  const rv = on.has("review") ? (choice.review ?? null) : null;
+  if (rv !== null) {
+    const r = reviewRequests(wh, rv.snapshot);
+    requests.reviewPrevious = r.previous;
+    if (r.protection !== null) {
+      requests.reviewProtectionPrevious = r.protection.previous;
+      requests.reviewProtectionNow = r.protection.now;
+    }
   }
 
   // 年金の受け取り開始の比較（本人。提案の年齢と、65歳・70歳のもう一方）
@@ -207,7 +221,7 @@ export function planReport(ctx: ReportContext, choice: ReportChoice): Plan {
     };
     const proposalRun = run("proposal");
     const b: ProposalBundle = {
-      document: { issuedOn: choice.issuedOn, preparedBy: choice.preparedBy.trim() === "" ? null : choice.preparedBy.trim() },
+      document: { ...(reviewOnly ? { title: REVIEW_TITLE } : {}), issuedOn: choice.issuedOn, preparedBy: choice.preparedBy.trim() === "" ? null : choice.preparedBy.trim() },
       current: run("current"),
       proposal: proposalRun,
       targetAge: choice.targetAge,
@@ -233,6 +247,16 @@ export function planReport(ctx: ReportContext, choice: ReportChoice): Plan {
       b.contingencies = deaths.map((s, i) => ({ title: `${s.who}が${ymText(occurs)}に亡くなった場合`, run: run(`death${i}`) }));
     }
     if (requests.protection !== undefined) b.protection = run("protection");
+    if (rv !== null) {
+      b.review = {
+        previous: run("reviewPrevious"),
+        previousOn: rv.snapshot.createdAt.slice(0, 10),
+        ...(requests.reviewProtectionNow !== undefined ? { protection: { previous: run("reviewProtectionPrevious"), now: run("reviewProtectionNow") } } : {}),
+        changes: rv.changes.map((c) => ({ group: c.group, label: c.label, before: c.before, after: c.after, comment: c.comment.trim() === "" ? null : c.comment.trim() })),
+        headline: rv.headline.trim() === "" ? null : rv.headline.trim(),
+        message: rv.message.trim() === "" ? null : rv.message.trim(),
+      };
+    }
     if (deferral !== null) {
       const now = typeof values["lever:pensionAge"] === "number" ? (values["lever:pensionAge"] as number) : (pensionItem?.read(wh) as number);
       b.deferral = { memberKey: "self", options: deferral.ages.map((age) => ({ startAge: age, run: age === now ? proposalRun : run(`defer${age}`) })) };
@@ -273,6 +297,44 @@ export function planReport(ctx: ReportContext, choice: ReportChoice): Plan {
     return b;
   };
   return { requests, bundle };
+}
+
+/** 前回の面談からの変化だけの資料の題（表紙の題） */
+export const REVIEW_TITLE = "前回の面談からの変化";
+
+/** 前回の面談からの変化だけの資料か（外せない章のほかに選んだ章が、前回の面談からの変化だけ。控えを選んでいるとき） */
+export function isReviewOnly(choice: ReportChoice): boolean {
+  if (choice.review == null || !choice.chapters.includes("review")) return false;
+  const fixed = new Set(CHAPTERS.filter((c) => c.fixed).map((c) => c.id));
+  return choice.chapters.every((c) => c === "review" || fixed.has(c));
+}
+
+/**
+ * 必要保障額の計算の要求（万一のタブの必要保障額と同じ: 大人をまとめて1つの要求、遺族の前提と出し方はその前提）。大人がいなければ null。
+ * 提案書の万一のとき（提案のプランの前提）と、前回の面談からの変化（前回の控えと今の現状の前提。0286）で使う
+ */
+export function protectionRequest(req: EngineRequest, premise: ContingencyPlan): EngineRequest | null {
+  const grown = adults(req.input.household).map((a) => a.member.id);
+  if (grown.length === 0) return null;
+  const p = baseRequest(req);
+  const s = survivorOf(premise.survivor);
+  // 出し方も、そのプランの前提（万一のタブで逆算の方式を選んだプランは逆算の方式。0168 の追記）
+  const how = premise.protection?.method === "reverse" ? { method: "reverse" as const, ...(premise.protection.reverseUntilAge !== undefined ? { reverseUntilAge: premise.protection.reverseUntilAge } : {}) } : { method: "accumulation" as const };
+  p.input.protection = { members: grown, ...how, ...(s !== undefined ? { survivor: s } : {}), ...(premise.horizon !== undefined ? { horizon: { ...premise.horizon } } : {}) };
+  return p;
+}
+
+/**
+ * 前回の面談からの変化の計算の要求（0286）: 前回は控えの現状の入力（今の版で外した前提は外す。面談の準備の「前回から変わったこと」と同じ）、
+ * 必要保障額は前回と今の現状の両方で死亡の想定が作れるときだけ
+ */
+export function reviewRequests(wh: WorkingHousehold, snap: Snapshot): { previous: EngineRequest; protection: { previous: EngineRequest; now: EngineRequest } | null } {
+  const previous = withoutRemovedAssumptions(snap.inputs.request);
+  const prevWh: WorkingHousehold = { ...fromRequest(previous), contingency: snap.inputs.contingency };
+  const deathOf = (w: WorkingHousehold) => scenarios(w).some((s) => s.kind === "death");
+  const pp = deathOf(prevWh) ? protectionRequest(previous, snap.inputs.contingency) : null;
+  const pn = deathOf(wh) ? protectionRequest(wh.request, wh.contingency) : null;
+  return { previous, protection: pp !== null && pn !== null ? { previous: pp, now: pn } : null };
 }
 
 /** 推定・仮の値の欄が残っている入力のカード（FP 向けの画面だけに出す。提案書には欄を書かない） */

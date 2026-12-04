@@ -20,6 +20,19 @@
 .rp-status { margin: 0; font-weight: 700; color: var(--prop-ink); }
 .rp-warn { border: 2px solid var(--est); background: var(--est-bg); border-radius: 8px; padding: 10px 12px; display: grid; gap: 8px; }
 .rp-warn p { margin: 0; }
+/* 前回の面談からの変化（0286）: 比較する控え・表紙の一言・載せる入力の変化とひとこと・担当FPから */
+.rp-row.rp-wide { grid-template-columns: 1fr; gap: 2px; }
+.rp-row.rp-wide input[type="text"], .rp-row.rp-wide textarea { width: 100%; box-sizing: border-box; }
+.rp-row textarea { border: 1.5px solid var(--field); border-radius: 6px; padding: 4px 8px; font: inherit; background: var(--card); resize: vertical; }
+.rp-review .rp-row:not(.rp-wide) { grid-template-columns: auto 1fr; }
+.rp-review-rows summary { cursor: pointer; font-size: 0.9rem; font-weight: 700; color: var(--ink-2); }
+.rp-review-list { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; }
+.rp-review-list li { display: grid; gap: 3px; padding-bottom: 6px; border-bottom: 1px dashed var(--line-2); }
+.rp-review-list .rp-check { flex-wrap: wrap; }
+.rp-review-what { display: grid; flex: 1 1 10em; }
+.rp-review-what small { font-size: 0.76rem; }
+.rp-review-v { flex-basis: 100%; padding-left: 22px; font-size: 0.88rem; font-variant-numeric: tabular-nums; }
+.rp-review-comment { margin-left: 22px; border: 1.5px solid var(--field); border-radius: 6px; padding: 3px 8px; font: inherit; font-size: 0.88rem; background: var(--card); }
 /* 見本: 操作（ページ送り・拡大と縮小）はいつも上に出し、見本だけがスクロールする。窓の高さに収める */
 .rp-view { position: sticky; top: 8px; height: calc(100vh - 90px); min-height: 420px; display: flex; flex-direction: column; padding: 10px; overflow: hidden; }
 .rp-blank { display: grid; place-items: center; flex: 1; color: var(--ink-2); }
