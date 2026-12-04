@@ -127,7 +127,7 @@ describe("「?」の解説", () => {
     expect(CHILD_REARING_HELP).toContain("40歳未満");
     expect(CHILD_REARING_HELP).toContain("19歳未満の扶養親族");
     expect(CHILD_REARING_HELP).toContain("借入限度額");
-    for (const word of ["カード", "窓", "比べ", "札", "当て", "足元", "確かめ"]) {
+    for (const word of ["カード", "窓", "比べ", "札", "当て", "当た", "足元", "確かめ"]) {
       expect(CHILD_REARING_HELP).not.toContain(word);
       expect(ADDITIONAL_PAID_HELP).not.toContain(word);
       expect(ADDITIONAL_PAYING_HELP).not.toContain(word);
