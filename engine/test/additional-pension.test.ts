@@ -55,7 +55,7 @@ describe("付加保険料（月400円。国民年金法87条の2）", () => {
     // 60歳になる前の月（2036年4月分）まで。60歳に達した月からは第1号でない
     expect(flows.at(-1)?.ym).toBe("2036-05");
     // 社会保険料控除に入る（2027年に払った社会保険料が、納めない人より 400円×12 多い）
-    const paid = (r: Req) => call<PremiumOutput>(r, "socialInsurance.nationalPension", { member: A, fromYear: 2026 }).paidByYear.find((x) => x.year === 2027)?.amount ?? 0;
+    const paid = (r: Req) => call<PremiumOutput>(r, "socialInsurance.nationalPension", { member: A, fromYear: 2026 }).paidByYear?.find((x) => x.year === 2027)?.amount ?? 0;
     expect(paid(req) - paid(selfEmployed())).toBe(4800);
   });
 
