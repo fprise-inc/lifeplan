@@ -1060,3 +1060,8 @@ export function saveItem(wh: WorkingHousehold, id: string): WorkingHousehold {
   const confirmed = [...new Set([...wh.confirmed, ...mark])].filter((x) => alive.has(x));
   return { ...wh, addedItems, confirmed };
 }
+
+/** 絵の種類ごとの入力項目の色（挿絵の差し替えの確認画面で、入力のホームと同じ地の色に重ねて見せる。0285） */
+export function artColor(art: Art): string {
+  return art === "pet" || art === "abroad" ? ART_COLOR[art] : BASE[art].color;
+}

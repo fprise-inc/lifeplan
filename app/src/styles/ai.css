@@ -117,3 +117,27 @@
 .ai-notes-texts { margin: 2px 0 6px; padding-left: 1.2em; }
 .ai-notes-texts li { margin: 3px 0; white-space: pre-wrap; }
 .ai-masked { background: var(--warn-bg, #fff3c4); border-radius: 3px; padding: 0 2px; }
+
+/* ---- 入力項目の挿絵の差し替え（0285） ----
+   差し替えた絵は img でなくキャンバス（.ill-custom）で描く（CSP の img-src 'self' のまま）。見せ方は同梱の絵（.ih-ill img・.ip-thumb img。app.css）と同じ:
+   枠いっぱいに object-fit: cover で切り、入力項目の色の薄い地に multiply で重ねる（白い背景の絵は地の色に、透明な所は地がそのまま見える）。
+   未入力・まだ入れていない・該当しない（s-missing・s-empty・s-na）の色を抜いて薄くする決まりも同じにする */
+.ih-ill > canvas.ill-custom, .ip-thumb > canvas.ill-custom, .ilr-frame > canvas.ill-custom { display: block; width: 100%; height: 100%; object-fit: cover; mix-blend-mode: multiply; }
+.ih-ill > canvas.ill-custom { transition: filter 0.3s, opacity 0.3s; }
+.ih-card.s-missing .ih-ill > canvas.ill-custom, .ih-card.s-empty .ih-ill > canvas.ill-custom { filter: grayscale(1); opacity: 0.45; }
+.ih-card.s-na .ih-ill > canvas.ill-custom { filter: grayscale(1); opacity: 0.35; }
+@media (prefers-reduced-motion: reduce) { .ih-ill > canvas.ill-custom { transition: none; } }
+
+/* 挿絵の差し替えの確認画面: 入力項目ごとに「今 → 案」の絵を、入力のホームの入力済みの絵と同じ地（入力項目の色の薄い地）で並べる */
+.ilr-panel { width: min(760px, calc(100vw - 32px)); }
+.ilr-items { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 12px; }
+.ilr-item { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.ilr-name { margin: 0 0 8px; font-size: 1rem; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.ilr-pair { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 10px; align-items: center; }
+.ilr-arrow { font-size: 1.2rem; color: var(--ink-2); }
+.ilr-fig { margin: 0; display: grid; gap: 4px; }
+.ilr-fig figcaption { font-size: 0.84rem; color: var(--ink-2); }
+.ilr-frame { --c: #888; display: block; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; border: 1px solid var(--card-line); background: color-mix(in srgb, var(--c) 11%, var(--card)); }
+.ilr-frame > img { display: block; width: 100%; height: 100%; object-fit: cover; mix-blend-mode: multiply; }
+.ilr-note { margin: 8px 0 0; font-size: 0.9rem; line-height: 1.6; overflow-wrap: anywhere; }
+@media (max-width: 560px) { .ilr-pair { grid-template-columns: minmax(0, 1fr); } .ilr-arrow { transform: rotate(90deg); justify-self: center; } }

@@ -1768,3 +1768,35 @@ fn a_failed_list_card_write_does_not_break_saving_in_a_shared_office() {
     assert_eq!(n_of(&b.open(&fresh.id).unwrap().body), 11);
     assert_eq!(n_of(&b.open(&h.id).unwrap().body), 3);
 }
+
+/// 入力項目の挿絵の差し替え（0285）は、事務所で共有していてもこの PC の設定: 共有フォルダのファイルは変わらず、ほかのメンバーには伝わらない
+#[test]
+fn illustrations_stay_on_this_pc_while_sharing() {
+    let o = Office::new();
+    let (pa, pb) = (o.pc("a"), o.pc("b"));
+    let (a, b) = (pa.store(), pb.store());
+    start_and_join(&o, &a, &b);
+    let before: Vec<(PathBuf, Vec<u8>)> = files_under(&o.shared)
+        .into_iter()
+        .map(|p| {
+            let bytes = std::fs::read(&p).unwrap();
+            (p, bytes)
+        })
+        .collect();
+    let mut png = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13];
+    png.extend_from_slice(b"IHDR");
+    png.extend_from_slice(&900u32.to_be_bytes());
+    png.extend_from_slice(&600u32.to_be_bytes());
+    png.extend_from_slice(&[8, 6, 0, 0, 0, 0, 0, 0, 0]);
+    a.set_office_illustration("family", Some(png)).unwrap();
+    let after: Vec<(PathBuf, Vec<u8>)> = files_under(&o.shared)
+        .into_iter()
+        .map(|p| {
+            let bytes = std::fs::read(&p).unwrap();
+            (p, bytes)
+        })
+        .collect();
+    assert_eq!(before, after);
+    assert_eq!(a.office_illustrations().unwrap().len(), 1);
+    assert!(b.office_illustrations().unwrap().is_empty());
+}

@@ -12,6 +12,7 @@
 //! - 合算BS の読み取りの決まり（`combined`。0264）: 出す条件（コード・事務所の設定の印・役員のいる世帯・会社の数字）と、会社の数字の切り出し（読むだけ）
 //! - 表示の設定の案（`display_proposals`。0215）: AIが出した事務所の既定値の見せ方の案をメモリの中に承認待ちで置くだけ。反映するのは FP が画面で押したとき
 //! - Web のヒアリング（`hearing`。0222）: AIが決めた選び方で URL の発行を画面に頼む所（鍵は画面だけが作る）と、事務所のひな形の案をメモリの中に承認待ちで置く所
+//! - 入力項目の挿絵の差し替えの案（`illustrations`。0285）: AIが出した画像・戻す案をメモリの中に承認待ちで置くだけ。事務所データに書くのは FP が「挿絵の差し替えの確認画面」で反映したときのアプリ本体
 //! - 不具合の報告（`issue_report`。0259）: AIがまとめた報告の文をメモリの中に承認待ちで置くだけ。送るのは FP が「送る報告の確認画面」で押したときの画面
 //! - 受け口（`AppEndpoint`）: 接続口（`lifeplan mcp`）からの依頼を受ける。復号はアプリ本体だけが行い、接続口は鍵も世帯ファイルも扱わない
 //!
@@ -29,6 +30,7 @@ pub mod documents;
 pub mod endpoint;
 pub mod hearing;
 pub mod households;
+pub mod illustrations;
 pub mod issue_report;
 pub mod names;
 pub mod proposal;
@@ -51,13 +53,14 @@ pub use hearing::{
     HearingIssuer, HearingJob, HearingTemplateCandidate, JobHousehold, OfficeHearingSource,
 };
 pub use households::HouseholdCandidate;
+pub use illustrations::{IllustrationCandidate, IllustrationChange, IllustrationImage};
 pub use issue_report::{IssueReportCandidate, IssueReportItem};
 pub use proposal::PendingProposal;
 pub use record::{verify_append_only, AiShareRecord, EndReason};
 pub use reduce::Scope;
 pub use registry::{
     ErrorLogSource, FeatureCodeCandidate, GrantError, GrantOptions, Granted, HouseholdCheck,
-    OfficeCategoriesSource, OfficeDisplaySource, OfficeEstimatesSource, ShareRegistry, ShareStatus,
-    FOLLOWUP_FIELDS,
+    OfficeCategoriesSource, OfficeDisplaySource, OfficeEstimatesSource, OfficeIllustrationsSource,
+    ShareRegistry, ShareStatus, FOLLOWUP_FIELDS,
 };
 pub use source::{ConsentDecision, ConsentRef, FollowupFacts, SharedHouseholdSource, SourceText};

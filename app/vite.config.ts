@@ -9,6 +9,7 @@ import { defineConfig, type Plugin } from "vite";
 import { parse as parseToml } from "smol-toml";
 import { APP_DIR, ENGINE_DIST, REPO_DIR } from "./scripts/lib.ts";
 import { devCustom } from "./scripts/devCustom.ts";
+import { devIllustrationOp, devIllustrationState } from "./scripts/devIllustrations.ts";
 import { PROPOSABLE_DISPLAY_IDS } from "./src/connector/displayCatalog.ts";
 import { handleApi } from "../hearing/relay/handler.ts";
 import { memoryStore } from "../hearing/relay/store.ts";
@@ -844,6 +845,7 @@ function devOfficeOp(op: string, a: Record<string, unknown>): { ok: true; value?
  * `/__dev/ai/simulate?kind=hearing` で、AI 接続口から Web のヒアリングの発行（世帯の決まっていない依頼。選び方は接続口の見本
  * crates/lifeplan/tests/fixtures/hearing/selection.json）が頼まれたことにする（画面が受け取って発行し、答える。答えは /__dev/ai/hearingAnswers）。
  * `/__dev/ai/simulate?kind=hearingTemplate` で、事務所のひな形の案が届いたことにする（0222）
+ * `/__dev/ai/simulate?kind=illustration` で、AI から入力項目の挿絵の差し替えの案（見本の画像はコードで作る。scripts/devIllustrations.ts）が届いたことにする（0285）
  * `/__dev/ai/simulate?kind=issueReport` で、AI がまとめた要望・不具合の報告（見本の3件: 不具合・要望・質問。不具合の文に名前・金額らしい所を1つずつ混ぜた物）が届いたことにする（0259）
  */
 const devAi = {
@@ -868,6 +870,8 @@ const devAi = {
   hearingTemplates: [] as { candidateId: string; receivedAt: string; connector: string | null; name: string; selection: unknown; note?: string }[],
   /** AIがまとめた不具合の報告（本体と同じく、メモリの中だけ。FP が送るか捨てるまで。0259） */
   issueReports: [] as { candidateId: string; receivedAt: string; connector: string | null; items: { kind: string; screen?: string; text: string }[] }[],
+  /** 入力項目の挿絵の差し替え（本体の事務所データの illustrations と、承認待ちの案の代わり。0285。scripts/devIllustrations.ts） */
+  illustrations: devIllustrationState(),
 };
 
 /** 開発用の見本の、AIがまとめた不具合の報告（0259。名前・金額らしい所を1つずつ混ぜて、印の出方を見る） */
@@ -1023,6 +1027,7 @@ function devAiOp(op: string, a: Record<string, unknown>): { ok: true; value?: un
           hearingJobs: devAi.hearingJobs.length,
           hearingTemplateCandidates: devAi.hearingTemplates.length,
           issueReportCandidates: devAi.issueReports.length,
+          illustrationCandidates: devAi.illustrations.candidates.reduce((n, c) => n + c.changes.length, 0),
           householdDisplayCandidates: devAi.householdDisplays.reduce<{ householdId: string; customerNumber: string | null; alias: string; count: number }[]>((out, c) => {
             const p = out.find((x) => x.householdId === c.householdId);
             if (p !== undefined) p.count += c.changes.length;
@@ -1112,6 +1117,11 @@ function devAiOp(op: string, a: Record<string, unknown>): { ok: true; value?: un
     case "issueReports":
     case "takeIssueReport":
       return devHearingOp(op, a);
+    case "illustrationsGet":
+    case "illustrationCandidates":
+    case "applyIllustration":
+    case "takeIllustration":
+      return devIllustrationOp(devAi.illustrations, op, a, now, devAi.enabled);
     case "proposeHousehold":
     case "householdCandidates":
     case "discardHouseholdCandidate":
@@ -1145,6 +1155,10 @@ function devAiOp(op: string, a: Record<string, unknown>): { ok: true; value?: un
         const p = JSON.parse(readFileSync(join(REPO_DIR, "crates", "lifeplan", "tests", "fixtures", "propose-household", "proposal.json"), "utf8")) as { input: { household: { periodicExpenses?: unknown[]; members: { id: string }[] } } };
         p.input.household.periodicExpenses = [{ id: crypto.randomUUID(), row: "cf.expense.lumpSum.other", label: "家族旅行（予約番号 123456789012）", from: { at: "2027-08" }, to: { at: "2047-08" }, everyYears: 2, amount: { value: 300000, state: "estimated", origin: { kind: "manual" }, estimate: { method: "statistic", basis: "2人の国内旅行の平均的な費用" } } }];
         return devHouseholdOp("proposeHousehold", { proposal: p }, now);
+      }
+      if (a.kind === "illustration") {
+        // AI から入力項目の挿絵の差し替えの案が届いたことにする（0285。共有していなくてよい）
+        return devIllustrationOp(devAi.illustrations, "simulateIllustration", a, now, devAi.enabled);
       }
       if (a.kind === "issueReport") {
         // AI がまとめた不具合の報告が届いたことにする（0259。共有していなくてよい）

@@ -258,6 +258,10 @@ struct OfficeData {
     /// JSON の物）。この欄の無い古い事務所データは無しとして読む。この PC の設定（共有フォルダには置かない。0073 と同じ）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     hearing_requests: Option<serde_json::Map<String, serde_json::Value>>,
+    /// 入力のホームの入力項目の挿絵の差し替え（0285。絵の鍵 → 画像）。AI接続口から届いた案を FP が「挿絵の差し替えの確認画面」で
+    /// 反映した物だけ。この欄の無い古い事務所データは無し（同梱の絵）として読む。この PC の設定（共有フォルダには置かない。0121 と同じ）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    illustrations: Option<crate::illustrations::Illustrations>,
 }
 
 /// 世帯ファイルにまだ入っていない Web のヒアリングの依頼の JSON の大きさの上限（バイト。0222。依頼の記録は1件数KB〜十数KBで、
@@ -364,6 +368,7 @@ impl OfficeData {
             feature_codes: vec![],
             branding: None,
             hearing_requests: None,
+            illustrations: None,
         }
     }
 }
@@ -3907,6 +3912,53 @@ impl Store {
         s.data.branding = next;
         self.write_office(s)?;
         Ok(b)
+    }
+
+    /// 入力項目の挿絵の差し替え（0285）。差し替えていなければ空。読めない1枚は落とす
+    pub fn office_illustrations(&self) -> Result<crate::illustrations::Illustrations, StoreError> {
+        let mut g = self.lock();
+        let s = Self::session(&mut g)?;
+        Ok(crate::illustrations::sanitize(
+            s.data.illustrations.clone().unwrap_or_default(),
+        ))
+    }
+
+    /// 入力項目の挿絵を1つ差し替える（`data` が Some）か、同梱の絵に戻す（None）（0285。FP が挿絵の差し替えの確認画面で「反映する」を
+    /// 押したときだけ呼ぶ）。画像は見出しを確認してから置く。全部戻したら欄を外す。置いた後の一覧を返す
+    pub fn set_office_illustration(
+        &self,
+        key: &str,
+        data: Option<Vec<u8>>,
+    ) -> Result<crate::illustrations::Illustrations, StoreError> {
+        use crate::illustrations as ill;
+        if !ill::valid_key(key) {
+            return Err(StoreError::ILLUSTRATION);
+        }
+        let mut g = self.lock();
+        let now = self.now();
+        let s = Self::session(&mut g)?;
+        let mut list = ill::sanitize(s.data.illustrations.clone().unwrap_or_default());
+        match data {
+            Some(bytes) => {
+                let item = ill::make(bytes, iso_of(now))?;
+                if !list.contains_key(key) && list.len() >= ill::ILLUSTRATIONS_MAX {
+                    return Err(StoreError::ILLUSTRATION);
+                }
+                list.insert(key.to_owned(), item);
+            }
+            None => {
+                if list.remove(key).is_none() {
+                    return Ok(list);
+                }
+            }
+        }
+        s.data.illustrations = if list.is_empty() {
+            None
+        } else {
+            Some(list.clone())
+        };
+        self.write_office(s)?;
+        Ok(list)
     }
 
     /// AI接続口を使うかどうかを変える（FPがアプリの設定の画面で操作したときだけ呼ぶ）

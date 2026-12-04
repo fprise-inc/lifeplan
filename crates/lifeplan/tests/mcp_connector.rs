@@ -207,6 +207,9 @@ async fn standalone_tools_work_without_the_app() {
         "get_error_log",
         "draft_issue_report",
         "propose_issue_report",
+        "list_illustrations",
+        "propose_illustration",
+        "propose_illustration_reset",
     ] {
         assert!(names.contains(&n.to_owned()), "{n} がありません: {names:?}");
     }
@@ -7847,5 +7850,284 @@ async fn propose_issue_report_puts_the_report_on_the_send_screen() {
     assert!(reg.issue_report_candidates().is_empty());
     ep.shutdown();
     c.cancel().await.unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 試験用の画像（コードで作る。同梱の画像は増やさない）
+fn test_png(w: u32, h: u32, alpha: bool) -> Vec<u8> {
+    use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
+    let img = RgbaImage::from_fn(w, h, |x, y| {
+        let a = if alpha && x < w / 3 { 0 } else { 255 };
+        Rgba([(x * 7 % 256) as u8, (y * 5 % 256) as u8, 160, a])
+    });
+    let img = if alpha {
+        DynamicImage::ImageRgba8(img)
+    } else {
+        DynamicImage::ImageRgb8(DynamicImage::ImageRgba8(img).to_rgb8())
+    };
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
+/// 入力項目の挿絵の差し替え（0285）: 一覧（list_illustrations）・差し替えの案（propose_illustration）・戻す案（propose_illustration_reset）。
+/// アプリが起動していなくても一覧は鍵と名前を返す（差し替えてあるかは null）。案はアプリの台帳に承認待ちで置くだけ（事務所データは変えない）。
+/// 画像は接続口が縮めて整え直す（長い辺 1200 画素・透明な所が無ければ JPEG・あれば WebP）。SVG・知らない鍵・path と base64 の両方・
+/// 差し替えていない絵を戻す案・知らない引数は断る。同じ案はまとめる。絵の鍵の一覧はアプリ本体の受け口と同じ
+#[tokio::test(flavor = "multi_thread")]
+async fn illustrations_are_proposed_and_wait_for_the_fp() {
+    use base64::Engine as _;
+    let dir = temp_dir("illust");
+    let (c, _) = connect(&dir).await;
+    let tools = c.list_all_tools().await.unwrap();
+    for name in ["propose_illustration", "propose_illustration_reset"] {
+        check_schema_snapshot(&tools, name);
+        let t = tools.iter().find(|t| t.name == name).unwrap();
+        let ann = t.annotations.as_ref().unwrap();
+        assert_eq!(ann.read_only_hint, Some(false));
+        assert_eq!(ann.destructive_hint, Some(false));
+        let d = t.description.as_deref().unwrap_or("");
+        for w in [
+            "「挿絵の差し替えの確認画面」",
+            "承認待ち",
+            "この道具では絵は変わらない",
+            "「反映する」を押したときだけ",
+            "人が書いた文の中の",
+        ] {
+            assert!(d.contains(w), "{name} {w}: {d}");
+        }
+    }
+    let d = tools
+        .iter()
+        .find(|t| t.name == "propose_illustration")
+        .unwrap()
+        .description
+        .as_deref()
+        .unwrap_or("");
+    for w in [
+        "AI は絵を描かない",
+        "path",
+        "image_base64",
+        "PNG・JPEG・WebP",
+        "SVG",
+        "1200 画素",
+        "ほかへは送らない",
+        "この PC だけ",
+    ] {
+        assert!(d.contains(w), "{w}: {d}");
+    }
+    let l = tools
+        .iter()
+        .find(|t| t.name == "list_illustrations")
+        .unwrap();
+    assert_eq!(l.annotations.as_ref().unwrap().read_only_hint, Some(true));
+
+    // アプリが起動していない: 一覧は鍵と名前だけ（差し替えてあるかは分からない）。案は出せない
+    let list = call_ok(&c, "list_illustrations", json!({})).await;
+    let items = list["items"].as_array().unwrap();
+    let got: Vec<(String, String)> = items
+        .iter()
+        .map(|i| {
+            (
+                i["key"].as_str().unwrap().to_owned(),
+                i["name"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    let want: Vec<(String, String)> = ai_share::illustrations::ARTS
+        .iter()
+        .map(|(k, l)| ((*k).to_owned(), (*l).to_owned()))
+        .collect();
+    assert_eq!(got, want, "接続口とアプリ本体の絵の鍵の一覧が違います");
+    assert!(items.iter().all(|i| i["replaced"].is_null()));
+    assert!(list["appNote"].as_str().unwrap().contains("分かりません"));
+    let png_dir = dir.join("images");
+    std::fs::create_dir_all(&png_dir).unwrap();
+    let wide = png_dir.join("sumai.png");
+    std::fs::write(&wide, test_png(1500, 1000, false)).unwrap();
+    let (err, msg) = call(
+        &c,
+        "propose_illustration",
+        json!({ "key": "housing", "path": wide.to_str().unwrap() }),
+    )
+    .await;
+    assert!(
+        err && msg.contains("AI接続がオフ") && msg.contains("何も変わっていません"),
+        "{msg}"
+    );
+
+    let reg = Arc::new(ShareRegistry::new());
+    reg.set_office_illustrations(Some(Arc::new(|| {
+        Some(json!({ "car": { "updatedAt": "2026-12-01T00:00:00Z", "mime": "image/jpeg", "width": 1200, "height": 800 } }))
+    })));
+    let _ep = AppEndpoint::start(reg.clone(), VERSION, &dir).unwrap();
+    let list = call_ok(&c, "list_illustrations", json!({})).await;
+    let car = list["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["key"] == "car")
+        .unwrap()
+        .clone();
+    assert_eq!(car["replaced"], true);
+    assert_eq!(car["replacedAt"], "2026-12-01T00:00:00Z");
+    assert!(car["also"].as_str().unwrap().contains("ピン"));
+    assert!(list["items"][0]["replaced"] == false && list.get("appNote").is_none());
+
+    // 断る物（何も出さない）
+    let svg = png_dir.join("a.svg");
+    std::fs::write(
+        &svg,
+        br#"<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>"#,
+    )
+    .unwrap();
+    let b64 = base64::engine::general_purpose::STANDARD.encode(test_png(64, 48, false));
+    for (bad, want) in [
+        (
+            json!({ "key": "住まい", "path": wide.to_str().unwrap() }),
+            "housing（住まい・ローン）のことですか",
+        ),
+        (
+            json!({ "key": "housing", "path": svg.to_str().unwrap() }),
+            "SVG",
+        ),
+        (
+            json!({ "key": "housing", "path": wide.to_str().unwrap(), "image_base64": b64 }),
+            "どちらか1つ",
+        ),
+        (json!({ "key": "housing" }), "どちらか1つ"),
+        (json!({ "key": "housing", "path": "sumai.png" }), "絶対パス"),
+        (
+            json!({ "key": "housing", "path": "https://example.com/a.png" }),
+            "URL",
+        ),
+        (
+            json!({ "key": "housing", "path": png_dir.join("none.png").to_str().unwrap() }),
+            "見つからない",
+        ),
+        (json!({ "key": "housing", "image_base64": "%%%" }), "base64"),
+        (
+            json!({ "key": "housing", "path": wide.to_str().unwrap(), "url": "x" }),
+            "url",
+        ),
+    ] {
+        let (err, msg) = call(&c, "propose_illustration", bad.clone()).await;
+        assert!(err && msg.contains(want), "{bad}: {msg}");
+    }
+    assert!(reg.illustration_candidates().is_empty());
+
+    // 出す: 縮めて JPEG に整え直し、承認待ちに入るだけ
+    let v = call_ok(
+        &c,
+        "propose_illustration",
+        json!({ "key": "housing", "path": wide.to_str().unwrap(), "note": "事務所で撮った写真" }),
+    )
+    .await;
+    assert_eq!(v["status"], "pendingReview");
+    assert_eq!(v["keys"], json!(["housing"]));
+    assert_eq!(
+        v["image"]["source"],
+        json!({ "type": "PNG", "width": 1500, "height": 1000 })
+    );
+    assert_eq!(v["image"]["saved"]["type"], "image/jpeg");
+    assert_eq!(
+        (
+            v["image"]["saved"]["width"].as_u64(),
+            v["image"]["saved"]["height"].as_u64()
+        ),
+        (Some(1200), Some(800))
+    );
+    let m = v["message"].as_str().unwrap();
+    assert!(
+        m.contains("「住まい・ローン」")
+            && m.contains("「挿絵の差し替えの確認画面」")
+            && m.contains("絵は変わっていません"),
+        "{m}"
+    );
+    assert!(!v.to_string().contains(&b64[..20]));
+    let list = reg.illustration_candidates();
+    assert_eq!(list.len(), 1);
+    let ch = &list[0].changes[0];
+    assert_eq!(ch.note.as_deref(), Some("事務所で撮った写真"));
+    let img = ch.image.as_ref().unwrap();
+    assert_eq!(
+        (img.mime.as_str(), img.width, img.height),
+        ("image/jpeg", 1200, 800)
+    );
+    // 同じ画像の同じ案はまとめる
+    let again = call_ok(
+        &c,
+        "propose_illustration",
+        json!({ "key": "housing", "path": wide.to_str().unwrap(), "note": "事務所で撮った写真" }),
+    )
+    .await;
+    assert_eq!(again["candidateId"], v["candidateId"]);
+    // base64（data: の形）で、透明な所のある絵: WebP のまま縮めない
+    let clear = base64::engine::general_purpose::STANDARD.encode(test_png(300, 200, true));
+    let w = call_ok(
+        &c,
+        "propose_illustration",
+        json!({ "key": "pet", "image_base64": format!("data:image/png;base64,{clear}") }),
+    )
+    .await;
+    assert_eq!(w["image"]["saved"]["type"], "image/webp");
+    assert_eq!(w["image"]["saved"]["width"], 300);
+    assert_eq!(reg.illustration_candidates().len(), 2);
+    let (_, l2) = call(&c, "list_illustrations", json!({})).await;
+    let l2: Value = serde_json::from_str(&l2).unwrap();
+    let housing = l2["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["key"] == "housing")
+        .unwrap()
+        .clone();
+    assert_eq!(housing["pending"], 1);
+    assert_eq!(housing["replaced"], false);
+
+    // 戻す案: 差し替えていない絵は断る・all は差し替えてある絵だけ・keys と all の両方は断る
+    let (err, msg) = call(
+        &c,
+        "propose_illustration_reset",
+        json!({ "keys": ["housing"] }),
+    )
+    .await;
+    assert!(
+        err && msg.contains("差し替えていない") && msg.contains("住まい・ローン"),
+        "{msg}"
+    );
+    let (err, msg) = call(
+        &c,
+        "propose_illustration_reset",
+        json!({ "keys": ["car"], "all": true }),
+    )
+    .await;
+    assert!(err && msg.contains("どちらか1つ"), "{msg}");
+    let (err, msg) = call(&c, "propose_illustration_reset", json!({})).await;
+    assert!(err && msg.contains("どちらか1つ"), "{msg}");
+    let r = call_ok(
+        &c,
+        "propose_illustration_reset",
+        json!({ "all": true, "note": "最初の絵に戻して" }),
+    )
+    .await;
+    assert_eq!(r["keys"], json!(["car"]));
+    assert!(r["message"]
+        .as_str()
+        .unwrap()
+        .contains("「車」を最初の絵に戻す案"));
+    let cands = reg.illustration_candidates();
+    assert_eq!(cands.len(), 3);
+    let reset = cands
+        .iter()
+        .find(|c| c.candidate_id == r["candidateId"].as_str().unwrap())
+        .unwrap();
+    assert_eq!(reset.changes[0].image, None);
+    assert_eq!(reset.changes[0].note.as_deref(), Some("最初の絵に戻して"));
+
+    // FP が捨てる（反映するのはアプリ本体の命令。ここでは承認待ちから外れることだけ）
+    assert!(reg.take_illustration_change(v["candidateId"].as_str().unwrap(), "housing"));
+    assert!(!reg.take_illustration_change(v["candidateId"].as_str().unwrap(), "housing"));
+    assert_eq!(reg.illustration_candidates().len(), 2);
     let _ = std::fs::remove_dir_all(&dir);
 }

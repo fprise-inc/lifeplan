@@ -26,6 +26,9 @@
 //!   メモリの中に承認待ちで置くだけ（`ai_hearing_template_candidates`・`ai_hearing_template_take`）。保存は画面が事務所の既定値に書く
 //! - **不具合の報告**（0259）: 接続口の `propose_issue_report` で届いた報告の文は、メモリの中に承認待ちで置くだけ（`ai_issue_report_candidates`・
 //!   `ai_issue_report_take`）。送るのは、画面の送る報告の確認画面で FP が「送る」を押したとき（画面が文を写してフォームを開く。文は URL に入れない）
+//! - **入力項目の挿絵の差し替え**（0285）: 接続口の `propose_illustration`・`propose_illustration_reset` で届いた案（接続口が縮めて整えた画像か、
+//!   戻す印）は、メモリの中に承認待ちで置くだけ（`ai_illustration_candidates`）。事務所データに書くのは、画面の挿絵の差し替えの確認画面で FP が
+//!   「反映する」を押したとき（`ai_illustration_apply`。画像の部品で最後まで読んで確認してから）。「捨てる」は `ai_illustration_take`
 //!
 //! 画面（WebView）には、鍵・パス（データフォルダ・作業フォルダ・接続口の実行ファイル）を渡さない（0016 の1）。
 //! 接続の設定の文面は、場所を `<接続口の場所>` に伏せた形で見せ、本物の場所の入った文面は本体が OS のクリップボードに写す。
@@ -40,7 +43,8 @@ use ai_share::registry::ShareStatus;
 use ai_share::{
     ai_notes_use, ai_use, AiUse, AppEndpoint, DisplayCandidate, ExternalAiConsentInput, GrantError,
     GrantOptions, HearingJob, HearingTemplateCandidate, HouseholdAiView, HouseholdBook,
-    HouseholdCandidate, HouseholdDisplayPending, IssueReportCandidate, Scope, ShareRegistry,
+    HouseholdCandidate, HouseholdDisplayPending, IllustrationCandidate, IssueReportCandidate,
+    Scope, ShareRegistry,
 };
 use household_store::{CreateOptions, Opened, Store, StoreError};
 use serde::Serialize;
@@ -350,6 +354,11 @@ pub fn init<R: Runtime>(app: &AppHandle<R>) -> Result<AiState, Box<dyn std::erro
             .map(|rs| crate::features::active_features(store, &rs))
             .unwrap_or_default();
         office_display_of(store, &active)
+    })));
+    // 差し替えてある入力項目の挿絵（list_illustrations・propose_illustration_reset。0285。読むだけ。画像のバイトは渡さない）
+    let handle = app.clone();
+    registry.set_office_illustrations(Some(Arc::new(move || {
+        office_illustrations_brief(&handle.try_state::<StoreState>()?.store)
     })));
     // Web のヒアリングの事務所のひな形（get_hearing_options・issue_hearing_url。0222。読むだけ）
     let handle = app.clone();
@@ -1175,6 +1184,8 @@ pub struct AiStatus {
     hearing_template_candidates: usize,
     /// AIから届いた、送る報告の数（承認待ち。中身は ai_issue_report_candidates で読む。0259）
     issue_report_candidates: usize,
+    /// AIから届いた、入力項目の挿絵の差し替えの数（承認待ちの入力項目の数。中身は ai_illustration_candidates で読む。0285）
+    illustration_candidates: usize,
 }
 
 /// 事務所の設定の「事務所のプライバシーポリシーに AI の利用を書いている」の確かめを、共有の台帳に入れる（0226）。
@@ -1238,6 +1249,12 @@ fn status(ai: &AiState, store: &Store) -> AiStatus {
         hearing_jobs: ai.hearing.len(),
         hearing_template_candidates: ai.registry.hearing_template_candidates().len(),
         issue_report_candidates: ai.registry.issue_report_candidates().len(),
+        illustration_candidates: ai
+            .registry
+            .illustration_candidates()
+            .iter()
+            .map(|c| c.changes.len())
+            .sum(),
     }
 }
 
@@ -1303,6 +1320,7 @@ pub(crate) fn set_enabled(ai: &AiState, store: &Store, enabled: bool) -> Result<
             ai.registry.clear_display_candidates();
             ai.registry.clear_hearing_templates();
             ai.registry.clear_issue_reports();
+            ai.registry.clear_illustration_candidates();
             ai.hearing.close();
             Some(ep.take())
         }
@@ -2448,6 +2466,160 @@ pub async fn ai_issue_report_take(
         Ok(ai.registry.issue_report_candidates())
     })
     .await
+}
+
+// ------------------------------------------------------------------ 入力項目の挿絵の差し替え（0285）
+
+/// 差し替えてある挿絵の一覧（絵の鍵 → 差し替えた日時・種類・縦横。画像のバイトは入れない）。AI接続口の list_illustrations に渡す
+pub(crate) fn office_illustrations_brief(store: &Store) -> Option<serde_json::Value> {
+    let list = store.office_illustrations().ok()?;
+    Some(serde_json::Value::Object(
+        list.into_iter()
+            .map(|(k, v)| {
+                (
+                    k,
+                    serde_json::json!({ "updatedAt": v.updated_at, "mime": v.mime, "width": v.width, "height": v.height }),
+                )
+            })
+            .collect(),
+    ))
+}
+
+/// 挿絵の画像を、画像の部品で最後まで読んで確認する（見出しだけ合っていて中身の読めない画像を、入力のホームに持ち込まない）。
+/// 種類は PNG・JPEG・WebP だけ、縦横は見出しと同じで、保存の部品の上限の中
+pub(crate) fn check_illustration_bytes(bytes: &[u8]) -> Result<(), String> {
+    use household_store::illustrations as ill;
+    let info = ill::check_image(bytes).map_err(code)?;
+    let format = match info.mime {
+        "image/png" => image::ImageFormat::Png,
+        "image/jpeg" => image::ImageFormat::Jpeg,
+        "image/webp" => image::ImageFormat::WebP,
+        _ => return Err(code(StoreError::ILLUSTRATION)),
+    };
+    let mut reader = image::ImageReader::with_format(std::io::Cursor::new(bytes), format);
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(ill::ILLUSTRATION_MAX_SIDE);
+    limits.max_image_height = Some(ill::ILLUSTRATION_MAX_SIDE);
+    limits.max_alloc = Some(64 * 1024 * 1024);
+    reader.limits(limits);
+    let img = reader
+        .decode()
+        .map_err(|_| code(StoreError::ILLUSTRATION))?;
+    if (img.width(), img.height()) != (info.width, info.height) {
+        return Err(code(StoreError::ILLUSTRATION));
+    }
+    Ok(())
+}
+
+/// AIから届いた、入力項目の挿絵の差し替えの案（承認待ち。届いた順。画像は base64 の文字。0285）。画面は URL にせずキャンバスに描く
+#[tauri::command]
+pub async fn ai_illustration_candidates(
+    app: AppHandle,
+) -> Result<Vec<IllustrationCandidate>, String> {
+    blocking(app, |ai, _| Ok(ai.registry.illustration_candidates())).await
+}
+
+/// 挿絵の差し替えの案の1つの入力項目を反映する（FP が挿絵の差し替えの確認画面で「反映する」を押したとき）。画像は本体が最後まで読んで
+/// 確認してから事務所データに置き、戻す案なら同梱の絵に戻す。書けてから承認待ちから外す。反映した後の差し替えの一覧を返す
+#[tauri::command]
+pub async fn ai_illustration_apply(
+    app: AppHandle,
+    candidate: String,
+    key: String,
+) -> Result<household_store::illustrations::Illustrations, String> {
+    blocking(app, move |ai, store| {
+        let change = ai
+            .registry
+            .illustration_change(&candidate, &key)
+            .ok_or("E_AI_CANDIDATE_UNKNOWN")?;
+        if !ai_share::illustrations::known_key(&change.key) {
+            return Err(code(StoreError::ILLUSTRATION));
+        }
+        let data = match &change.image {
+            Some(img) => {
+                use base64::Engine as _;
+                let bytes = base64::engine::general_purpose::STANDARD
+                    .decode(img.data.as_bytes())
+                    .map_err(|_| code(StoreError::ILLUSTRATION))?;
+                check_illustration_bytes(&bytes)?;
+                Some(bytes)
+            }
+            None => None,
+        };
+        let list = store
+            .set_office_illustration(&change.key, data)
+            .map_err(code)?;
+        ai.registry.take_illustration_change(&candidate, &key);
+        Ok(list)
+    })
+    .await
+}
+
+/// 挿絵の差し替えの案の1つの入力項目を、反映せずに承認待ちから外す（FP が「捨てる」を押したとき）
+#[tauri::command]
+pub async fn ai_illustration_take(
+    app: AppHandle,
+    candidate: String,
+    key: String,
+) -> Result<Vec<IllustrationCandidate>, String> {
+    blocking(app, move |ai, _| {
+        if !ai.registry.take_illustration_change(&candidate, &key) {
+            return Err("E_AI_CANDIDATE_UNKNOWN".to_owned());
+        }
+        Ok(ai.registry.illustration_candidates())
+    })
+    .await
+}
+
+#[cfg(test)]
+mod illustration_tests {
+    use super::check_illustration_bytes;
+    use image::{DynamicImage, ImageFormat, Rgb, RgbImage};
+
+    fn encode(img: &DynamicImage, f: ImageFormat) -> Vec<u8> {
+        let mut out = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut out, f).unwrap();
+        out.into_inner()
+    }
+
+    /// 保存の部品と受け口の上限がそろっている
+    #[test]
+    fn limits_agree() {
+        use household_store::illustrations as ill;
+        assert_eq!(
+            ai_share::illustrations::MAX_IMAGE_BYTES,
+            ill::ILLUSTRATION_MAX_BYTES
+        );
+        assert_eq!(
+            ai_share::illustrations::MAX_SIDE,
+            ill::ILLUSTRATION_MAX_SIDE
+        );
+        assert_eq!(
+            ai_share::illustrations::MIN_SIDE,
+            ill::ILLUSTRATION_MIN_SIDE
+        );
+    }
+
+    /// 最後まで読める PNG・JPEG・WebP だけを通す（見出しだけ合っていて中身の壊れた画像・SVG は断る）
+    #[test]
+    fn decodes_before_saving() {
+        let img = DynamicImage::ImageRgb8(RgbImage::from_fn(120, 80, |x, y| {
+            Rgb([x as u8, y as u8, 90])
+        }));
+        for f in [ImageFormat::Png, ImageFormat::Jpeg, ImageFormat::WebP] {
+            assert_eq!(check_illustration_bytes(&encode(&img, f)), Ok(()), "{f:?}");
+        }
+        let mut broken = encode(&img, ImageFormat::Png);
+        broken.truncate(broken.len() / 2);
+        assert_eq!(
+            check_illustration_bytes(&broken),
+            Err("E_STORE_ILLUSTRATION".to_owned())
+        );
+        assert_eq!(
+            check_illustration_bytes(b"<svg xmlns='http://www.w3.org/2000/svg'/>"),
+            Err("E_STORE_ILLUSTRATION".to_owned())
+        );
+    }
 }
 
 #[tauri::command]

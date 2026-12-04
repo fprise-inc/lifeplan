@@ -263,3 +263,91 @@ fn hearing_requests_are_kept_encrypted_apart_from_defaults() {
         .unwrap();
     assert_eq!(s2.office_hearing_requests().unwrap(), serde_json::json!({}));
 }
+
+/// 試験用の PNG の見出し（縦横だけ。中身は読まない）
+fn png_head(w: u32, h: u32) -> Vec<u8> {
+    let mut png = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13];
+    png.extend_from_slice(b"IHDR");
+    png.extend_from_slice(&w.to_be_bytes());
+    png.extend_from_slice(&h.to_be_bytes());
+    png.extend_from_slice(&[8, 6, 0, 0, 0, 0, 0, 0, 0]);
+    png
+}
+
+// 入力項目の挿絵の差し替え（0285）: 暗号化して持つ・開き直しても残る・SVG と大きすぎる画像と知らない形の鍵は受けない・
+// 1つずつ同梱の絵に戻せる・全部戻すと欄を外す
+#[test]
+fn illustrations_are_kept_encrypted_and_reset() {
+    use household_store::illustrations::ILLUSTRATION_MAX_BYTES;
+    let dir = Dir(std::env::temp_dir().join(format!("hs-illust-{}", crypto::new_uuid())));
+    let root = dir.0.join("data");
+    let secrets = Arc::new(MemorySecretStore::default());
+    let clock = TestClock(Arc::new(AtomicI64::new(1_792_368_000)));
+    let s = Store::new(root.clone(), secrets.clone(), clock.clone(), "0.1.0-test");
+    s.status().unwrap();
+    assert!(s.office_illustrations().unwrap().is_empty());
+    // 中身に目印の文字を入れて、平文でファイルに残らないことを見る
+    let mut housing = png_head(1200, 800);
+    housing.extend_from_slice(b"MARK-HOUSING-ILLUSTRATION");
+    let list = s
+        .set_office_illustration("housing", Some(housing.clone()))
+        .unwrap();
+    let h = &list["housing"];
+    assert_eq!(
+        (h.mime.as_str(), h.width, h.height),
+        ("image/png", 1200, 800)
+    );
+    assert_eq!(h.updated_at, "2026-10-19T00:00:00Z");
+    s.set_office_illustration("car", Some(png_head(600, 400)))
+        .unwrap();
+    for e in std::fs::read_dir(&root).unwrap() {
+        let p = e.unwrap().path();
+        if p.is_file() {
+            let bytes = std::fs::read(&p).unwrap();
+            let text = String::from_utf8_lossy(&bytes);
+            assert!(!text.contains("MARK-HOUSING"), "{}", p.display());
+        }
+    }
+    drop(s);
+    let s2 = Store::new(root.clone(), secrets.clone(), clock.clone(), "0.1.0-test");
+    s2.status().unwrap();
+    let got = s2.office_illustrations().unwrap();
+    assert_eq!(got.keys().collect::<Vec<_>>(), vec!["car", "housing"]);
+    assert_eq!(got["housing"].data, housing);
+    // SVG・大きすぎる画像・知らない形の鍵は受けず、前の値のまま
+    let svg = b"<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>".to_vec();
+    assert_eq!(
+        s2.set_office_illustration("housing", Some(svg))
+            .unwrap_err(),
+        StoreError::ILLUSTRATION
+    );
+    let mut big = png_head(800, 600);
+    big.resize(ILLUSTRATION_MAX_BYTES + 1, 0);
+    assert_eq!(
+        s2.set_office_illustration("housing", Some(big))
+            .unwrap_err(),
+        StoreError::ILLUSTRATION_TOO_LARGE
+    );
+    assert_eq!(
+        s2.set_office_illustration("housing", Some(png_head(2400, 1600)))
+            .unwrap_err(),
+        StoreError::ILLUSTRATION_TOO_LARGE
+    );
+    assert_eq!(
+        s2.set_office_illustration("../x", Some(png_head(100, 100)))
+            .unwrap_err(),
+        StoreError::ILLUSTRATION
+    );
+    assert_eq!(s2.office_illustrations().unwrap(), got);
+    // 1つ戻す・戻していない物を戻しても何もしない・全部戻すと欄を外す
+    let after = s2.set_office_illustration("car", None).unwrap();
+    assert_eq!(after.keys().collect::<Vec<_>>(), vec!["housing"]);
+    assert_eq!(s2.set_office_illustration("pet", None).unwrap(), after);
+    assert!(s2
+        .set_office_illustration("housing", None)
+        .unwrap()
+        .is_empty());
+    let json = s2.office_json_for_test().unwrap();
+    assert!(json.get("illustrations").is_none(), "{json}");
+    assert!(s2.office_illustrations().unwrap().is_empty());
+}

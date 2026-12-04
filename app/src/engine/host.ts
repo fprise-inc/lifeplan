@@ -525,6 +525,11 @@ export interface OfficeHost {
   putBranding(value: Record<string, unknown>): Promise<unknown>;
   /** ロゴの画像を選ぶ（本体のダイアログ。PNG・JPEG だけ。確かめた画像を返し、保存はしない。選ばなかったら null） */
   pickLogo(): Promise<unknown>;
+  /**
+   * 入力項目の挿絵の差し替え（0285。絵の鍵 → 画像〔base64〕・種類・縦横・差し替えた日時）。形は input/customIllustrations.ts の readIllustrations で確認する。
+   * 差し替えは AI接続口の案を挿絵の差し替えの確認画面で反映したときだけ（ai.applyIllustration）。無い本体は使えない
+   */
+  illustrations?(): Promise<unknown>;
   /** 機能を有効にするコード（0110）の状態。本物か・期限内かは本体が確かめる */
   featureStatus(): Promise<FeatureStatus>;
   /** コードを入れる（本物で期限内のものだけ。断るときは E_FEATURE_CODE_… の符号） */
@@ -718,6 +723,17 @@ export interface AiStatus {
   hearingTemplateCandidates?: number;
   /** AIから届いた、送る報告の数（承認待ち。中身は issueReportCandidates で読む。無い本体は0。0259） */
   issueReportCandidates?: number;
+  /** AIから届いた、入力項目の挿絵の差し替えの数（承認待ちの入力項目の数。中身は illustrationCandidates で読む。無い本体は0。0285） */
+  illustrationCandidates?: number;
+}
+
+/** AIが出した入力項目の挿絵の差し替えの案（0285。接続口の propose_illustration・propose_illustration_reset。値は信用しない: 画面が形を確認、
+ * 本体が反映する前に画像を最後まで読んで確認する）。image が無い（null）のは、同梱の絵に戻す案 */
+export interface AiIllustrationCandidate {
+  candidateId: string;
+  receivedAt: string;
+  connector?: string | null;
+  changes: { key: string; image?: { mime: string; width: number; height: number; data: string } | null; note?: string | null }[];
 }
 
 /** AIがまとめた要望・不具合の報告（0259。1回に何件か。接続口の propose_issue_report。値は信用しない: 送る報告の確認画面で FP が確かめて直す） */
@@ -1055,6 +1071,12 @@ export interface AiHost {
   issueReportCandidates?(): Promise<AiIssueReportCandidate[]>;
   /** 報告を承認待ちから外す（送った後か「送らずに捨てる」を押したとき。何も送らない） */
   takeIssueReport?(candidate: string): Promise<AiIssueReportCandidate[]>;
+  /** 入力項目の挿絵の差し替えの案（承認待ち。0285。無い本体は使えない） */
+  illustrationCandidates?(): Promise<AiIllustrationCandidate[]>;
+  /** 案の1つの入力項目を反映する（本体が画像を確認して事務所データに書き、承認待ちから外す。反映した後の差し替えの一覧を返す） */
+  applyIllustration?(candidate: string, key: string): Promise<unknown>;
+  /** 案の1つの入力項目を、反映せずに承認待ちから外す（「捨てる」） */
+  takeIllustration?(candidate: string, key: string): Promise<AiIllustrationCandidate[]>;
   /** 表示の設定の案の1つの設定を承認待ちから外す（FP が「反映する」で事務所の既定値に書いた後か、「捨てる」を押したとき。設定は変えない） */
   takeDisplayChange(candidate: string, setting: string): Promise<AiDisplayCandidate[]>;
   /** 世帯ごとの表示の設定の案の1つの設定を承認待ちから外す（FP が「反映する」でその世帯に書いた後か、「捨てる」を押したとき。設定は変えない） */
@@ -1318,6 +1340,7 @@ export function tauriHost(): HostApi {
       branding: () => invoke<unknown>("office_branding_get"),
       putBranding: (value) => invoke<unknown>("office_branding_put", { value }),
       pickLogo: () => invoke<unknown>("office_logo_pick"),
+      illustrations: () => invoke<unknown>("office_illustrations_get"),
       featureStatus: () => invoke<FeatureStatus>("feature_codes_status"),
       addFeatureCode: (code) => invoke<FeatureStatus>("feature_code_add", { code }),
       removeFeatureCode: (ref) => invoke<FeatureStatus>("feature_code_remove", { codeRef: ref }),
@@ -1373,6 +1396,9 @@ export function tauriHost(): HostApi {
       takeHearingTemplate: (candidate) => invoke<AiHearingTemplateCandidate[]>("ai_hearing_template_take", { candidate }),
       issueReportCandidates: () => invoke<AiIssueReportCandidate[]>("ai_issue_report_candidates"),
       takeIssueReport: (candidate) => invoke<AiIssueReportCandidate[]>("ai_issue_report_take", { candidate }),
+      illustrationCandidates: () => invoke<AiIllustrationCandidate[]>("ai_illustration_candidates"),
+      applyIllustration: (candidate, key) => invoke<unknown>("ai_illustration_apply", { candidate, key }),
+      takeIllustration: (candidate, key) => invoke<AiIllustrationCandidate[]>("ai_illustration_take", { candidate, key }),
       takeDisplayChange: (candidate, setting) => invoke<AiDisplayCandidate[]>("ai_display_change_take", { candidate, setting }),
       takeHouseholdDisplayChange: (id, candidate, setting) => invoke<AiHouseholdView>("ai_household_display_take", { id, candidate, setting }),
       createFromCandidate: (candidate, kind, body, summary, category) => invoke<StoredOpened>("ai_household_candidate_create", { candidate, kind, body, summary, category }),
@@ -1616,6 +1642,7 @@ export function devBrowserHost(engine: WebEngine): HostApi {
       branding: async () => devJson<unknown>(await devOffice("brandingGet")),
       putBranding: async (value) => devJson<unknown>(await devOffice("brandingPut", { value })),
       pickLogo: async () => devJson<unknown>(await devOffice("logoPick")),
+      illustrations: async () => devJson<unknown>(await devAi("illustrationsGet")),
       featureStatus: async () => devJson<FeatureStatus>(await devOffice("featureStatus")),
       addFeatureCode: async (code) => devJson<FeatureStatus>(await devOffice("featureAdd", { code })),
       removeFeatureCode: async (ref) => devJson<FeatureStatus>(await devOffice("featureRemove", { ref })),
@@ -1660,6 +1687,9 @@ export function devBrowserHost(engine: WebEngine): HostApi {
       takeHearingTemplate: async (candidate) => devJson<AiHearingTemplateCandidate[]>(await devAi("takeHearingTemplate", { candidate })),
       issueReportCandidates: async () => devJson<AiIssueReportCandidate[]>(await devAi("issueReports")),
       takeIssueReport: async (candidate) => devJson<AiIssueReportCandidate[]>(await devAi("takeIssueReport", { candidate })),
+      illustrationCandidates: async () => devJson<AiIllustrationCandidate[]>(await devAi("illustrationCandidates")),
+      applyIllustration: async (candidate, key) => devJson<unknown>(await devAi("applyIllustration", { candidate, key })),
+      takeIllustration: async (candidate, key) => devJson<AiIllustrationCandidate[]>(await devAi("takeIllustration", { candidate, key })),
       takeDisplayChange: async (candidate, setting) => devJson<AiDisplayCandidate[]>(await devAi("takeDisplayChange", { candidate, setting })),
       takeHouseholdDisplayChange: async (id, candidate, setting) => devJson<AiHouseholdView>(await devAi("takeHouseholdDisplayChange", { id, candidate, setting })),
       createFromCandidate: async (candidate, kind, body, summary, category) => devJson<StoredOpened>(await devAi("createFromCandidate", { candidate, kind, body, summary, ...(category !== undefined ? { category } : {}) })),

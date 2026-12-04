@@ -15,6 +15,7 @@ export const REVERTED_LABELS: Readonly<Record<string, string>> = {
   categories: "顧客番号の区分",
   aiConnector: "AI 接続の設定",
   branding: "事務所の名前・ロゴ・色",
+  illustrations: "入力のホームの挿絵の差し替え",
   featureCodes: "機能を有効にするコード",
   statement: "明細の取り込みで覚えた分類",
 };

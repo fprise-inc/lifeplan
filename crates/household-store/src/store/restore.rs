@@ -44,7 +44,7 @@ pub struct OfficeBackupPreview {
     pub households_added: usize,
     /// 写しの一覧にあるが、その後に完全削除した世帯の数（一覧に戻さない）
     pub households_deleted: usize,
-    /// 写しの時点に戻る設定（今と違うものだけ。今を読めないときは空）: `defaults`・`categories`・`aiConnector`・`branding`・
+    /// 写しの時点に戻る設定（今と違うものだけ。今を読めないときは空）: `defaults`・`categories`・`aiConnector`・`branding`・`illustrations`・
     /// `featureCodes`・`statement`
     pub reverted: Vec<String>,
 }
@@ -54,6 +54,7 @@ const SETTING_FIELDS: &[(&str, &str)] = &[
     ("defaults", "defaults"),
     ("aiConnector", "aiConnector"),
     ("branding", "branding"),
+    ("illustrations", "illustrations"),
     ("featureCodes", "featureCodes"),
     ("statement", "statement"),
 ];
