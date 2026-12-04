@@ -42,6 +42,7 @@ import {
   percentText,
   importPeriodProblem,
   periodProblem,
+  statementAllowance,
   putRule,
   readFileWithYear,
   editedRows,
@@ -612,7 +613,7 @@ export function ImportStep({ wh, log, office, host, readers, onLog, onOffice, on
   const out = cur?.out;
   const image = cur !== undefined && cur.rows !== null;
   const rowCount = reading === null ? 0 : reading.items.reduce((n, it) => n + (it.rows ?? it.out.rows).length, 0);
-  const pp = reading !== null ? periodProblem(reading.period, readingSpan(reading.items)) : null;
+  const pp = reading !== null ? periodProblem(reading.period, readingSpan(reading.items), statementAllowance(reading.period, reading.items.map((it) => it.out), readingDates(reading.items))) : null;
   return (
     <div class="st-step" data-statement-step="import">
       <p class="st-lead">口座・カードを選んでから、明細のファイル（CSV・TSV・PDF、明細の写真・スクショ）を選びます。写真・スクショは何枚かまとめて選べます。読むのはこの PC の中だけで、外には送りません（文字は PC の OS の文字認識で読みます）。</p>

@@ -43,6 +43,7 @@ export type IssueCode =
   | "S_CARD_PAYMENT_OUTSIDE"
   | "S_SPARSE_ACCOUNT"
   | "S_PERIOD_LONGER"
+  | "S_ROWS_OUTSIDE_PERIOD"
   | "S_ACCOUNT_GAP"
   | "S_NO_LIVING"
   | "S_ONE_OFF"

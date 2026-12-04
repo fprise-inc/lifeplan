@@ -23,6 +23,7 @@ export {
   createImport,
   defaultPeriod,
   estimatePeriod,
+  outsideRows,
   periodDays,
   suggestImportPeriod,
   wholeMonths,

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { approvalTime } from "../src/workspace/hearing/sheet.ts";
 import { fromRequest, type WorkingHousehold } from "../src/workspace/input/household.ts";
 import { withRefreshedEstimates } from "../src/workspace/input/estimates.ts";
-import { addAccount, addImport, analyze, approve, beforeText, candidatesOf, decide, logOf, otherReview, readFile, readingPeriod, shortAccountChoice, widenAccountPeriod, withLog, type ReadOk } from "../src/workspace/statement/model.ts";
+import { addAccount, addImport, analyze, approve, beforeText, candidatesOf, decide, importPeriodProblem, logOf, otherReview, readFile, readingPeriod, shortAccountChoice, widenAccountPeriod, withLog, type ReadOk } from "../src/workspace/statement/model.ts";
 import { APP_DIR } from "../scripts/lib.ts";
 import { modelHousehold } from "./helpers.ts";
 
@@ -64,6 +64,24 @@ describe("期間の初期値と、期間の短い口座", () => {
     expect(ch.wide).toBeLessThan(43000);
     const widened = widenAccountPeriod(r.log, "acc-b", { from: s.from!, to: s.to! });
     expect(analyze(withLog(wh, widened), []).summary.shortAccounts).toEqual([]);
+  });
+});
+
+describe("書かれた期間の外の行（2回目の再点検）", () => {
+  it("明細に書かれた期間の外の分割の行が1割以下なら、書かれた期間のまま取り込め、期間を直すときもその行は外のままでよい", async () => {
+    const { wh, self } = household();
+    const log = addAccount(logOf(wh), { kind: "card", label: "ご本人のカード", owner: self }, "acc-a");
+    const rows = ["2025/03/10,あおばデンキ,5000", ...Array.from({ length: 30 }, (_, k) => `${new Date(Date.UTC(2025, 8, 16 + k)).toISOString().slice(0, 10).replace(/-/gu, "/")},ひかりスーパー,5000`)];
+    const out = await readFile(new TextEncoder().encode(`ご利用期間,2025/09/16～2025/10/15\n${HEAD}\n${rows.join("\n")}\n`), "card", []);
+    if (!out.ok) throw new Error(JSON.stringify(out.issues));
+    const p = readingPeriod(log, "acc-a", [out], out.rows.map((r) => r.date));
+    expect(p).toMatchObject({ basis: "statement", period: { from: "2025-09-16", to: "2025-10-15" } });
+    const r = addImport(log, out, { id: seq(), account: "acc-a", at: AT, period: p.period });
+    if (!r.ok) throw new Error(r.reason);
+    const id = r.log.imports[0]!.id;
+    expect(importPeriodProblem(r.log, id, { from: "2025-09-15", to: "2025-10-15" })).toBeNull();
+    // 書かれた期間でない期間は、今までどおり使った日を含める
+    expect(addImport(log, out, { id: seq(), account: "acc-a", at: AT, period: { from: "2025-09-17", to: "2025-10-15" } })).toEqual({ ok: false, reason: "period" });
   });
 });
 

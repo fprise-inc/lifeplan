@@ -665,7 +665,7 @@ describe("再点検で見つかった、直しで新しく出た誤り", () => {
     expect(forgetFromDecisions(d2, cancel, [{ key: row.key, category: "food", at: t1, from: [me, other] }], later, undefined, me)).toEqual([]);
   });
 
-  it("明細に書かれた期間より使った日がずっと短いときは知らせる。書かれた期間から少し外れた行が1割以下なら、書かれた期間を使う（外れた行の分だけ広げる）", async () => {
+  it("明細に書かれた期間より使った日がずっと短いときは知らせる。書かれた期間から少し外れた行が1割以下なら、書かれた期間を使う", async () => {
     const rows = [["照会期間", "2025/01/01", "2025/12/31"], H];
     for (const m of [10, 11, 12]) for (const d of [5, 15, 25]) rows.push([`2025/${pad(m)}/${pad(d)}`, "ひかりスーパー", "10,000"]);
     const out = await readCsv(rows, "card");
@@ -674,11 +674,47 @@ describe("再点検で見つかった、直しで新しく出た誤り", () => {
     for (let d = 16; d <= 30; d += 2) rows2.push([`2025/09/${pad(d)}`, "ひかりスーパー", "1,000"]);
     for (let d = 1; d <= 15; d += 2) rows2.push([`2025/10/${pad(d)}`, "ひかりスーパー", "1,000"]);
     const out2 = await readCsv(rows2, "card");
-    expect(take(emptyLog(), out2, CARD).imports[0]?.period).toEqual({ from: "2025-09-14", to: "2025-10-15" });
+    // 2回目の再点検: 外れた行の分だけ広げず、書かれた期間をそのまま使う（外れた行は知らせる）
+    expect(take(emptyLog(), out2, CARD).imports[0]?.period).toEqual({ from: "2025-09-16", to: "2025-10-15" });
   });
 
   it("入払区分の「購入」を入金と読まない", async () => {
     const out = await readCsv([["取引日", "取引区分", "摘要", "金額", "残高"], ["2026/1/5", "購入", "ひかりスーパー", "3,000", "1"], ["2026/1/6", "振込入金", "キユウヨ", "300,000", "1"]], "bank");
     expect(out.rows.map((r) => r.amount)).toEqual([3000, -300000]);
+  });
+});
+
+describe("2回目の再点検", () => {
+  it("短い名前のカード会社の引き落としを、半角カナの長音・切れた「（カ」・「○ガツブン」が付いても見分ける。ほかの言葉の一部では決めないまま", () => {
+    const at = (t: string) => lookupBuiltin(merchantKey(t), true)?.issuer;
+    expect(at("JCBｶ-ﾄﾞ")).toBe("jcb");
+    expect(at("ｴﾎﾟｽｶ-ﾄﾞ")).toBe("epos");
+    expect(at("JCB（カ")).toBe("jcb");
+    expect(at("オリコ（カ")).toBe("orico");
+    expect(at("JCB 12ガツブン")).toBe("jcb");
+    expect(at("JCB 12月分")).toBe("jcb");
+    expect(at("GOLDカード")).toBeUndefined();
+    expect(at("オリコン")).toBeUndefined();
+    expect(at("ニコスマイル")).toBeUndefined();
+  });
+
+  it("書かれた期間の外の分割の行が1つあっても、期間を広げない（月平均が7分の1にならない）。期間の外の行は知らせる", async () => {
+    const rows: string[][] = [["ご利用期間", "2025/09/16～2025/10/15"], ["利用日", "利用店名", "利用金額"], ["2025/03/10", "あおばデンキ", "5,000"]];
+    for (let k = 0; k < 30; k++) {
+      const d = new Date(Date.UTC(2025, 8, 16 + k)).toISOString().slice(0, 10).replace(/-/gu, "/");
+      rows.push([d, "ひかりスーパー", "5,000"]);
+    }
+    const out = await readCsv(rows, "card");
+    const log = take(emptyLog(), out, CARD);
+    expect(log.imports[0]?.period).toEqual({ from: "2025-09-16", to: "2025-10-15" });
+    const s = summaryOf(log);
+    expect(within(s.livingTotal, 155000, 0.05)).toBe(true);
+    expect(s.notices.map((n) => n.code)).toContain("S_ROWS_OUTSIDE_PERIOD");
+  });
+
+  it("家計簿アプリの符号: 収入でない行の符号が同数でも、収入の行の符号で決める", async () => {
+    const out = await readCsv([["日付", "内容", "金額", "カテゴリ"], ["2026/1/5", "ひかりスーパー", "-3000", "食費"], ["2026/1/25", "給与", "300000", "収入"], ["2026/1/26", "あおばの店", "5000", "未分類"]], "app");
+    expect(out.mapping.sign).toBe("expenseNegative");
+    expect(out.rows.find((r) => r.merchant === "ひかりスーパー")?.amount).toBe(3000);
   });
 });

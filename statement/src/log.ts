@@ -231,18 +231,19 @@ export function estimatePeriod(dates: readonly string[]): { from: string; to: st
 
 export type PeriodBasis = "statement" | "usage" | "household";
 
-/** 取り込みの期間の初期値: 明細に書かれた期間（外れた行が1割以下のとき。外れた行の分は広げる）、無ければ使った日から見積もった期間 */
+/** 取り込みの期間の初期値: 明細に書かれた期間（外れた行が1割以下のとき。外れた行があっても広げない）、無ければ使った日から見積もった期間 */
 export function defaultPeriod(rows: readonly Pick<ReadRow, "date">[], statementPeriod?: { from: string; to: string }): { period: { from: string; to: string }; basis: PeriodBasis } {
   const dates = rows.map((r) => r.date).sort();
   const lo = dates[0];
   const hi = dates[dates.length - 1];
-  // 書かれた期間から外れた行（前の締めの遅れて載った行など）が1割以下なら、書かれた期間を使い、外れた行の分だけ広げる（2026-12-05 の再点検）
-  if (statementPeriod !== undefined && lo !== undefined && hi !== undefined) {
-    const outside = dates.filter((d) => d < statementPeriod.from || d > statementPeriod.to).length;
-    if (outside * 10 <= dates.length) return { period: { from: lo < statementPeriod.from ? lo : statementPeriod.from, to: hi > statementPeriod.to ? hi : statementPeriod.to }, basis: "statement" };
-  }
+  // 書かれた期間から外れた行（分割の前の月の行・前の締めの遅れて載った行など）が1割以下なら、書かれた期間をそのまま使う（外れた行の分だけ広げると、
+  // 半年前の分割の1行で期間が7倍になり、月平均が7分の1になる。2回目の再点検）。外れた行は期間の外の行として知らせる（summary）
+  if (statementPeriod !== undefined && lo !== undefined && hi !== undefined && outsideRows(dates, statementPeriod) * 10 <= dates.length) return { period: { from: statementPeriod.from, to: statementPeriod.to }, basis: "statement" };
   return { period: estimatePeriod(dates) ?? { from: lo ?? "", to: hi ?? "" }, basis: "usage" };
 }
+
+/** 期間の外の行の数 */
+export const outsideRows = (dates: readonly string[], p: { from: string; to: string }) => dates.filter((d) => d < p.from || d > p.to).length;
 
 /** 期間の日数（両端を含む） */
 export const periodDays = (p: { from: string; to: string }) => (p.from === "" || p.to === "" || p.from > p.to ? 0 : dayNo(p.to) - dayNo(p.from) + 1);

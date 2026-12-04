@@ -28,6 +28,7 @@ import {
   totalCheck,
   emptyLog,
   forgetFromDecisions,
+  outsideRows,
   includedImports,
   learnFromDecisions,
   looseKey,
@@ -345,7 +346,7 @@ export type AddImportResult = { ok: true; log: StatementLog; rows: number } | { 
  */
 export function addImport(log: StatementLog, out: ReadOk, o: { id: string; account: string; at: string; period?: { from: string; to: string } }): AddImportResult {
   if (out.rows.length === 0) return { ok: false, reason: "noRows" };
-  if (o.period !== undefined && periodProblem(o.period, rowsSpan(out)) !== null) return { ok: false, reason: "period" };
+  if (o.period !== undefined && periodProblem(o.period, rowsSpan(out), statementAllowance(o.period, [out], out.rows.map((r) => r.date))) !== null) return { ok: false, reason: "period" };
   const imp = createImport(log, out, o);
   if (imp === null) return { ok: false, reason: "duplicate" };
   if (log.imports.reduce((n, i) => n + i.rows.length, 0) + imp.rows.length > MAX_ROWS_PER_HOUSEHOLD) return { ok: false, reason: "tooMany" };
@@ -359,9 +360,11 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/u;
  * 期間は明細の行の使った日の最初と最後を含める（狭くすると、期間の外の行も合計に入ったまま狭い日数で割るので、月平均が多く出る）。
  * 広げるのはよい（12か月分の明細を、明細の初日・末日にする）
  */
-export function periodProblem(p: { from: string; to: string }, span?: { from: string; to: string } | null): string | null {
+export function periodProblem(p: { from: string; to: string }, span?: { from: string; to: string } | null, allow?: { dates: readonly string[]; rows: number }): string | null {
   if (!DATE.test(p.from) || !DATE.test(p.to) || Number.isNaN(Date.parse(p.from)) || Number.isNaN(Date.parse(p.to))) return "日付を入れてください";
   if (p.from > p.to) return "始めの日が終わりの日より後になっています";
+  // 明細に書かれた期間の外の行（分割の前の月の行など）は、決まった数まで期間の外に置いてよい（allow。2回目の再点検）
+  if (allow !== undefined && outsideRows(allow.dates, p) <= allow.rows) return null;
   if (span != null && (p.from > span.from || p.to < span.to)) return `期間は、使った日の最初（${proseDateWritten(span.from)}）から最後（${proseDateWritten(span.to)}）までを含めてください（狭くすると、月平均が多く出ます）`;
   return null;
 }
@@ -372,9 +375,26 @@ function importSpan(log: StatementLog, importId: string): { from: string; to: st
   return d.length === 0 ? null : { from: d[0] as string, to: d[d.length - 1] as string };
 }
 
-/** 取り込んだ明細の期間を直すときの問題（periodProblem と同じ。行の使った日を含むか） */
+/**
+ * 明細に書かれた期間の外の行を、いくつまで期間の外に置いてよいか（期間が明細に書かれた期間そのままで、外の行が1割以下のときだけ。そのほかは 0）。
+ * 書かれた期間の外の分割の1行で期間を広げると、月平均が何分の1にもなるため（2回目の再点検）
+ */
+export function statementAllowance(p: { from: string; to: string }, outs: readonly ReadOk[], dates: readonly string[]): { dates: readonly string[]; rows: number } | undefined {
+  const sp = outs.length === 1 ? outs[0]?.statementPeriod : undefined;
+  if (sp === undefined || sp.from !== p.from || sp.to !== p.to) return undefined;
+  const n = outsideRows(dates, p);
+  return n * 10 <= dates.length ? { dates, rows: n } : undefined;
+}
+
+/**
+ * 取り込んだ明細の期間を直すときの問題（periodProblem と同じ。行の使った日を含むか）。明細に書かれた期間で取り込み、期間の外の行が残っている明細は、
+ * 今の期間の外の行の数（1割以下）までは期間の外に置いたまま直せる
+ */
 export function importPeriodProblem(log: StatementLog, importId: string, period: { from: string; to: string }): string | null {
-  return periodProblem(period, importSpan(log, importId));
+  const imp = log.imports.find((i) => i.id === importId);
+  const dates = (imp?.rows ?? []).map((r) => r.date);
+  const now = imp === undefined ? 0 : outsideRows(dates, imp.period);
+  return periodProblem(period, importSpan(log, importId), now > 0 && now * 10 <= dates.length ? { dates, rows: now } : undefined);
 }
 
 export function setPeriod(log: StatementLog, importId: string, period: { from: string; to: string }): StatementLog {

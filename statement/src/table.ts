@@ -358,7 +358,8 @@ function guessSign(table: Table, headerRow: number | null, columns: Partial<Reco
     const isIncome = (r: readonly string[]) => lookupSourceCategory(r[cj] ?? "") === "income";
     const inc = signOf(body.filter(isIncome));
     const rest = signOf(body.filter((r) => !isIncome(r)));
-    if (inc !== 0 && rest !== 0 && inc !== rest) return inc > 0 ? "expenseNegative" : "expensePositive";
+    // 収入でない行の符号が同数（決まらない）ときも、収入の行の符号で決める（2回目の再点検）
+    if (inc !== 0 && rest !== inc) return inc > 0 ? "expenseNegative" : "expensePositive";
   }
   // 銀行の「入出金」の1つの欄は、出金が負の数（楽天銀行の形など）。家計簿アプリの「金額」も支出が負の数のことが多いが、中身で決める
   if (kind === "bank" && headerRow !== null && looseKey(table.cells[headerRow]?.[j] ?? "").includes(looseKey("入出金"))) return "expenseNegative";

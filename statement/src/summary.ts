@@ -281,6 +281,11 @@ export function summarize(log: StatementLog, rows: readonly ClassifiedRow[]): St
     const span = countDays([{ from: first, to: last }]);
     if (span * 3 < c.days) notices.push(issue("info", "S_SPARSE_ACCOUNT", `「${labelOf.get(c.account) ?? ""}」の明細は、期間 ${monthsText(c.days)}か月のうち、使った日が ${first}〜${last} だけです。この期間の分だけの明細（新しいカードなど）なら、明細の期間を直してください（月平均が少なく出ます）`));
   }
+  // 期間の外の行（書かれた期間の外の分割の行など）: 合計に入れたまま期間の日数で割っている
+  for (const i of imports) {
+    const n = i.rows.filter((r) => r.date < i.period.from || r.date > i.period.to).length;
+    if (n > 0) notices.push(issue("info", "S_ROWS_OUTSIDE_PERIOD", `「${labelOf.get(i.account) ?? ""}」の明細に、明細の期間（${i.period.from}〜${i.period.to}）の外の行が ${n} 行あります（分割の前の月の行・前の締めの行など）。合計に入れたまま期間の日数で割るので、その分だけ月平均が多めに出ます`));
+  }
   const noCardMonths = rows.filter((r) => r.counted && r.flags.includes("cardPaymentOutside"));
   if (noCardMonths.length > 0) {
     const total = noCardMonths.reduce((n, r) => n + r.row.amount, 0);
