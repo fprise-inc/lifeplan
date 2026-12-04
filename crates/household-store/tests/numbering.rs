@@ -99,13 +99,13 @@ fn edit(from: Option<&str>, code: &str, name: &str) -> CategoryEdit {
     }
 }
 
-/// 「区分を使いますか？」に「使う」と答える（既定の A 顧問契約・B 単発相談・C 見込み客）
+/// 「区分を使いますか？」に「使う」と答える（既定の A 顧問契約・B 単発相談・C 新規）
 fn use_categories(store: &Store) {
     let r = store
         .set_categories(&[
             edit(None, "A", "顧問契約"),
             edit(None, "B", "単発相談"),
-            edit(None, "C", "見込み客"),
+            edit(None, "C", "新規"),
         ])
         .unwrap();
     assert!(r.decided);
@@ -131,7 +131,7 @@ fn first_choice_and_categories() {
     let st = s.categories().unwrap();
     assert!(st.categories.is_empty());
     assert!(!st.decided);
-    // 「使う」: 既定の A・B・C。新しい世帯の既定は見込み客（C）
+    // 「使う」: 既定の A・B・C。新しい世帯の既定は新規（C）
     use_categories(&s);
     let st = s.categories().unwrap();
     assert!(st.decided);
@@ -140,7 +140,7 @@ fn first_choice_and_categories() {
             .iter()
             .map(|c| (c.code.as_str(), c.name.as_str()))
             .collect::<Vec<_>>(),
-        [("A", "顧問契約"), ("B", "単発相談"), ("C", "見込み客")]
+        [("A", "顧問契約"), ("B", "単発相談"), ("C", "新規")]
     );
     // 閉じて開き直しても聞き直さない
     s.forget_session();
@@ -307,7 +307,7 @@ fn old_prefix_numbers_are_not_read_as_categories() {
     s.set_categories(&[
         edit(Some("K"), "K", "顧問契約"),
         edit(None, "A", "顧問契約2"),
-        edit(None, "C", "見込み客"),
+        edit(None, "C", "新規"),
     ])
     .unwrap();
     let e = |s: &Store| {
@@ -351,14 +351,14 @@ fn category_settings() {
     let cats = s
         .set_categories(&[
             edit(Some("A"), "A", "顧問契約"),
-            edit(Some("C"), "MI", "見込み客"),
+            edit(Some("C"), "MI", "新規"),
             edit(None, "S", "セミナー参加"),
         ])
         .unwrap();
     assert_eq!(cats.categories.len(), 3);
     assert_eq!(s.open(&a.id).unwrap().customer_no, "MI0001");
     assert_eq!(s.open(&b.id).unwrap().customer_no, "A0002");
-    // 見込み客の区分（C）が無くなったら、新しい世帯の既定は最初の区分
+    // 新規の区分（C）が無くなったら、新しい世帯の既定は最初の区分
     assert_eq!(s.create(req()).unwrap().customer_no, "A0003");
     assert_eq!(with(&s, Some("S")).customer_no, "S0004");
     s.forget_session();
@@ -570,7 +570,7 @@ fn office_wide_serials_categories_and_samples() {
     a.set_categories(&[
         edit(Some("A"), "K", "顧問契約"),
         edit(Some("B"), "B", "単発相談"),
-        edit(Some("C"), "C", "見込み客"),
+        edit(Some("C"), "C", "新規"),
     ])
     .unwrap();
     assert_eq!(b.categories().unwrap().categories[0].code, "K");
@@ -771,7 +771,7 @@ fn abc() -> Vec<CategoryEdit> {
     vec![
         edit(None, "A", "顧問契約"),
         edit(None, "B", "単発相談"),
-        edit(None, "C", "見込み客"),
+        edit(None, "C", "新規"),
     ]
 }
 
@@ -961,7 +961,7 @@ fn renaming_a_code_carries_its_next_number() {
     s.set_categories(&[
         edit(Some("A"), "K", "顧問契約"),
         edit(Some("B"), "B", "単発相談"),
-        edit(Some("C"), "C", "見込み客"),
+        edit(Some("C"), "C", "新規"),
     ])
     .unwrap();
     assert_eq!(nos(&s), ["K0001"]);

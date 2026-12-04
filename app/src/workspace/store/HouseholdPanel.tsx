@@ -11,7 +11,7 @@ import { PopIcon } from "../../presentation/icons.tsx";
 import { CloseX, useEscClose } from "../../presentation/CloseX.tsx";
 import { officeShareText, storageText } from "../header/FpMenu.tsx";
 import type { StorageNotice, StoredHousehold, StoreStatus } from "../../engine/host.ts";
-import { AGE_BANDS, CATEGORY_CODE, DEFAULT_CATEGORIES, FAMILY_SHAPES, NO_CATEGORY, OWN_GROUP, SAMPLE_TRAITS, SERIAL_MODE_LATER, SERIAL_MODES, ageBandName, categoryChangeText, categoryText, filterCustomers, filterShelf, ownSampleHeading, sampleNameKey, shapeText, shelfSections, type Category, type CategoryEdit, type SampleRequest, type SerialMode, type ShelfItem } from "./numbering.ts";
+import { AGE_BANDS, CATEGORY_CODE, DEFAULT_CATEGORIES, FAMILY_SHAPES, NO_CATEGORY, OWN_GROUP, SAMPLE_TRAITS, SERIAL_MODE_LATER, SERIAL_MODES, ageBandName, categoryChangeText, serialModeName, categoryText, filterCustomers, filterShelf, ownSampleHeading, sampleNameKey, shapeText, shelfSections, type Category, type CategoryEdit, type SampleRequest, type SerialMode, type ShelfItem } from "./numbering.ts";
 import { SAMPLE_SETS } from "../samples/sets.ts";
 import { RESTORE_REMOVED_LABEL, RemoveSampleConfirm, SAMPLE_CHANGED_MARK, SAMPLE_EDITABLE_NOTICE, SAMPLE_STALE_TEXT } from "./SampleDialogs.tsx";
 import { OFFICE_MESSAGES, sinceText } from "./office.ts";
@@ -39,7 +39,7 @@ export interface HouseholdPanelProps {
   categories: Category[];
   /** 区分を使うかを決めたか（false なら「区分を使いますか？」を1回だけ聞く。省略は決めたもの） */
   categoriesDecided?: boolean;
-  /** 通し番号の振り方（省略は区分をまたいで1本。0284） */
+  /** 通し番号の振り方（省略は全体で通し番号。0284） */
   serialMode?: SerialMode;
   /** 区分ごとの通し番号のとき、各区分で次に振る番号（「区分を変える」の欄に出す。確定しない。0284） */
   nextNumbers?: Record<string, string>;
@@ -167,11 +167,18 @@ export const openMessage = (code: string) => OPEN_MESSAGES[code] ?? STORE_MESSAG
 /** 見本に登録するときの「中身は架空です」の確認の文 */
 export const FICTIONAL_CONFIRM = "中身は架空です（実在のお客さまの情報を入れていません）";
 
-/** 区分を選ぶ欄の既定（見込み客 C。無ければ最初の区分。区分を使わないときは undefined） */
+/** 区分を選ぶ欄の既定（新規 C。無ければ最初の区分。区分を使わないときは undefined） */
 export const defaultCategory = (cats: readonly Category[]): string | undefined => (cats.some((c) => c.code === "C") ? "C" : cats[0]?.code);
 
+/**
+ * 区分の設定の画面（初めの「区分を使いますか？」の「使う」でも出る）の、区分の名前が出る場面の注意（0033 の追記 2026-12-04）。
+ * 名前が出るのは「世帯を開いていません」の画面（新しい世帯の区分の欄）と「世帯を選ぶ」の一覧（区分の列・絞り込み・新しく作る／保存する／
+ * 見本から作る／区分を変えるときの区分の欄・区分の欄）。上の帯・ヒアリングシートなどに出るのは顧客番号（記号だけ）なので入れない
+ */
+export const CATEGORY_NAME_NOTE = "区分の名前は、「世帯を開いていません」の画面と「世帯を選ぶ」の一覧（区分の列・新しく作るときや見本から作るときの区分の欄）に出ます。面談でこれらの画面をお客さまに見せることがあるなら、見られても困らない名前にしてください。";
+
 /** 初めの「区分を使いますか？」の、あとから変えられることの一文 */
-export const CATEGORY_LATER = "あとから世帯の一覧の下の「区分を設定する」でいつでも変えられます。番号の数字（通し番号）は変わりません。";
+export const CATEGORY_LATER = "あとから世帯の一覧の下の「区分を設定する」でいつでも変えられます。";
 
 /** 見本にするときの一言（0182 の追記・0247 の6）: メモと面談の履歴と、お客さまから受け取った物の記録は外す */
 export const SAMPLE_NOTES_TEXT = "メモと面談の履歴は外します（お客さまの記録を見本に残しません）。お客さまから受け取った物の記録（Web のヒアリングの答え・明細の取り込み・書類の読み取り）も外します。";
@@ -297,8 +304,9 @@ function SampleFields(p: { value: SampleRequest; onChange: (v: SampleRequest) =>
 }
 
 /**
- * 区分の設定（足す・名前と記号を変える・使っていない区分を消す）と、通し番号の振り方（区分をまたいで1本・区分ごとに1から。0284）。
- * 振り方は区分があるときだけ選べる（区分を使わない形は1本）。初めの「区分を使いますか？」の「使う」でも同じ欄を出す（既定は1本）
+ * 区分の設定（足す・名前と記号を変える・使っていない区分を消す）と、通し番号の振り方（全体で通し番号・区分ごとに通し番号。0284）。
+ * 振り方は区分があるときだけ選べる（区分を使わない形は全体で1本）。初めの「区分を使いますか？」の「使う」でも同じ欄を出す（既定は全体で通し番号）。
+ * どちらの選択肢の下にも違いの説明を常に出す。「振り方を変えても…」は区分の設定の画面にだけ出す
  */
 export function CategoryEditor(p: { categories: readonly Category[]; inUse: ReadonlySet<string>; onSave: (edits: CategoryEdit[], serialMode?: SerialMode) => Promise<string | null>; onClose: () => void; initial?: CategoryEdit[]; saveLabel?: string; serialMode?: SerialMode }) {
   const [rows, setRows] = useState<CategoryEdit[]>(p.initial ?? p.categories.map((c) => ({ from: c.code, code: c.code, name: c.name })));
@@ -325,6 +333,9 @@ export function CategoryEditor(p: { categories: readonly Category[]; inUse: Read
       <p class="pl-sub">
         区分の記号（英大文字1〜2字）は顧客番号の頭に付きます。記号を変えると、その区分の世帯の顧客番号の記号も付け替えます（通し番号はそのまま。自由な番号の世帯は付け替えません）。
         {p.initial !== undefined ? "" : p.categories.length === 0 ? "区分を使わずに付けた番号（0042 など）は区分なしのまま残ります。必要なら1件ずつ「区分を変える」で付けられます（通し番号は変わりません）。" : "区分をすべて消すと、区分を使わない形（番号は通し番号だけ）になります。"}
+      </p>
+      <p class="pl-sub hh-cat-name-note" data-category-name-note>
+        {CATEGORY_NAME_NOTE}
       </p>
       <table class="plan-list hh-cat-list">
         <thead>
@@ -360,15 +371,21 @@ export function CategoryEditor(p: { categories: readonly Category[]; inUse: Read
         <fieldset class="hh-serial-mode" data-serial-mode>
           <legend>通し番号の振り方</legend>
           {SERIAL_MODES.map((m) => (
-            <label key={m.mode}>
+            <label key={m.mode} class="hh-serial-opt">
               <input type="radio" name="hh-serial-mode" value={m.mode} checked={mode === m.mode} onChange={() => setMode(m.mode)} data-serial-mode-option={m.mode} />
-              {m.label}
+              <span>
+                <span class="hh-serial-label">{m.label}</span>
+                <span class="pl-sub hh-serial-note" data-serial-mode-note={m.mode}>
+                  {m.note}
+                </span>
+              </span>
             </label>
           ))}
-          <span class="pl-sub">
-            {mode === "perCategory" ? "区分を変えた世帯は、その区分の次の番号に変わります（前の番号でも探せます）。" : "区分を変えても通し番号はそのままです。"}
-            {p.initial === undefined ? SERIAL_MODE_LATER : ""}
-          </span>
+          {p.initial === undefined ? (
+            <span class="pl-sub" data-serial-mode-later>
+              {SERIAL_MODE_LATER}
+            </span>
+          ) : null}
         </fieldset>
       ) : null}
       <div class="hh-new">
@@ -385,7 +402,7 @@ export function CategoryEditor(p: { categories: readonly Category[]; inUse: Read
         </button>
         {rows.length === 0 ? (
           <button type="button" class="link-btn" onClick={() => setRows(DEFAULT_CATEGORIES.map((c) => ({ code: c.code, name: c.name })))} data-category-defaults>
-            A 顧問契約・B 単発相談・C 見込み客 を入れる
+            A 顧問契約・B 単発相談・C 新規 を入れる
           </button>
         ) : null}
         <button type="submit" class="btn primary" disabled={busy} data-category-save>
@@ -619,7 +636,7 @@ export function HouseholdPanel(p: HouseholdPanelProps) {
         <div class="hh-choice" data-category-choice>
           <h3 class="hh-h">区分を使いますか？</h3>
           <p>
-            顧客番号の頭に区分の記号を付けると、番号を見ただけで顧問契約・単発相談・見込み客の別が分かります（例 A0042・C0043）。使わないときは通し番号だけです（例 0042）。
+            顧客番号の頭に区分の記号を付けると、番号を見ただけで顧問契約・単発相談・新規の別が分かります（例 A0042・C0043）。使わないときは通し番号だけです（例 0042）。
           </p>
           <p class="hh-choice-later" data-category-later>
             {CATEGORY_LATER}
@@ -629,7 +646,7 @@ export function HouseholdPanel(p: HouseholdPanelProps) {
           ) : (
             <div class="hh-new">
               <button type="button" class="btn primary" onClick={() => setChoosing(true)} data-category-choice-use>
-                使う（A 顧問契約・B 単発相談・C 見込み客）
+                使う（A 顧問契約・B 単発相談・C 新規）
               </button>
               <button
                 type="button"
@@ -820,7 +837,7 @@ export function HouseholdPanel(p: HouseholdPanelProps) {
             <button type="button" class="link-btn" onClick={() => switchTab("samples")}>
               見本から作る
             </button>
-            <span class="pl-sub">{!useCats ? "顧客番号は通し番号で自動で付きます（例 0042）。" : p.serialMode === "perCategory" ? "顧客番号は「区分の記号＋区分ごとの通し番号」で自動で付きます（例 C0042）。区分を変えると、その区分の次の番号に変わります（前の番号でも探せます）。" : "顧客番号は「区分の記号＋通し番号」で自動で付きます（例 C0042）。区分を変えても通し番号はそのままです。"}</span>
+            <span class="pl-sub">{!useCats ? "顧客番号は通し番号で自動で付きます（例 0042）。" : p.serialMode === "perCategory" ? "顧客番号は「区分の記号＋通し番号」で自動で付きます（例 C0042。区分ごとに通し番号）。区分を変えると、その区分の次の番号に変わります（前の番号でも探せます）。" : "顧客番号は「区分の記号＋通し番号」で自動で付きます（例 C0042。全体で通し番号）。区分を変えても数字はそのままです。"}</span>
           </div>
           <h3 class="hh-h">区分</h3>
           {editCats ? (
@@ -828,7 +845,7 @@ export function HouseholdPanel(p: HouseholdPanelProps) {
           ) : (
             <div class="hh-new">
               <span class="pl-sub" data-category-list>
-                {useCats ? `${p.categories.map((c) => `${c.code} ${c.name}`).join("・")}（通し番号は${p.serialMode === "perCategory" ? "区分ごと" : "区分をまたいで1本"}）` : "区分を使っていません（番号は通し番号だけ）"}
+                {useCats ? `${p.categories.map((c) => `${c.code} ${c.name}`).join("・")}（${serialModeName(p.serialMode)}）` : "区分を使っていません（番号は通し番号だけ）"}
               </span>
               <button type="button" class="link-btn" onClick={() => setEditCats(true)} data-edit-categories>
                 区分を設定する

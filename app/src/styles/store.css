@@ -29,10 +29,13 @@
 .hh-fictional input { width: 16px; height: 16px; }
 .hh-cats { max-width: 40em; }
 .hh-cat-list input { border: 1.5px solid var(--field); border-radius: 6px; padding: 2px 6px; }
-/* 通し番号の振り方（区分をまたいで1本・区分ごと。0284） */
-.hh-serial-mode { border: 0; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 4px; }
+/* 通し番号の振り方（全体で通し番号・区分ごとに通し番号。0284）: どちらの選択肢の下にも説明を小さい字で出す */
+.hh-serial-mode { border: 0; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; }
 .hh-serial-mode legend { font-weight: 600; padding: 0; margin-bottom: 2px; }
-.hh-serial-mode label { display: flex; align-items: center; gap: 6px; }
+.hh-serial-opt { display: flex; align-items: flex-start; gap: 6px; }
+.hh-serial-opt input { margin-top: 3px; }
+.hh-serial-opt > span { display: flex; flex-direction: column; gap: 1px; }
+.hh-serial-note { display: block; }
 /* 区分を変える前の番号（一覧の番号の下） */
 .hh-former { margin-top: 2px; }
 .hh-shelf-note { margin: 4px 0 8px; }

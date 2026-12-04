@@ -1,6 +1,6 @@
 //! 顧客番号の区分と通し番号、見本の中身の説明（0033・0247）。
 //!
-//! - 顧客番号は「区分の記号＋通し番号」（例 `A0042`）。区分の記号は英大文字1〜2字で、既定は A（顧問契約）・B（単発相談）・C（見込み客）。
+//! - 顧客番号は「区分の記号＋通し番号」（例 `A0042`）。区分の記号は英大文字1〜2字で、既定は A（顧問契約）・B（単発相談）・C（新規）。
 //!   記号と名前は FP が設定で足す・変える。通し番号は一度付けたら変えず、使い回さない（事務所で共有しているときは事務所全体で1本）。
 //! - 区分を変えると記号だけが変わり、通し番号はそのまま（`C0042` → `A0042`）。
 //! - 関係する世帯は枝番（`A0042-1`）。法人と家計を並べる用途の枝番 `-C` も書式として許す。
@@ -23,7 +23,7 @@ pub const MAX_SERIAL: u32 = 999_999;
 pub const MAX_CATEGORIES: usize = 20;
 /// 区分の名前の長さの上限（文字）
 pub const MAX_CATEGORY_NAME: usize = 20;
-/// 新しい世帯の既定の区分（見込み客）
+/// 新しい世帯の既定の区分（新規。前の既定の名前は「見込み客」。0033 の追記 2026-12-04）
 pub const DEFAULT_CATEGORY: &str = "C";
 /// 見本の名前の長さの上限（文字）
 pub const MAX_SAMPLE_NAME: usize = 40;
@@ -97,7 +97,7 @@ pub struct Category {
 
 /// 既定の区分
 pub fn default_categories() -> Vec<Category> {
-    [("A", "顧問契約"), ("B", "単発相談"), ("C", "見込み客")]
+    [("A", "顧問契約"), ("B", "単発相談"), ("C", "新規")]
         .into_iter()
         .map(|(c, n)| Category {
             code: c.into(),
@@ -654,6 +654,17 @@ mod tests {
             ..Label::default()
         };
         assert_eq!(plain.display().as_deref(), Some("0007"));
+    }
+
+    #[test]
+    fn default_category_names() {
+        // 既定の区分の名前（0033 の追記 2026-12-04）: C は「新規」（前は「見込み客」）。保存した事務所データの名前は書き換えない（FP が付けた名前）
+        let names: Vec<String> = default_categories()
+            .into_iter()
+            .map(|c| format!("{} {}", c.code, c.name))
+            .collect();
+        assert_eq!(names, ["A 顧問契約", "B 単発相談", "C 新規"]);
+        assert_eq!(DEFAULT_CATEGORY, "C");
     }
 
     #[test]

@@ -193,7 +193,7 @@ fn summary_of(s: &Store, id: &str) -> String {
     entry_of(s, id).map(|e| e.summary).unwrap_or_default()
 }
 
-/// 新しい世帯を作る（世帯の内部IDと世帯の鍵は本体が作る）。`category` は区分の記号（無ければ見込み客）、
+/// 新しい世帯を作る（世帯の内部IDと世帯の鍵は本体が作る）。`category` は区分の記号（無ければ新規〔C〕）、
 /// `sample` があれば見本として作る（顧客番号も番号も持たない。0033・0247）。`reserved_names` は見本の名前に使えない名前
 /// （アプリに入っているすべてのセットの見本の名前。画面がセットの定義から渡す。0247 の1）
 #[tauri::command]

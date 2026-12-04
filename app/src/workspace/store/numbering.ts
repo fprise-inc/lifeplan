@@ -7,11 +7,11 @@ export type { Category, CategoryEdit, CategorySettings, NumberLabel, SampleInfo,
 
 export const CATEGORY_CODE = /^[A-Z]{1,2}$/;
 
-/** 「区分を使う」と答えたときに入れる区分（A 顧問契約・B 単発相談・C 見込み客。FP がその場で直せる） */
+/** 「区分を使う」と答えたときに入れる区分（A 顧問契約・B 単発相談・C 新規。FP がその場で直せる。C の名前は前は「見込み客」。面談でお客さまの前に映ることがあるので、売る側の言葉を避けた。0033 の追記 2026-12-04） */
 export const DEFAULT_CATEGORIES: readonly Category[] = [
   { code: "A", name: "顧問契約" },
   { code: "B", name: "単発相談" },
-  { code: "C", name: "見込み客" },
+  { code: "C", name: "新規" },
 ];
 
 /** 家族の形（見本の family） */
@@ -73,17 +73,23 @@ function matchesNow(h: { customerNo: string } & NumberLabel, q: string): boolean
   return h.customerNo.toUpperCase().includes(q.toUpperCase());
 }
 
-/** 通し番号の振り方の選び方（区分の設定の画面と、初めの「区分を使いますか？」。0284） */
-export const SERIAL_MODES: readonly { mode: SerialMode; label: string }[] = [
-  { mode: "shared", label: "区分をまたいで1本（例 C0001 の次は A0002）" },
-  { mode: "perCategory", label: "区分ごとに1から（例 A0001・B0001・C0001）" },
+/**
+ * 通し番号の振り方の選び方（区分の設定の画面と、初めの「区分を使いますか？」。0284）。選ぶ前に違いが分かるよう、どちらの選択肢の下にも
+ * 説明（note。振り方と、区分を変えたときに数字がどうなるか）を常に出す
+ */
+export const SERIAL_MODES: readonly { mode: SerialMode; label: string; note: string }[] = [
+  { mode: "shared", label: "全体で通し番号（これまでの形）", note: "区分に関係なく順に振ります（例 A0001・C0002・B0003）。区分を変えても数字はそのままです（C0042 → A0042）。" },
+  { mode: "perCategory", label: "区分ごとに通し番号", note: "区分ごとに1から振ります（例 A0001・B0001・C0001）。区分を変えると、その区分の次の番号に変わります（C0042 → A0015。前の番号でも探せます）。" },
 ];
+
+/** 振り方の短い呼び名（区分の欄・新しく作るの説明に出す） */
+export const serialModeName = (mode: SerialMode | undefined): string => (mode === "perCategory" ? "区分ごとに通し番号" : "全体で通し番号");
 
 /** 振り方を途中で変えるときの一文 */
 export const SERIAL_MODE_LATER = "振り方を変えても、すでに付いた番号は変わりません。";
 
 /**
- * 「区分を変える」の欄の一文（0033・0284）: 区分をまたいで1本なら記号だけが変わる。区分ごとなら新しい区分の次の番号に変わり、前の番号でも探せる
+ * 「区分を変える」の欄の一文（0033・0284）: 全体で通し番号なら記号だけが変わる。区分ごとなら新しい区分の次の番号に変わり、前の番号でも探せる
  * （次の番号 next は確定前の見込み。分からなければ「新しい番号になります」）。自由な番号は番号を変えない
  */
 export function categoryChangeText(h: { customerNo: string } & NumberLabel, to: string, mode: SerialMode | undefined, next: Readonly<Record<string, string>> | undefined): string {

@@ -554,7 +554,7 @@ pub struct CreateRequest {
     pub summary: String,
 }
 
-/// 新しい世帯の番号の付け方（0033）。既定は見込み客（C）の区分の次の通し番号（区分を使わないときは通し番号だけ）
+/// 新しい世帯の番号の付け方（0033）。既定は新規（C）の区分の次の通し番号（区分を使わないときは通し番号だけ）
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateOptions {
@@ -2237,7 +2237,7 @@ impl Store {
             .collect()
     }
 
-    /// 新しい世帯の区分（指定が無ければ見込み客。見込み客の区分を消していれば最初の区分。区分を使わないときは None）
+    /// 新しい世帯の区分（指定が無ければ新規〔C〕。C の区分を消していれば最初の区分。区分を使わないときは None）
     fn pick_category(cats: &[Category], want: Option<&str>) -> Result<Option<String>, StoreError> {
         match want {
             Some(c) if cats.iter().any(|x| x.code == c) => Ok(Some(c.to_owned())),
@@ -2420,7 +2420,7 @@ impl Store {
         serde_json::to_vec(&Value::Object(body)).expect("本文の JSON")
     }
 
-    /// 新しい世帯を作って保存し、開いた状態にする（世帯の内部IDと世帯の鍵はここで作る）。番号は見込み客の区分の次の通し番号
+    /// 新しい世帯を作って保存し、開いた状態にする（世帯の内部IDと世帯の鍵はここで作る）。番号は新規（C）の区分の次の通し番号
     pub fn create(&self, req: CreateRequest) -> Result<Opened, StoreError> {
         self.create_with(req, CreateOptions::default())
     }
@@ -3243,7 +3243,7 @@ impl Store {
     }
 
     /// 自由な番号（今までの「PCの接頭辞＋連番」の番号を含む）の世帯に、区分の記号＋新しい通し番号を付ける（一方向。0033）。
-    /// 区分が無ければ見込み客（区分を使わないときは通し番号だけ）。既に体系の番号なら何もしない
+    /// 区分が無ければ新規〔C〕（区分を使わないときは通し番号だけ）。既に体系の番号なら何もしない
     pub fn assign_serial(&self, id: &str) -> Result<RenameOutcome, StoreError> {
         if !crypto::is_uuid(id) {
             return Err(StoreError::UNKNOWN_HOUSEHOLD);
