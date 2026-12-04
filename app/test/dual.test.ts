@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DualEngine } from "../src/engine/dual.ts";
+import { DualEngine, focusRequests } from "../src/engine/dual.ts";
 import type { ComputeResponse, HostApi, SlotRequest } from "../src/engine/host.ts";
 import type { EngineRequest, PreviewResult } from "../src/engine/types.ts";
 import { sceneView } from "../src/workspace/contingency/engine.ts";
@@ -248,5 +248,16 @@ describe("二本立て（0005 の5）", () => {
     }
     expect(d.mismatches).toBe(0);
     expect(d.view("proposal").source).toBe("canonical");
+  });
+});
+
+describe("スライダーの1刻みで先に出す枠（focusRequests）", () => {
+  it("選んだプランの枠と、あれば比較の枠（alt）だけを出す", () => {
+    expect(focusRequests({ current: req(1), p1: req(2), alt: req(3), "stress:drop": req(4) }, "p1")).toEqual({ p1: req(2), alt: req(3) });
+    expect(focusRequests({ current: req(1), p1: req(2) }, "p1")).toEqual({ p1: req(2) });
+  });
+
+  it("選んだプランの要求が無い（帯に無いプランを選んでいる）ときは null（undefined の要求を枠に置かない）", () => {
+    expect(focusRequests({ current: req(1), alt: req(3) }, "gone")).toBeNull();
   });
 });

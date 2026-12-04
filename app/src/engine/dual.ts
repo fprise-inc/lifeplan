@@ -71,6 +71,18 @@ export interface DualOptions {
 
 const MAX_TIMINGS = 200;
 
+/**
+ * スライダーの1刻みで先に出す枠（選んだプランの枠と、あれば比較の枠 alt）。選んだプランの要求が無い（帯に無いプランを選んでいる）ときは null
+ * （undefined の要求を枠に置かない。呼ぶ側は全部の枠を計算し直す）
+ */
+export function focusRequests(all: Readonly<Record<string, EngineRequest>>, sel: string): Record<string, EngineRequest> | null {
+  const focus = all[sel];
+  if (focus === undefined) return null;
+  const out: Record<string, EngineRequest> = { [sel]: focus };
+  if (all.alt !== undefined) out.alt = all.alt;
+  return out;
+}
+
 export class DualEngine {
   private readonly slots = new Map<string, Slot>();
   private readonly opts: Required<Omit<DualOptions, "session">> & { session: WebSession | null };

@@ -76,6 +76,14 @@ const COMMANDS: &[&str] = &[
     "ai_consent_record",
     "ai_share_start",
     "ai_share_stop",
+    // 0248: 世帯の一覧で選んだ世帯をまとめて渡す前の確認・まとめて渡す・まとめて取り消す（世帯は内部IDだけで指す）
+    "ai_share_bulk_check",
+    "ai_share_bulk_start",
+    "ai_share_bulk_stop",
+    // 0249: AI に渡るメモと面談の履歴を名前を伏せた形で見る・事務所の設定の確認・最初から印を付けておくか
+    "ai_notes_preview",
+    "ai_set_notes_policy",
+    "ai_set_notes_default",
     "ai_candidate_decide",
     // 0151: 画面が読み取りの記録にした書類の候補を、承認待ちから外す
     "ai_documents_taken",
