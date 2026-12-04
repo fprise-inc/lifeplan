@@ -294,6 +294,18 @@ export class Page {
     await this.settle("Esc");
   }
 
+  /**
+   * URL の # を hash にして画面を読み直し、読み直した後の新しいページになるまで待つ。location.reload() の式はすぐ返り、重い実行機では
+   * 読み直しが始まる前に次の確認が前のページで進むことがある（前のページで開いていたパネルを見つけて先へ進み、その後に読み直しで消えて
+   * 空の値を読んだ。毎晩の CI の事務所の既定値の通しの入力）。前のページに印を付け、印の無いページになるまで待つ。
+   * late は、読み直しが遅れて始まるのを手元で再現するミリ秒（テストで使う）
+   */
+  async reload(hash: string, late = 0): Promise<void> {
+    const go = `location.hash = ${JSON.stringify(hash)}; ${late > 0 ? `setTimeout(() => location.reload(), ${late})` : "location.reload()"}`;
+    await this.eval(`window.__wtBeforeReload = true; ${go}; return true`).catch(() => undefined);
+    await this.until("window.__wtBeforeReload !== true", "読み直した後のページ", 60_000);
+  }
+
   async shot(dir: string | undefined, name: string): Promise<void> {
     if (dir === undefined || dir === "") return;
     mkdirSync(dir, { recursive: true });
