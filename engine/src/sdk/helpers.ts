@@ -480,13 +480,16 @@ export function evenMonthPayments(ctx: Ctx, months: readonly { readonly month: s
     lastOf.set(period, ym);
     list.push({ ym, amount, accrualYear: v.accrual });
   }
+  // 支払月 → 並びの位置（支払月は1つずつ。並びを毎回たどらない）
+  const indexOf = new Map<string, number>();
+  for (let i = 0; i < list.length; i++) indexOf.set((list[i] as { ym: string }).ym, i);
   for (const [period, rem] of remainder) {
     const add = ctx.at(monthIndex(period + 1, 2)).money.divInt(yen(rem), 12, roundingId);
     if (add <= 0) continue;
     const feb = formatYm(monthIndex(period + 1, 2));
-    const i = list.findIndex((p) => p.ym === feb);
-    const k = i >= 0 ? i : list.findIndex((p) => p.ym === lastOf.get(period));
-    if (k >= 0) list[k] = { ...(list[k] as { ym: string; amount: Yen; accrualYear: number }), amount: yen((list[k] as { amount: Yen }).amount + add) };
+    const last = lastOf.get(period);
+    const k = indexOf.get(feb) ?? (last === undefined ? undefined : indexOf.get(last));
+    if (k !== undefined) list[k] = { ...(list[k] as { ym: string; amount: Yen; accrualYear: number }), amount: yen((list[k] as { amount: Yen }).amount + add) };
   }
   return list.filter((p) => p.amount > 0);
 }

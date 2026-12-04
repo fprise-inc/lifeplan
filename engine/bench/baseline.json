@@ -377,20 +377,21 @@
     "darwin-arm64": "2026-10-27T15:00:00Z"
   },
   "counts": {
-    "updatedAt": "2026-11-09T10:24:01.000Z",
+    "updatedAt": "2026-12-04T00:00:00.000Z",
     "values": {
-      "single": 5584,
-      "protection": 14458,
-      "sliderReturn": 1536,
-      "sliderReturnRelease": 1755,
-      "sliderSalary": 10398,
-      "sliderSalaryRelease": 11875,
-      "sliderSelfSalary": 10098,
-      "sliderSelfSalaryRelease": 11547,
-      "sliderRetire": 7931,
-      "sliderRetireRelease": 7079,
+      "single": 5587,
+      "protection": 23332,
+      "inheritance": 14356,
+      "sliderReturn": 1560,
+      "sliderReturnRelease": 1891,
+      "sliderSalary": 10930,
+      "sliderSalaryRelease": 13321,
+      "sliderSelfSalary": 10104,
+      "sliderSelfSalaryRelease": 12287,
+      "sliderRetire": 8043,
+      "sliderRetireRelease": 7922,
       "sliderNisa": 12,
-      "sliderNisaRelease": 22,
+      "sliderNisaRelease": 21,
       "sliderLiving": 18,
       "sliderLivingRelease": 41
     }

@@ -60,10 +60,31 @@ export const ACCRUAL_DEN = 1000000000000n;
  */
 export function employeeAccrualBefore(ctx: Ctx, at: MonthCtx, rec: RecordOutput, member: string, cut: MonthIndex, deemed: number | null, deflate: (m: MonthIndex) => Rate): bigint {
   const DEN = ACCRUAL_DEN;
-  const rateAt = (m: MonthIndex) => at.paramRate(m < SPLIT_2003 ? ACCRUAL_RATE_PARAMS.pre : ACCRUAL_RATE_PARAMS.post) ?? RATE_ZERO;
+  // 乗率（同じ月の文脈の同じ値なので、2003年4月の前と後で1回ずつ引く）と、乗率×率の分数・報酬ごとの項は、同じ率・同じ報酬なら同じ値なので覚えておく
+  let preRate: Rate | null = null;
+  let postRate: Rate | null = null;
+  const rateAt = (m: MonthIndex): Rate =>
+    m < SPLIT_2003 ? (preRate ??= at.paramRate(ACCRUAL_RATE_PARAMS.pre) ?? RATE_ZERO) : (postRate ??= at.paramRate(ACCRUAL_RATE_PARAMS.post) ?? RATE_ZERO);
+  const terms = new Map<Rate, Map<Rate, { f: { num: bigint; den: bigint }; byRem: Map<number, bigint> }>>();
   const term = (remuneration: number, m: MonthIndex): bigint => {
-    const f = ctx.rate.fraction(ctx.rate.mul(rateAt(m), deflate(m)));
-    return (BigInt(remuneration) * f.num * DEN) / f.den;
+    const a = rateAt(m);
+    const b = deflate(m);
+    let byB = terms.get(a);
+    if (byB === undefined) {
+      byB = new Map();
+      terms.set(a, byB);
+    }
+    let t = byB.get(b);
+    if (t === undefined) {
+      t = { f: ctx.rate.fraction(ctx.rate.mul(a, b)), byRem: new Map() };
+      byB.set(b, t);
+    }
+    let v = t.byRem.get(remuneration);
+    if (v === undefined) {
+      v = (BigInt(remuneration) * t.f.num * DEN) / t.f.den;
+      t.byRem.set(remuneration, v);
+    }
+    return v;
   };
   const before = rec.months.filter((x) => parseYm(x.month) < cut);
   const insuredBefore = before.filter((x) => x.employee).length;

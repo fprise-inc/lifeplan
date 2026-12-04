@@ -165,7 +165,13 @@ export default defineComponent<Input, SurvivorPensionOutput>({
     // 子が受け取る遺族厚生年金で、遺族基礎年金は配偶者が受けるとき（配偶者が受給権の無い夫。0170）は、子に遺族基礎年金を出さない
     const basicOk = sb.basicOk && sb.basicSuspended !== true;
     const at0 = ctx.at(m0);
-    const kidsAt = (m: MonthIndex) => kidsAll.filter((c) => parseYm(c.birth.birthYearMonth) <= m && m <= (childUntil.get(c.id) as MonthIndex));
+    // 子の生まれた月と対象の終わりの月（月ごとに年月を読み直さない）
+    const kidSpans = kidsAll.map((c) => ({ from: parseYm(c.birth.birthYearMonth), until: childUntil.get(c.id) as MonthIndex }));
+    const kidsCountAt = (m: MonthIndex): number => {
+      let n = 0;
+      for (const k of kidSpans) if (k.from <= m && m <= k.until) n++;
+      return n;
+    };
 
     // 亡くなった人の記録（死亡の月まで）
     const rvX = ctx.call<RevisionOutput>("pension.revision", { member: deceased });
@@ -176,22 +182,43 @@ export default defineComponent<Input, SurvivorPensionOutput>({
     const EK = EX(K);
     // 報酬比例（記録の年度の水準の分母 10^12 の整数）: 死亡の月より前の加入から。短期要件は300月に満たなければ300月とみなす。
     // 見込額だけの記録は働き方の期間からの推計、50歳以上の定期便は死亡の月から60歳までの見込みを引く、月数の無い記録は300月とみなさない（SDK。改訂9）
-    const deflate = (m: MonthIndex): Rate => (m < base ? RATE_ONE : ctx.rate.div(EK, EX(fiscalYearOf(m))));
+    // 改定率の比は、同じ改定率（表の外の年度は端の年度の物）なら同じ値なので、改定率ごとに1回だけ求める
+    const deflates = new Map<Rate, Rate>();
+    const deflate = (m: MonthIndex): Rate => {
+      if (m < base) return RATE_ONE;
+      const ex = EX(fiscalYearOf(m));
+      let r = deflates.get(ex);
+      if (r === undefined) {
+        r = ctx.rate.div(EK, ex);
+        deflates.set(ex, r);
+      }
+      return r;
+    };
     const num = employeeOk ? employeeAccrualBefore(ctx, at0, rec, deceased, death, shortTerm ? (at0.paramCount(P.deemed) ?? 300) : null, deflate) : 0n;
     // 年度ごとの値（年度の初めの月の値）
-    const yearCache = new Map<number, { at: MonthCtx; prop: Yen; survivorEmp: Yen; basic: Yen; c12: Yen; c3: Yen; add: Yen }>();
+    // minus・altProp・ownFor・ownAlt は、年度の中で同じ額になる月ごとの計算を、最初に要った月に1回だけ求めて覚える（同じ値・同じ端数処理）
+    const yearCache = new Map<
+      number,
+      { at: MonthCtx; prop: Yen; survivorEmp: Yen; basic: Yen; c12: Yen; c3: Yen; add: Yen; minus: Yen | null; altProp: Yen | null; ownFor: Yen | null; ownAlt: Yen }
+    >();
+    const ratios = new Map<Rate, { num: bigint; den: bigint }>();
     const yearOfFy = (fy: number) => {
       let v = yearCache.get(fy);
       if (v === undefined) {
         const at = ctx.at(fiscalYearStart(fy));
-        const ratioE = ctx.rate.fraction(ctx.rate.div(EX(fy), EK));
+        const ex = EX(fy);
+        let ratioE = ratios.get(ex);
+        if (ratioE === undefined) {
+          ratioE = ctx.rate.fraction(ctx.rate.div(ex, EK));
+          ratios.set(ex, ratioE);
+        }
         const prop = at.money.mulRatio(yen(1), num * ratioE.num, DEN * ratioE.den, P.round);
         const survivorEmp = at.money.mulRate(prop, at.paramRate(P.ratio) ?? RATE_ZERO, P.round);
         const basic = at.money.mulRate(at.paramYen(P.base) ?? yen(0), RY(fy), P.fullRound);
         const c12 = at.money.mulRate(at.paramYen(P.child12) ?? yen(0), RY(fy), P.fullRound);
         const c3 = at.money.mulRate(at.paramYen(P.child3) ?? yen(0), RY(fy), P.fullRound);
         const add = at.money.mulRate(basic, at.paramRate(P.addRatio) ?? RATE_ZERO, P.fullRound);
-        v = { at, prop, survivorEmp, basic, c12, c3, add };
+        v = { at, prop, survivorEmp, basic, c12, c3, add, minus: null, altProp: null, ownFor: null, ownAlt: yen(0) };
         yearCache.set(fy, v);
       }
       return v;
@@ -231,16 +258,17 @@ export default defineComponent<Input, SurvivorPensionOutput>({
     // 65歳からの自分の老齢厚生年金
     const N = ageAt(Y, P.start);
     let own: PensionOutput["months"] | null = null;
-    let ownEmp: Map<string, Yen> | null = null;
+    let ownEmp: Map<MonthIndex, Yen> | null = null;
     const ownMonths = () => (own ??= ctx.call<PensionOutput>("pension.oldAge", { member: Y }).months);
     const ownAt = (m: MonthIndex): Yen => {
-      ownEmp ??= new Map(ownMonths().map((x) => [x.month, x.employee]));
-      return ownEmp.get(formatYm(m)) ?? yen(0);
+      ownEmp ??= new Map(ownMonths().map((x) => [parseYm(x.month), x.employee]));
+      return ownEmp.get(m) ?? yen(0);
     };
 
     // 寡婦年金・死亡一時金（第1号の月数）
     const cats = ctx.call<CategoryOutput>("pension.category", { member: deceased }).months;
-    const cat1Future = cats.filter((c) => c.category === "1" && parseYm(c.month) < death && rec.months.some((x) => x.month === c.month)).length;
+    const recMonthSet = new Set(rec.months.map((x) => x.month));
+    const cat1Future = cats.filter((c) => c.category === "1" && parseYm(c.month) < death && recMonthSet.has(c.month)).length;
     const k1 = rec.category1;
     const known = k1 !== undefined && k1.known;
     const cat1Paid = (known ? k1.paid : Math.max(0, rec.basicMonths - rec.employee2059Months)) + cat1Future;
@@ -298,32 +326,45 @@ export default defineComponent<Input, SurvivorPensionOutput>({
     // 寡婦年金と死亡一時金の選択は、寡婦年金を受けられる期間（65歳まで）の総額で比べるので、表の外の月も数える（改訂5。表の行には入れない）
     const wpLast = wpOk ? addMonths(wpEnd !== null && wpEnd < wpUntil ? wpEnd : wpUntil, -1) : end;
     const loopEnd = wpLast > end ? wpLast : end;
+    // 年度の値は年度の初めの月（ループの最初の月はその月）に引き直す（月ごとに年度を求め直さない）
+    let cur: ReturnType<typeof yearOfFy> | null = null;
+    let nextFy = addMonths(death, 1);
     for (let m = addMonths(death, 1); m <= loopEnd; m = addMonths(m, 1)) {
-      const fy = fiscalYearOf(m);
-      const v = yearOfFy(fy);
-      const kids = kidsAt(m);
+      if (m >= nextFy) {
+        const fy = fiscalYearOf(m);
+        cur = yearOfFy(fy);
+        nextFy = fiscalYearStart(fy + 1);
+      }
+      // 最初の月は必ず上で求める
+      const v = cur as ReturnType<typeof yearOfFy>;
+      const kidsN = kidsCountAt(m);
       let basic = yen(0);
-      if (basicOk && kids.length > 0) {
+      if (basicOk && kidsN > 0) {
         // 配偶者が受け取るときは1人目から、子だけが受け取るときは2人目から加算。額は何人目の子かで決める（1人目・2人目は c12、3人目からは c3）。
         // 子だけが受け取るときの加算の1件目は2人目の子、2件目からは3人目以降の子（改訂8。前は加算の件数で数え、3人目にも c12 を付けていた。国民年金法39条の2）
         let total = v.basic;
         const first = isSpouse ? 1 : 2;
-        for (let nth = first; nth <= kids.length; nth++) total = yen(total + (nth <= 2 ? v.c12 : v.c3));
+        for (let nth = first; nth <= kidsN; nth++) total = yen(total + (nth <= 2 ? v.c12 : v.c3));
         basic = total;
       }
       let employee = yen(0);
       let transitional = yen(0);
       // 夫は遺族基礎年金を受ける間は60歳前でも受ける（受給権のある夫だけ。死亡の当時55歳未満の夫は受給権が無く、子が受け取る。0170）
-      if (employeeOk && (isChild ? kids.length > 0 : m >= empFrom || (basic > 0 && !female && spouseEmployeeRight)) && (empUntil === null || m <= empUntil)) {
+      if (employeeOk && (isChild ? kidsN > 0 : m >= empFrom || (basic > 0 && !female && spouseEmployeeRight)) && (empUntil === null || m <= empUntil)) {
         employee = v.survivorEmp;
         // 経過的寡婦加算（65歳から。遺族基礎年金を受けない月）
         if (twOk && m >= addUntil && basic === 0) {
-          const minus = v.at.money.mulRatio(v.basic, twNum, twDen, P.round);
+          const minus = (v.minus ??= v.at.money.mulRatio(v.basic, twNum, twDen, P.round));
           transitional = v.add > minus ? yen(v.add - minus) : yen(0);
         }
         if (isSpouse && m >= N) {
           const o = ownAt(m);
-          const alt = yen(v.at.money.mulRate(v.prop, v.at.paramRate(P.elderlyProp) ?? RATE_ZERO, P.round) + v.at.money.mulRate(o, v.at.paramRate(P.elderlyOwn) ?? RATE_ZERO, P.round));
+          const altProp = (v.altProp ??= v.at.money.mulRate(v.prop, v.at.paramRate(P.elderlyProp) ?? RATE_ZERO, P.round));
+          if (v.ownFor !== o) {
+            v.ownAlt = v.at.money.mulRate(o, v.at.paramRate(P.elderlyOwn) ?? RATE_ZERO, P.round);
+            v.ownFor = o;
+          }
+          const alt = yen(altProp + v.ownAlt);
           const best = yen((alt > employee ? alt : employee) + transitional);
           const paid = best > o ? yen(best - o) : yen(0);
           // 調整の後の額のうち、経過的寡婦加算の分（加算を先に残す）
@@ -338,9 +379,11 @@ export default defineComponent<Input, SurvivorPensionOutput>({
         const full = v.at.money.mulRatio(v.basic, capped, wpAmountW.den * BigInt(maxMonths), P.round);
         wp = v.at.money.mulRate(full, v.at.paramRate(P.wpRatio) ?? RATE_ZERO, P.round);
       }
+      const keep = m <= end && (basic > 0 || employee > 0 || widowAddition > 0 || wp > 0);
+      if (wp <= 0 && !keep) continue;
       const row: Row = { month: formatYm(m), basic, employee, widowAddition, widowPension: yen(0) };
       if (wp > 0) wpRows.push({ row, wp });
-      if (m <= end && (basic > 0 || employee > 0 || widowAddition > 0 || wp > 0)) months.push(row);
+      if (keep) months.push(row);
     }
     // 寡婦年金を選んだときに増える額（寡婦年金が遺族厚生年金＋中高齢寡婦加算より多い月の差。年額の合計）
     let gain = 0;
