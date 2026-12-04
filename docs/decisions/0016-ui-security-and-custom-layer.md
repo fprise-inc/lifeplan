@@ -440,3 +440,8 @@ Mac（Apple M5、WKWebView、Tauri 2.12.1）で確かめた。
 ## 追記（2026-12-03）: 事務所データを毎日のバックアップから戻す命令（0279）
 
 - capabilities に `store_office_backups`・`store_office_backup_preview`・`store_office_backup_restore` の3つを足した。写しは本体が返した名前（日付・`before-<日時>`・`previous`）だけで指し、本体は名前の形を確認してからデータフォルダの中の決まった場所だけを読む（`..` などのパスは受け付けない）。応答にパスを入れない（1）。
+
+## 追記（2026-12-04）: 命令の一覧を3か所でそろえる
+
+- 世帯をまとめて AI に渡す命令（0248: `ai_share_bulk_check`・`ai_share_bulk_start`・`ai_share_bulk_stop`）と、メモと面談の履歴を AI に渡す命令（0249: `ai_notes_preview`・`ai_set_notes_policy`・`ai_set_notes_default`）は、本体の `generate_handler!` には入っていたが、`build.rs` の `COMMANDS` と `capabilities/main.json` に無かった。権限（`allow-<命令>`）が作られず、実際のアプリでは「not allowed. Command not found」で呼べなかった。6つを両方に足した（どれも世帯の内部IDと真偽だけを受け取り、パスを受け取らない・返さない。1）。
+- 二度と起きないよう、`app/test/command-permissions.test.ts` で、`lib.rs` の `generate_handler!`・`build.rs` の `COMMANDS`・`capabilities/main.json` の3つの一覧が過不足なく一致すること、画面の `engine/host.ts` が `invoke` で呼ぶ命令がすべて本体が受け付けて画面に許している命令であることを調べる。命令を足すときは3か所すべてに書く。

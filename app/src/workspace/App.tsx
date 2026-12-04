@@ -2,7 +2,7 @@
 // 主画面の配置（2026-10-17 に決定）: 上から ① 案の帯 → ② グラフ（幅いっぱい・上下を大きく） → ③ 対策 → ④ 生涯キャッシュフロー表
 import type { EngineRequest, PreviewResult } from "../engine/types.ts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { DualEngine } from "../engine/dual.ts";
+import { DualEngine, focusRequests } from "../engine/dual.ts";
 import { devBrowserHost, isTauri, singleCompute, tauriHost, webEngine, type AiCandidate, type ForkInfo, type HostApi, type OfficeStatus, type PresenceView, type PreviousGeneration, type StorageNotice, type StoredHousehold, type StoredOpened, type StoreStatus, type WebEngine, type WebSession } from "../engine/host.ts";
 import { isEngineError } from "../engine/types.ts";
 import { ALL_ROWS, applyRowsView, forEngine, pickRow, type RowsView } from "../engine/moneyRows.ts";
@@ -86,7 +86,7 @@ import { EndYearNote, Insights, useInheritanceFor } from "./tools/Insights.tsx";
 import { pensionNotices } from "./input/stages/pension.ts";
 import { withProvisionalHousing } from "./input/housingCredit.ts";
 import { LeverCard, type FeeToggle, type LeverRow } from "./LeverPanel.tsx";
-import { bandShown, donutPanes, donutShown, donutYear, investChart, investVerdict, stressRequests, STRESS_KEYS, type StressKey } from "./invest/present.ts";
+import { bandShown, donutPanes, donutShown, donutYear, investChart, investVerdict, STRESS_KEYS, stressSlots, type StressKey } from "./invest/present.ts";
 import { InvestBar, DonutCard } from "./invest/InvestBar.tsx";
 import { DrawdownCalc } from "./invest/DrawdownCalc.tsx";
 import { advisoryFeeState, feeSummary, hasAdvisoryFee, LEVER_KEYS, livingLeverBlock, type LeverKey } from "./levers.ts";
@@ -1133,10 +1133,8 @@ export function App() {
       const alt = altFor(o, w, s);
       if (alt !== null) out.alt = alt;
       // 相場が下がった場合（重ねているときだけ。選んだプランに3つの型を重ねた枠。0026）
-      if (stressRef.current) {
-        const sr = stressRequests(out[w.sel] as EngineRequest);
-        for (const k of STRESS_KEYS) out[`stress:${k}`] = sr[k];
-      }
+      // 選んだプランが帯に無いときは重ねない（stressSlots が飛ばす）
+      if (stressRef.current) Object.assign(out, stressSlots(out[w.sel]));
       return out;
     },
     [reqOf, altFor],
@@ -1149,13 +1147,13 @@ export function App() {
       setWork(w);
       if (o === null || dual.current === null) return;
       const all = requestsFor(o, w, settingsRef.current);
-      if (mode === "set") {
+      // 選んだプランの要求が無い（帯に無いプランを選んでいる）ときは、先出しせずに全部の枠を計算し直す
+      const focus = mode === "set" ? null : focusRequests(all, w.sel);
+      if (focus === null) {
         dual.current.retain(Object.keys(all));
         void dual.current.set(all);
         return;
       }
-      const focus: Record<string, EngineRequest> = { [w.sel]: all[w.sel] as EngineRequest };
-      if (all.alt !== undefined) focus.alt = all.alt;
       dual.current.slide(w.sel, focus);
       if (mode === "release") void dual.current.release();
       // 相場が下がった場合の枠は、指を離してから計算し直す
