@@ -138,6 +138,11 @@ b { font-weight: 700; }
 .card-h > .x-btn { position: absolute; top: 0; right: 0; }
 .loading, .fatal { padding: 24px; font-weight: 700; }
 .fatal { color: var(--short-ink); }
+/* 画面の表示のエラーの受け止め（ScreenBoundary。0234 の追記 2026-12-04） */
+.screen-error { margin: 16px 0; padding: 16px 20px; border: 1.5px solid var(--short-ink); border-radius: 8px; background: var(--card); color: var(--ink); }
+.screen-error p { margin: 0 0 8px; }
+.screen-error-title { font-weight: 700; color: var(--short-ink); }
+.screen-error-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .placeholder { min-height: 240px; }
 .foot { margin-top: 14px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 @media (max-width: 860px) {

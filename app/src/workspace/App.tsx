@@ -158,6 +158,7 @@ import { barAlerts, barNotices, pendingSampleSaveText, saveText, unsavedNewHouse
 import { FEEDBACK_FORM } from "../generated/distribution.ts";
 import { EMPTY_LOCAL, feedKey, householdKey, localDate, markRead, parseFeed, readLocal, visibleFeed, type CenterItem, type LocalState } from "./notices/center.ts";
 import { FeedbackPanel } from "./notices/FeedbackPanel.tsx";
+import { ScreenBoundary } from "./notices/ScreenBoundary.tsx";
 import { addReceipt, newReceiptCode, osName } from "./notices/receipts.ts";
 import { AiIssueReportBand, ReportConfirm } from "./notices/ReportConfirm.tsx";
 import { itemFromAi, sendReport, type ReportDraft } from "./notices/reportSend.ts";
@@ -3838,6 +3839,14 @@ export function App() {
           </p>
         ) : null}
         {error !== null && !busyError && tab !== "input" ? <p class="fatal">計算できませんでした{error}</p> : null}
+        {/* 上のタブの中身の受け止め（0234 の追記 2026-12-04）: 描画の途中の例外で中身が消えたまま止まらないよう、文ともう一度表示する・
+            ほかの画面へ・報告する手段を出す（上の帯とタブは残る）。タブ・世帯・プランを変えたら表示し直す */}
+        <ScreenBoundary
+          scope="tab"
+          resetKey={`${tab}:${storedInfo?.id ?? opened?.demo?.title ?? ""}:${closed ? "closed" : ""}:${work.sel}`}
+          onFeedback={() => setFeedbackOpen(true)}
+          other={tab !== "main" && opened !== null ? { label: "結果の画面へ", onClick: () => setTab("main") } : tab !== "input" && opened !== null ? { label: "入力の画面へ", onClick: () => setTab("input") } : null}
+        >
         {closed && opened === null ? (
           // 世帯を閉じた後・起動したときに世帯を開かない設定のとき（0270）: 世帯の中身は出さない
           <ClosedHousehold
@@ -4358,6 +4367,7 @@ export function App() {
             </div>
           </div>
         )}
+        </ScreenBoundary>
       </main>
       {notice !== null ? (
         <div class="toast on" role="status">
