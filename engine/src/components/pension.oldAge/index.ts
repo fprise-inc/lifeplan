@@ -130,12 +130,19 @@ export default defineComponent<{ member: string }, Out>({
         lastOf.set(period, ym);
         list.push({ ym, part, amount, accrualYear: v.accrual });
       }
+      // 支払月 → 並びの位置（支払月は1つずつ。並びを毎回たどらない）
+      const indexOf = new Map<string, number>();
+      for (let i = 0; i < list.length; i++) indexOf.set((list[i] as PensionPayment).ym, i);
       for (const [period, rem] of remainder) {
         const add = ctx.at(monthIndex(period + 1, 2)).money.divInt(yen(rem), 12, PAY_ROUND);
         if (add <= 0) continue;
         const feb = formatYm(monthIndex(period + 1, 2));
-        const target = list.find((p) => p.ym === feb) ?? list.find((p) => p.ym === lastOf.get(period));
-        if (target !== undefined) list[list.indexOf(target)] = { ...target, amount: yen(target.amount + add) };
+        const last = lastOf.get(period);
+        const k = indexOf.get(feb) ?? (last === undefined ? undefined : indexOf.get(last));
+        if (k !== undefined) {
+          const target = list[k] as PensionPayment;
+          list[k] = { ...target, amount: yen(target.amount + add) };
+        }
       }
       payments.push(...list.filter((p) => p.amount > 0));
     }

@@ -157,7 +157,7 @@ const SKIP_ROWS: ReadonlySet<string> = new Set([
 const PUBLIC_SUPPORT: ReadonlySet<string> = new Set(["cf.income.benefit.childAllowance", "cf.income.benefit.education", "cf.income.other.scholarship"]);
 /** 所得の税の行（所得税・住民税・事業税。上場株式等と暗号資産の譲渡益の税は、資産の残り方で変わるので除く。改訂10） */
 const INCOME_TAX_ROWS = ["cf.taxSi.incomeTax", "cf.taxSi.residentTax", "cf.taxSi.businessTax"];
-const isIncomeTaxRow = (row: string): boolean => !SKIP_ROWS.has(row) && INCOME_TAX_ROWS.some((p) => row === p || row.startsWith(`${p}.`));
+const isIncomeTaxRowOf = (row: string): boolean => !SKIP_ROWS.has(row) && INCOME_TAX_ROWS.some((p) => row === p || row.startsWith(`${p}.`));
 /** 世帯の国保（世帯主の名で出る） */
 const isHouseholdHealth = (formula: string): boolean => formula.startsWith("socialInsurance.nationalHealth.") || formula.startsWith("socialInsurance.continuation.");
 
@@ -220,6 +220,16 @@ export default defineComponent<{ request: ProtectionRequest }, { method: "accumu
   output: "protection.need.output",
   compute(input, ctx) {
     const req = input.request;
+    // 行ごとの判定は同じなので、この計算の中で覚えておく（お金の動きごとに文字列を作って比較しない）
+    const incomeTaxRows = new Map<string, boolean>();
+    const isIncomeTaxRow = (row: string): boolean => {
+      let v = incomeTaxRows.get(row);
+      if (v === undefined) {
+        v = isIncomeTaxRowOf(row);
+        incomeTaxRows.set(row, v);
+      }
+      return v;
+    };
     const method = req.method ?? "accumulation";
     const { base, end } = ctx.time;
     const baseYear = yearOf(base);
@@ -456,6 +466,9 @@ export default defineComponent<{ request: ProtectionRequest }, { method: "accumu
         if (spouse !== undefined && members.find((m) => m.id === spouse)?.sex !== "female") {
           for (const c of kids) for (const f of ctx.call<SurvivorPensionOutput>("pension.survivor", { member: c.id, death: { member: X, month: formatYm(D) } }).flows) sp.push(f);
         }
+        const lateAfter = world.lateTaxes.filter((x) => x.accrual > deathYear);
+        // 遺族年金の月ごとの額の累積（年ごとの区画の和を、区画ごとに遺族年金の全体をたどらずに引く。和は円の整数なので同じ額）
+        const spPrefix = prefixOf(sp);
         const yearly: { year: number; exp: number; res: number }[] = [];
         const part = { living: 0, housing: 0, education: 0, premiums: 0, care: 0, taxSi: 0, other: 0, survivorPension: 0, survivorIncome: 0, publicSupport: 0, creditLife: 0 };
         // [a, b] の区画ごとの額
@@ -463,14 +476,10 @@ export default defineComponent<{ request: ProtectionRequest }, { method: "accumu
           const v = (k: Section) => sum(world.sections[k], a, b);
           let taxSi = v("taxSi");
           // 亡くなった人の名で、死亡の年の後に帰属する税（相続した物件の賃料の所得税など）
-          for (const x of world.lateTaxes) if (x.accrual > deathYear && x.m >= a && x.m <= b) taxSi += x.amount;
+          for (const x of lateAfter) if (x.m >= a && x.m <= b) taxSi += x.amount;
           // 亡くなった人がまだ払っていない、死亡の年までの所得の税
           for (const x of unpaid) if (x.m >= a && x.m <= b) taxSi += x.amount;
-          let pension = 0;
-          for (const f of sp) {
-            const m = parseYm(f.ym);
-            if (m >= a && m <= b) pension += f.amount;
-          }
+          const pension = sum(spPrefix, a, b);
           // 団信で消える返済（万一なしの返済のうち、亡くなる月より前に借りた、団信の対象に亡くなる人がいる負債の分。表示だけ）
           let creditLife = 0;
           for (const { d, start, p } of debts) {

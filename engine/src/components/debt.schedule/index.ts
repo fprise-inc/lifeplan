@@ -266,9 +266,14 @@ export default defineComponent<{ object: string } | { loan: DebtInput }, DebtSch
     let bonus = elapsed ? yen(0) : ctx.money.mulRate(total, bonusShare, "conv.loan.payment");
     let main = yen(total - bonus);
     let unpaid = yen(0);
+    // from から count か月のうちのボーナス月の数。続く12か月にはどの月も1回ずつあるので、12か月ごとにボーナス月（1〜12月の異なる月）の数を足し、
+    // 残りの月だけを数える（月ごとにたどらない。数は同じ）
+    const bonusPerYear = new Set(bonusMonths.filter((x) => Number.isInteger(x) && x >= 1 && x <= 12)).size;
     const bonusLeft = (from: MonthIndex, count: number) => {
-      let c = 0;
-      for (let k = 0; k < count; k++) if (bonusMonths.includes(monthOf(addMonths(from, k)))) c++;
+      if (!(count > 0)) return 0;
+      const full = Math.floor(count / 12);
+      let c = full * bonusPerYear;
+      for (let k = full * 12; k < count; k++) if (bonusMonths.includes(monthOf(addMonths(from, k)))) c++;
       return c;
     };
     let step = stepAt(addMonths(cur, 1));
