@@ -166,6 +166,18 @@ describe("値の箱を持たない欄の「わからない」「該当なし」�
   });
 });
 
+describe("どちらか一方だけを持つ欄の組（0036 の追記 2026-12-04）", () => {
+  it("昇給カーブの期間に増減率を書くと、昇給カーブを消す（欄の書き方と同じ。エンジンの入力のスキーマを通る）", () => {
+    const { wh } = open();
+    const input = structuredClone(wh.request.input) as unknown as Obj;
+    const p = (input.household as { employmentPeriods: Obj[] }).employmentPeriods.find((x) => x.salary !== undefined)!;
+    (p.salary as Obj).growth = { curve: "wageStats.curve.regular.all.all.large" };
+    expect(writeAt(input, { target: { object: p.id as string }, item: "employment.salary.growth", at: ["rate"] }, box("0.02"))).toBe(true);
+    expect((p.salary as Obj).growth).toEqual({ rate: "0.02" });
+    expect(() => preview({ ...wh.request, input: input as unknown as EngineRequest["input"] })).not.toThrow();
+  });
+});
+
 describe("土台から来た一覧に無い欄の差分を戻す（0036 の8）", () => {
   it("戻す差分は値の箱で、当てた世帯はエンジンの入力のスキーマを通る", () => {
     const { wh, cat } = open();

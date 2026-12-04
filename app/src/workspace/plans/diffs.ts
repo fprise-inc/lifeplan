@@ -1,7 +1,7 @@
 // プランの差分（0036）: 3つの種類（値を変える set・物を足す add・物を外す remove）と当て先（向き先＋入力項目ID＋場所）。
 // ここは世帯の要求の入力（エンジンの入力の形）に1件ずつ当てる部品だけを持つ。当てる順番・合成の対策・要確認の一覧は plans.ts。
 // 当て先の歩き方（並びの要素は ID、ID の無い要素は決まった ID）は読み替え表と同じ（store/readings.ts）
-import { BOXED_PLACES, COLLECTIONS, ITEM_PLACES, REQUIRED_PLACES } from "../../generated/readings.ts";
+import { BOXED_PLACES, COLLECTIONS, EXCLUSIVE_PLACES, ITEM_PLACES, REQUIRED_PLACES } from "../../generated/readings.ts";
 import { findObject, readAt, unbox, type Address, type Target } from "../store/readings.ts";
 
 type Obj = Record<string, unknown>;
@@ -181,7 +181,8 @@ const stateKey = (a: Address) => [a.item, ...a.at].join("/");
 
 /**
  * 値を変える差分を当てる（0036 の4）。値の箱を持つ欄へは箱をそのまま書く。値の箱を持たない欄へは箱の値を書き、箱のほかの欄は
- * 向き先の物の `valueStates` の行に書く（手で入れた確定の値なら行を消す）。当てられなければ false
+ * 向き先の物の `valueStates` の行に書く（手で入れた確定の値なら行を消す）。どちらか一方だけを持つ欄の組（昇給カーブと増減率・段の額と
+ * 割合など。エンジンの入力のスキーマの oneOf）の片方を書くときは、もう片方を消す（欄の書き方と同じ。0036 の追記 2026-12-04）。書けなければ false
  */
 export function writeAt(input: Obj, a: Address, box: DiffBox): boolean {
   const loc = locate(input, a, true);
@@ -190,9 +191,13 @@ export function writeAt(input: Obj, a: Address, box: DiffBox): boolean {
   const cur: unknown = Array.isArray(holder) ? holder[key as number] : holder[key as string];
   // 今の値が無い欄は、エンジンの入力のスキーマで値の箱を持つ場所なら箱で書く
   const raw = cur !== undefined ? !isBox(cur) : !(BOXED_PLACES[a.item] ?? []).includes(pattern);
+  const dropOthers = (): void => {
+    if (!Array.isArray(holder)) for (const x of EXCLUSIVE_PLACES[a.item]?.[pattern] ?? []) delete holder[x];
+  };
   if (!raw) {
     if (Array.isArray(holder)) holder[key as number] = structuredClone(box);
     else holder[key as string] = structuredClone(box);
+    dropOthers();
     return true;
   }
   // わからないは代わりの値を、該当なしは欄を省く（省けない欄は 0。0035 の3）
@@ -201,7 +206,10 @@ export function writeAt(input: Obj, a: Address, box: DiffBox): boolean {
   const value = box.state === "unknown" ? sub?.value : box.state === "notApplicable" ? (mustKeep ? 0 : undefined) : box.value;
   if (Array.isArray(holder)) holder[key as number] = structuredClone(value ?? 0);
   else if (value === undefined) delete holder[key as string];
-  else holder[key as string] = structuredClone(value);
+  else {
+    holder[key as string] = structuredClone(value);
+    dropOthers();
+  }
   const states = isObj(owner.valueStates) ? owner.valueStates : null;
   if (plainBox(box)) {
     if (states !== null) {

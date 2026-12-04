@@ -2,8 +2,9 @@
 // （0036 の追記 2026-10-29）。形式 0.16 より後に足した欄は、0.16 の読み替え表（凍結）に無いので、画面の鍵と当て先を行き来する表
 // （src/workspace/store/laterFields.ts）を今の欄の定義から作る。
 // - 作る手順（欄を足したら手で流す: WRITE_LATER_READINGS=1 npx vitest run test/field-items-save.test.ts）: 見本の世帯の欄に値を書き、
-//   1つの値をそのまま書く欄の行を作る（laterReadingsGenerate.ts）。作れない欄は、合成の対策の行（store/readings.ts の LATER_ENTRIES）を
-//   手で足すか、下の NOT_MOVABLE に理由を書く（どちらでもない欄があれば、この手順は失敗する）
+//   1つの値をそのまま書く欄の行を作る（laterReadingsGenerate.ts。1つの値を書き、どちらか一方だけを持つ欄の組のもう片方を消す欄も、1つの値を
+//   書く欄にする）。作れない欄は、合成の対策の行（store/readings.ts の LATER_ENTRIES）を手で足すか、下の NOT_MOVABLE に理由を書く（どちらでも
+//   ない欄があれば、この手順は失敗する）。NOT_MOVABLE の欄は行を作らない。どの見本の世帯にも出なかった欄の前の行は残す
 // - いつも流す確かめ: どの欄も表で読めるか動かす項目に出さない欄であること（欄を足して表を作り直していなければ失敗する）・出す欄は
 //   どれも保存して開き直すと値が残り、当てた中身の全体が欄に書いたのと同じこと（0.16 の表の欄も。欄が一緒に変える値まで）・表の型が重ならないこと
 import { writeFileSync } from "node:fs";
@@ -106,7 +107,11 @@ describe("入力の欄を動かす項目は、どれもプランに保存でき�
 
   it.runIf(process.env.WRITE_LATER_READINGS !== undefined)("今の欄の定義から、0.16 より後に足した欄の当て先の表を作る", () => {
     const r = generateLater(KNOWN, LATER_FIELD_ENTRIES, BODY_FORMAT_VERSION);
-    const rows = r.entries.map((e) => `  ${JSON.stringify(e)},`).join("\n");
+    // 動かす項目に出さないと決めた欄（NOT_MOVABLE）は、見本の世帯で1つの値をそのまま書いても行を作らない
+    const rows = r.entries
+      .filter((e) => !notMovable(e.from.replace(/\{(object|member)\}/g, "{id}")))
+      .map((e) => `  ${JSON.stringify(e)},`)
+      .join("\n");
     const text = [
       "// 自動生成（app/test/field-items-save.test.ts の作る手順）。手で書き換えない",
       "// 形式 0.16 より後に足した入力の欄の、画面の鍵（`field:<欄のキー>`）→ 当て先（0036 の追記 2026-10-29）。0.16 の読み替え表（凍結）の",
