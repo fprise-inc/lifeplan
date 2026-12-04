@@ -25,7 +25,7 @@ function issue(): string {
 describe.runIf(RUN)("機能を有効にするコードを入れた後の保存", () => {
   let s: Session;
   const reopen = async () => {
-    await s.page.eval(`location.hash = "officedefaults=look"; location.reload(); return true`).catch(() => undefined);
+    await s.page.reload("officedefaults=look");
     await s.page.until(`document.querySelector("[data-office-settings]")`, "事務所の既定値のパネルが出る", 60_000);
     await s.page.settle();
     if (await s.page.eval<boolean>(`return w.all("button").some((b) => w.txt(b) === "あとで保管する")`)) await s.page.click("あとで保管する");
