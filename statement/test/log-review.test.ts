@@ -10,7 +10,8 @@ describe("取り込みの記録（世帯ファイルの本文の区画 statement
     const base = { ...emptyLog(), accounts: [{ id: "a", kind: "card" as const, label: "A", owner: SELF }] };
     const imp = createImport(base, out, { id: "i1", account: "a", at: "2026-10-20T10:00:00+09:00" });
     expect(imp).not.toBeNull();
-    expect(imp?.period).toEqual({ from: "2026-04-20", to: "2026-05-25" });
+    // 期間の初期値は、使った日（4/20〜5/25・5日）の平均の間隔（9日）を前後に足し、最後の月の末日までにした期間（0034 の 2026-12-05 の追記）
+    expect(imp?.period).toEqual({ from: "2026-04-11", to: "2026-05-31" });
     expect(imp?.rows[0]).toMatchObject({ id: "r2", key: merchantKey("ｶｸｳﾃﾞﾝｷ ﾎﾝﾃﾝ") });
     const log = { ...base, imports: [imp as NonNullable<typeof imp>] };
     expect(createImport(log, out, { id: "i2", account: "a", at: "2026-10-20T10:00:00+09:00" })).toBeNull();

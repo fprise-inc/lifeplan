@@ -4,7 +4,7 @@
 // - 「この店（項目）はいつも事業60%」のような決まりは世帯の決まり（rules）にする（addRule）。区分・割合は世帯ごとに違うので事務所の辞書には入れない
 import { FLAG_LABELS, REVIEW_FLAGS, type ClassifiedRow, type Flag } from "./classify/classify.ts";
 import type { StatementCategory } from "./classify/categories.ts";
-import { keepEntry, learnEntry, officeIndex, type DictionaryEntry } from "./classify/dictionary.ts";
+import { forgetEntry, keepEntry, learnEntry, officeIndex, type DictionaryEntry } from "./classify/dictionary.ts";
 import { parseShare, type Bucket } from "./classify/work.ts";
 import type { HouseholdRule, StatementLog, StatementRow } from "./log.ts";
 
@@ -29,6 +29,7 @@ const PRIORITY: Record<Flag, number> = {
   bucketNotAllowed: 0,
   readUncertain: 1,
   cardPaymentKept: 1,
+  cardPaymentUnsure: 1,
   highAmount: 2,
   annualUnsure: 3,
   unknownMerchant: 4,
@@ -42,6 +43,7 @@ const PRIORITY: Record<Flag, number> = {
   durable: 9,
   familyCard: 9,
   engineTax: 9,
+  deposit: 9,
 };
 
 /** 迷う行の一覧（重い印から、同じ重さなら金額の大きい順） */
@@ -88,7 +90,8 @@ export interface UnknownMerchant {
 export function unknownMerchants(rows: readonly ClassifiedRow[]): UnknownMerchant[] {
   const m = new Map<string, { key: string; label: string; count: number; total: number; from: string; to: string; rows: { importId: string; rowId: string }[] }>();
   for (const r of rows) {
-    if (!r.counted || !r.flags.includes("unknownMerchant") || r.row.decidedAt !== undefined) continue;
+    // 店の名前が空の行はまとめない（1つの項目が、名前の無いすべての行に入ってしまうため。迷う行として1行ずつ決める）
+    if (!r.counted || !r.flags.includes("unknownMerchant") || r.row.decidedAt !== undefined || r.row.key === "") continue;
     const g = m.get(r.row.key) ?? { key: r.row.key, label: r.row.merchant, count: 0, total: 0, from: r.row.date, to: r.row.date, rows: [] };
     g.count++;
     g.total += r.row.amount;
@@ -159,6 +162,25 @@ export function learnFromDecisions(log: StatementLog, decisions: readonly RowDec
     if (e !== null) out.push(e);
   }
   return out;
+}
+
+/**
+ * 決めた項目を取り消した行（category: null）のうち、その決めたことで覚えた辞書の行（同じ店の鍵・同じ項目・覚えた日時が決めた日時と同じ）を
+ * 消す行（取り消しても辞書が覚えたままだと、行は辞書の項目に戻るだけで取り消せないため）。before は取り消す前の記録
+ */
+export function forgetFromDecisions(before: StatementLog, decisions: readonly RowDecision[], office: readonly DictionaryEntry[], at: string, by?: string): DictionaryEntry[] {
+  const idx = officeIndex(office);
+  const rowOf = new Map<string, StatementRow>();
+  for (const imp of before.imports) for (const r of imp.rows) rowOf.set(`${imp.id}\u001f${r.id}`, r);
+  const out = new Map<string, DictionaryEntry>();
+  for (const d of decisions) {
+    if (d.category !== null) continue;
+    const r = rowOf.get(`${d.importId}\u001f${d.rowId}`);
+    if (r === undefined || r.category === undefined || r.decidedAt === undefined || r.key === "") continue;
+    const e = idx.get(r.key);
+    if (e !== undefined && e.category === r.category && e.at === r.decidedAt) out.set(r.key, forgetEntry(r.key, at, by));
+  }
+  return [...out.values()];
 }
 
 /**

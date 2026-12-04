@@ -9,7 +9,7 @@ import { categoryInfo, LIVING_LABELS, LIVING_ORDER, UNKNOWN_LIVING, type Current
 import { issue, type Issue } from "./issues.ts";
 import type { StatementLog } from "./log.ts";
 import { displayMerchant } from "./merchant.ts";
-import { countDays, includedImports, YEAR_DAYS } from "./classify/classify.ts";
+import { ACCOUNT_GAP_DAYS, countDays, includedImports, periodGaps, YEAR_DAYS } from "./classify/classify.ts";
 
 
 /** 3か月（これより短い期間は候補を要確認にする） */
@@ -33,13 +33,44 @@ export function monthsText(days: number): string {
   return `${Math.floor(tenths / 10)}.${tenths % 10}`;
 }
 
-/** 期間を合わせた日数（重なりは1回だけ数える）と最初・最後の日 */
-export function coveredDays(periods: readonly { from: string; to: string }[]): { days: number; from: string | null; to: string | null } {
+/** 期間を合わせた日数（重なりは1回だけ数える。gap 日までの空きはつなげる）と最初・最後の日 */
+export function coveredDays(periods: readonly { from: string; to: string }[], gap = 0): { days: number; from: string | null; to: string | null } {
   const ok = periods.filter((p) => p.from !== "" && p.to !== "" && p.from <= p.to);
   if (ok.length === 0) return { days: 0, from: null, to: null };
   const from = ok.map((p) => p.from).sort()[0] as string;
   const to = ok.map((p) => p.to).sort().at(-1) as string;
-  return { days: countDays(ok), from, to };
+  return { days: countDays(ok, gap), from, to };
+}
+
+/** 数えたもの・数えなかったものの1つ（明細の期間の行の数と合計。入金は正の数にした合計） */
+export interface TallyLine {
+  readonly rows: number;
+  readonly total: number;
+}
+
+/**
+ * 数えたもの・数えなかったもの（画面の結果の1か所に出す。直す前でも FP が数え漏れ・数えすぎに気づけるように）。
+ * 数えたもの: 基本生活費（月平均に入れた）・参考（住居・教育・保険・車・税）・一時的支出（月平均から外して別に出す）・家計の外（立替・事業・会社）。
+ * 数えなかったもの: カードの引き落とし（カードの明細の行で数える）・入金（給与・振込・返金など）・振替・積立・計算で出す税・二重の行と返品の組
+ */
+export interface StatementTally {
+  readonly living: TallyLine;
+  readonly reference: TallyLine;
+  readonly oneOff: TallyLine;
+  readonly outside: TallyLine;
+  readonly cardPayment: TallyLine;
+  readonly deposit: TallyLine;
+  readonly transfer: TallyLine;
+  readonly tax: TallyLine;
+  readonly duplicate: TallyLine;
+}
+
+/** 基本生活費の内訳（数えるときの入れ先）。振替・収入の項目の行を家計に入れたとき（カードの明細の無い引き落としなど）は「その他」 */
+function livingOf(k: string): CurrentLivingCategory | undefined {
+  if (k === "unknown") return UNKNOWN_LIVING;
+  const info = categoryInfo(k as StatementCategory);
+  if (info.living !== undefined) return info.living;
+  return info.group === "transfer" || info.group === "income" ? UNKNOWN_LIVING : undefined;
 }
 
 export interface AccountCoverage {
@@ -103,14 +134,17 @@ export interface StatementSummary {
   readonly oneOffs: readonly OneOffItem[];
   /** 迷う行の数（FP がまだ決めていない） */
   readonly review: number;
+  /** 数えたもの・数えなかったもの */
+  readonly tally: StatementTally;
   readonly notices: readonly Issue[];
 }
 
 /** 仕分けた行から数を出す */
 export function summarize(log: StatementLog, rows: readonly ClassifiedRow[]): StatementSummary {
   const imports = includedImports(log);
+  // 口座ごとの期間: 同じ口座の明細どうしの短い空き（月ごとの明細の間の使っていない数日）はつなげる
   const coverage: AccountCoverage[] = log.accounts
-    .map((a) => ({ account: a.id, ...coveredDays(imports.filter((i) => i.account === a.id).map((i) => i.period)) }))
+    .map((a) => ({ account: a.id, ...coveredDays(imports.filter((i) => i.account === a.id).map((i) => i.period), ACCOUNT_GAP_DAYS) }))
     .filter((c) => c.days > 0);
   const daysOf = new Map(coverage.map((c) => [c.account, c.days]));
   const all = coveredDays(imports.map((i) => i.period));
@@ -146,8 +180,7 @@ export function summarize(log: StatementLog, rows: readonly ClassifiedRow[]): St
   for (const lc of LIVING_ORDER) {
     const detail: { category: StatementCategory | "unknown"; monthly: number }[] = [];
     for (const [k, v] of monthlyBy) {
-      const liv = k === "unknown" ? UNKNOWN_LIVING : categoryInfo(k as StatementCategory).living;
-      if (liv === lc && v !== 0) detail.push({ category: k as StatementCategory | "unknown", monthly: v });
+      if (livingOf(k) === lc && v !== 0) detail.push({ category: k as StatementCategory | "unknown", monthly: v });
     }
     const monthly = detail.reduce((n, x) => n + x.monthly, 0);
     if (detail.length > 0) living.push({ category: lc, monthly: Math.max(0, monthly), detail, ...(monthly < 0 ? { negative: monthly } : {}) });
@@ -168,6 +201,32 @@ export function summarize(log: StatementLog, rows: readonly ClassifiedRow[]): St
     const [owner, bucket] = k.split("\u001f") as [string, "reimbursable" | "business" | "company"];
     return { owner: owner === "" ? null : owner, bucket, monthly };
   });
+
+  // 数えたもの・数えなかったもの（明細の期間の合計）
+  const t = { living: [0, 0], reference: [0, 0], oneOff: [0, 0], outside: [0, 0], cardPayment: [0, 0], deposit: [0, 0], transfer: [0, 0], tax: [0, 0], duplicate: [0, 0] } as Record<keyof StatementTally, [number, number]>;
+  const put = (k: keyof StatementTally, v: number) => {
+    t[k][0]++;
+    t[k][1] += v;
+  };
+  for (const r of rows) {
+    if (!r.counted) {
+      put("duplicate", r.row.amount);
+      continue;
+    }
+    const hh = r.parts.household;
+    if (hh !== undefined) put(r.category === null || livingOf(r.category) !== undefined ? "living" : "reference", hh);
+    if (r.parts.oneOff !== undefined) put("oneOff", r.parts.oneOff);
+    const out = (r.parts.reimbursable ?? 0) + (r.parts.business ?? 0) + (r.parts.company ?? 0);
+    if (r.parts.reimbursable !== undefined || r.parts.business !== undefined || r.parts.company !== undefined) put("outside", out);
+    const ex = r.parts.excluded;
+    if (ex !== undefined) {
+      if (r.flags.includes("cardPaymentExcluded")) put("cardPayment", ex);
+      else if (r.flags.includes("deposit") || r.category === "income" || ex < 0) put("deposit", Math.abs(ex));
+      else if (r.flags.includes("engineTax")) put("tax", ex);
+      else put("transfer", ex);
+    }
+  }
+  const tally = Object.fromEntries(Object.entries(t).map(([k, [n, v]]) => [k, { rows: n, total: v }])) as unknown as StatementTally;
 
   // 一時的支出（区分が一時的の行を店ごとに）
   const groups = new Map<string, ClassifiedRow[]>();
@@ -206,10 +265,26 @@ export function summarize(log: StatementLog, rows: readonly ClassifiedRow[]): St
   if (days > 0 && days < FULL_YEAR_DAYS && living.some((l) => l.detail.some((d) => d.category !== "unknown" && categoryInfo(d.category).seasonal === true))) {
     notices.push(issue("info", "S_SEASONAL", "水道・光熱は季節で変わるため、12か月に満たない期間の月平均は偏ることがあります"));
   }
-  const kept = rows.filter((r) => r.counted && r.flags.includes("cardPaymentKept")).length;
-  if (kept > 0) notices.push(issue("warning", "S_CARD_PAYMENT_KEPT", `カード会社への引き落としが ${kept} 件あります。そのカードの明細が入っていないため、二重に数えないよう除外はせず、家計に入れています。カードの明細を足すと自動で除外します`));
-  const excluded = rows.filter((r) => r.counted && r.flags.includes("cardPaymentExcluded")).length;
-  if (excluded > 0) notices.push(issue("info", "S_CARD_PAYMENT_EXCLUDED", `カード会社への引き落とし ${excluded} 件は、カードの明細で数えるので除外しました`));
+  const keptRows = rows.filter((r) => r.counted && r.flags.includes("cardPaymentKept") && r.parts.household !== undefined);
+  if (keptRows.length > 0) {
+    const total = keptRows.reduce((n, r) => n + (r.parts.household ?? 0), 0);
+    notices.push(issue("warning", "S_CARD_PAYMENT_KEPT", `カード会社への引き落とし ${keptRows.length} 件（合計 ${total.toLocaleString("ja-JP")}円）は、そのカードの明細が入っていないため、生活費の「その他」に入れています（何に使ったかは分かりません）。カードの明細を足すと、引き落としは数えず、カードの明細の行で数えます`));
+  }
+  const excluded = rows.filter((r) => r.counted && r.flags.includes("cardPaymentExcluded") && !r.flags.includes("cardPaymentUnsure")).length;
+  if (excluded > 0) notices.push(issue("info", "S_CARD_PAYMENT_EXCLUDED", `カード会社への引き落とし ${excluded} 件は、カードの明細の行で数えるので、引き落としは数えていません`));
+  const unsure = rows.filter((r) => r.counted && r.flags.includes("cardPaymentUnsure"));
+  if (unsure.length > 0) {
+    const total = unsure.reduce((n, r) => n + r.row.amount, 0);
+    notices.push(issue("warning", "S_CARD_PAYMENT_UNSURE", `カード会社への引き落とし ${unsure.length} 件（合計 ${total.toLocaleString("ja-JP")}円）を、カード会社を選んでいないカードの明細で数えるものとして、数えていません。別の会社のカードの引き落としなら生活費から抜けるので、口座・カードの登録でカード会社を選んでください`));
+  }
+  if (tally.deposit.rows > 0) notices.push(issue("info", "S_DEPOSIT", `入金 ${tally.deposit.rows} 件（合計 ${tally.deposit.total.toLocaleString("ja-JP")}円。給与・振込・ATM の預け入れ・返金など）は、生活費に数えていません（返金も差し引いていないので、生活費が少し多めに出ることがあります）`));
+  // 同じ口座の明細の間の空き（つなげなかった長い空き）: その間は期間に入れていない
+  const gaps = log.accounts.flatMap((a) => periodGaps(imports.filter((i) => i.account === a.id).map((i) => i.period), ACCOUNT_GAP_DAYS).map((g) => ({ label: a.label, ...g })));
+  if (gaps.length > 0) {
+    const list = gaps.map((g) => `「${g.label}」${g.from}〜${g.to}`).join("・");
+    notices.push(issue("info", "S_ACCOUNT_GAP", `明細と明細の間が空いている所があります（${list}）。その間は期間に入れずに月平均を出しています。抜けている月の明細があれば足してください（使っていなかったなら、明細の期間を広げてください）`));
+  }
+  if (days > 0 && rows.some((r) => r.counted) && living.every((l) => l.monthly === 0)) notices.push(issue("warning", "S_NO_LIVING", "基本生活費に数えた支出がありません。列の対応付け（金額の列・支払いが正の数か負の数か）を確認してください"));
   const revolving = rows.filter((r) => r.counted && r.flags.includes("revolving")).length;
   if (revolving > 0) notices.push(issue("info", "S_REVOLVING", `リボ払いの行が ${revolving} 件あります。使った日で月平均に入れています（払う月の分け方は分かりません）`));
   // 家電・家具の買い替えの一部の返品は、買い替えの候補から差し引く（S_DURABLE で知らせる）
@@ -232,7 +307,7 @@ export function summarize(log: StatementLog, rows: readonly ClassifiedRow[]): St
 
   const livingTotal = living.reduce((n, l) => n + l.monthly, 0);
   const unknownMonthly = monthlyBy.get("unknown") ?? 0;
-  return { coverage, from: all.from, to: all.to, days, shortAccounts, months: monthsText(days), living, livingTotal, unknownMonthly, reference, outside, oneOffs, review: rows.filter((r) => r.review).length, notices };
+  return { coverage, from: all.from, to: all.to, days, shortAccounts, months: monthsText(days), living, livingTotal, unknownMonthly, reference, outside, oneOffs, review: rows.filter((r) => r.review).length, tally, notices };
 }
 
 /** 払う月ごとの金額（分割は回数で分け、端数は1回目に。リボは払う月が分からないので外し、件数を返す） */

@@ -88,12 +88,13 @@ const codes = (r: ReadMarkSheetResult) => r.issues.map((i) => i.code);
 describe("書き出し", () => {
   it("迷う行だけを番号で載せ、世帯の内部ID・取り込みの ID・行の ID・カード番号を書かない", async () => {
     const { log, sheet } = await setup();
-    expect(sheet.rows).toBe(4);
+    // 家計簿アプリの給与の行（収入の負の行）は、返品の迷う行にしない
+    expect(sheet.rows).toBe(3);
     expect(sheet.issues.map((i) => i.code)).toEqual(["S_SHEET_PLAINTEXT"]);
     expect(sheet.request).toMatchObject({ id: RID, at: AT, received: [] });
     expect(sheet.request.file.sha256).toMatch(/^sha256:[0-9a-f]{64}$/);
     expect(sheet.request.file.bytes).toBe(sheet.bytes.length);
-    expect(sheet.request.rows.map((r) => r.no)).toEqual([1, 2, 3, 4]);
+    expect(sheet.request.rows.map((r) => r.no)).toEqual([1, 2, 3]);
     const files = await unzip(sheet.bytes);
     const all = [...files.values()].map(text).join("\n");
     for (const needle of [SELF, SPOUSE, "imp-1", "imp-2", "cardA", "r79", "0000-1111", "1111-2222", "3333"]) expect(all, needle).not.toContain(needle);
@@ -172,7 +173,7 @@ describe("読み込み", () => {
     ]);
     const r = ok(await readMarkSheet(filled, { log, rows: classified(log) }));
     expect(r.request.id).toBe(RID);
-    expect(r.unmarked).toBe(2);
+    expect(r.unmarked).toBe(1);
     expect(r.candidates.map((c) => [c.merchant, c.mark.category, c.mark.bucket, c.mark.share, c.status])).toEqual([
       ["架空の謎の店", "recreation", "household", undefined, "pending"],
       ["架空ブックス", undefined, "business", "0.6", "pending"],

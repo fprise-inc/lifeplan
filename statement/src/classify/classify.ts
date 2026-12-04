@@ -44,20 +44,23 @@ export type Flag =
   | "familyCard"
   | "engineTax"
   | "durable"
-  | "readUncertain";
+  | "readUncertain"
+  | "deposit"
+  | "cardPaymentUnsure";
 
 /** 迷う行の印（ヒアリングの画面で FP が決める） */
-export const REVIEW_FLAGS: readonly Flag[] = ["readUncertain", "unknownMerchant", "bucketUndecided", "bucketNotAllowed", "highAmount", "annualUnsure", "cardPaymentKept", "revolving", "refundUnmatched"];
+export const REVIEW_FLAGS: readonly Flag[] = ["readUncertain", "unknownMerchant", "bucketUndecided", "bucketNotAllowed", "highAmount", "annualUnsure", "cardPaymentKept", "cardPaymentUnsure", "revolving", "refundUnmatched"];
 
 export const FLAG_LABELS: Record<Flag, string> = {
   unknownMerchant: "辞書で分からない店",
   bucketUndecided: "区分が決まらない（事業・会社の分か）",
   bucketNotAllowed: "持ち主の働き方では選べない区分",
-  highAmount: "高額（一時的か迷う）",
+  highAmount: "10万円以上（毎月の支出か一時的な支出か）",
   annual: "年1回の支払いの候補",
-  annualUnsure: "高額で1回だけ（年1回かは期間が短くて分からない）",
-  cardPaymentExcluded: "カード会社への引き落とし（カードの明細で数えるので除外）",
-  cardPaymentKept: "カード会社への引き落とし（カードの明細が無いので除外していません）",
+  annualUnsure: "1回だけの支払い（年1回かは明細の期間が短くて分からない）",
+  cardPaymentExcluded: "カード会社への引き落とし（カードの明細の行で数えるので、引き落としは数えない）",
+  cardPaymentKept: "カード会社への引き落とし（そのカードの明細が無いので、生活費の「その他」に入れています）",
+  cardPaymentUnsure: "カード会社への引き落とし（カード会社を選んでいないカードの明細があるので数えていません。別のカードの引き落としなら、口座・カードの登録でカード会社を選んでください）",
   duplicate: "別の明細と同じ行（二重に数えない）",
   refund: "返品・取り消しと元の行の組（差し引き0）",
   refundUnmatched: "返品・取り消し（元の行が見つからない）",
@@ -65,7 +68,8 @@ export const FLAG_LABELS: Record<Flag, string> = {
   familyCard: "家族カードの行",
   engineTax: "税・社会保険料（計算で出すので除外）",
   durable: "家電・家具の店の3万円以上の買い物（月平均から外し、家電・家具の買い替えの候補）",
-  readUncertain: "読み取りが不確か（写真・スクショの文字。日付・金額・店を確認する）",
+  readUncertain: "読み取りが不確か（日付・金額・店を確認する）",
+  deposit: "入金（給与・振込・返金など。生活費に数えない）",
 };
 
 export interface AnnualInfo {
@@ -108,22 +112,41 @@ export interface ClassifyContext {
 const DAY = 86_400_000;
 const dayOf = (d: string) => Date.parse(`${d}T00:00:00Z`) / DAY;
 
-/** 期間を合わせた日数（重なりは1回だけ。summary の coveredDays と同じ数え方） */
-export function countDays(periods: readonly { from: string; to: string }[]): number {
+/**
+ * 同じ口座の明細どうしの間の空きのうち、つなげる日数（3週間まで）。月ごとの明細を1つずつ取り込むと、明細と明細の間に使っていない数日が空く。
+ * 空きを期間に入れないと、日数が短く出て月平均が多く出る。これより長い空き（1か月分の明細が抜けているなど）はつなげない（その間は数えない）
+ */
+export const ACCOUNT_GAP_DAYS = 21;
+
+/** 期間を合わせた日数（重なりは1回だけ。gap 日までの空きはつなげて数える。summary の coveredDays と同じ数え方） */
+export function countDays(periods: readonly { from: string; to: string }[], gap = 0): number {
+  return mergePeriods(periods, gap).reduce((n, [a, b]) => n + b - a + 1, 0);
+}
+
+/** 期間を合わせる（重なりと gap 日までの空きをつなげる）。日の番号の組 */
+function mergePeriods(periods: readonly { from: string; to: string }[], gap: number): [number, number][] {
   const iv = periods
     .filter((p) => p.from !== "" && p.to !== "" && p.from <= p.to)
     .map((p) => [dayOf(p.from), dayOf(p.to)] as [number, number])
     .sort((a, b) => a[0] - b[0]);
-  let days = 0;
+  const out: [number, number][] = [];
   let cur: [number, number] | null = null;
   for (const x of iv) {
-    if (cur !== null && x[0] <= cur[1] + 1) cur[1] = Math.max(cur[1], x[1]);
+    if (cur !== null && x[0] <= cur[1] + 1 + gap) cur[1] = Math.max(cur[1], x[1]);
     else {
-      if (cur !== null) days += cur[1] - cur[0] + 1;
+      if (cur !== null) out.push(cur);
       cur = [x[0], x[1]];
     }
   }
-  return cur === null ? days : days + cur[1] - cur[0] + 1;
+  if (cur !== null) out.push(cur);
+  return out;
+}
+
+/** 期間の間のつなげなかった空き（gap 日より長いもの。最初と最後の日） */
+export function periodGaps(periods: readonly { from: string; to: string }[], gap: number): { from: string; to: string }[] {
+  const iv = mergePeriods(periods, gap);
+  const text = (n: number) => new Date(n * DAY).toISOString().slice(0, 10);
+  return iv.slice(1).map(([a], k) => ({ from: text((iv[k] as [number, number])[1] + 1), to: text(a - 1) }));
 }
 
 /** 数える取り込み（FP が外したものは使わない） */
@@ -226,6 +249,9 @@ export function classify(ctx: ClassifyContext): ClassifiedRow[] {
         }
       }
       if (category === "tax") flags.add("engineTax");
+      // 銀行・家計簿アプリの入金（負の行）で、項目が分からない・現金（ATM の預け入れ）・収入・振替のもの: 給与・振込・ATM の預け入れなどの入金。
+      // 生活費から差し引かない（返品の扱いにすると、ほかの支出を消してしまう）。FP がその行の項目を決めたときはそれに従う
+      if (acc.kind !== "card" && r.amount < 0 && r.category === undefined && (category === null || category === "cash" || category === "income" || category === "transfer")) flags.add("deposit");
       // 覚えた辞書・同梱の辞書の年1回の印がある店は、年1回の支払いの検出に任せる（FP が教えた年払いを買い替えにしない）
       if (DURABLE_CATEGORIES.includes(category) && r.amount >= DURABLE_MIN && !flags.has("cardPaymentExcluded") && !annualHint) flags.add("durable");
       if (r.cardUser === "family" && r.owner === undefined) flags.add("familyCard");
@@ -250,6 +276,9 @@ export function classify(ctx: ClassifyContext): ClassifiedRow[] {
     if (!covered) {
       w.flags.delete("cardPaymentExcluded");
       w.flags.add("cardPaymentKept");
+    } else if (w.issuer !== undefined && !cardImports.some((i) => accountOf.get(i.account)?.issuer === w.issuer && covers(i))) {
+      // どのカード会社か分かる引き落としを、カード会社を選んでいないカードの明細だけで外した: 別の会社のカードかもしれないので FP に聞く
+      w.flags.add("cardPaymentUnsure");
     }
   }
 
@@ -259,7 +288,8 @@ export function classify(ctx: ClassifyContext): ClassifiedRow[] {
   for (const list of byAccount.values()) {
     const used = new Set<Work>();
     for (const neg of list) {
-      if (neg.r.amount >= 0 || neg.acc.kind === "bank") continue;
+      // 入金・収入・振替の行は返品として扱わない（家計簿アプリの給与の行など）
+      if (neg.r.amount >= 0 || neg.acc.kind === "bank" || neg.flags.has("deposit") || neg.category === "income" || neg.category === "transfer") continue;
       const d = dayOf(neg.r.date);
       const orig = list
         .filter((p) => !used.has(p) && p.r.amount === -neg.r.amount && p.r.key === neg.r.key && dayOf(p.r.date) <= d && d - dayOf(p.r.date) <= REFUND_WINDOW_DAYS)
@@ -289,7 +319,7 @@ export function classify(ctx: ClassifyContext): ClassifiedRow[] {
   // 5. 年1回の支払い（店の鍵ごと。数える正の行だけ）
   // 期間は、その店の行が出てくる口座の期間（明細の期間を合わせた日数）の長いほう。短い期間の口座では年1回かを決めない
   const spanOf = new Map<string, number>();
-  for (const a of log.accounts) spanOf.set(a.id, countDays(imports.filter((i) => i.account === a.id).map((i) => i.period)));
+  for (const a of log.accounts) spanOf.set(a.id, countDays(imports.filter((i) => i.account === a.id).map((i) => i.period), ACCOUNT_GAP_DAYS));
   const groups = new Map<string, Work[]>();
   for (const w of work) {
     // 家電・家具の買い替えは年1回の支払いにしない（数年おきの1つの候補にまとめる）
@@ -341,7 +371,7 @@ export function classify(ctx: ClassifyContext): ClassifiedRow[] {
     const flags = w.flags;
     const { bucket, bucketSource, share } = decide(w);
     if (bucket !== "oneOff") flags.delete("durable");
-    if (w.category === null && w.source === null) flags.add("unknownMerchant");
+    if (w.category === null && w.source === null && !flags.has("deposit")) flags.add("unknownMerchant");
     if (bucketSource === "auto" && (bucket === "household" || flags.has("durable")) && (w.st.includes("selfEmployed") || w.st.includes("executive")) && BUSINESS_PRONE.includes(w.category)) flags.add("bucketUndecided");
     if (r.amount >= HIGH_AMOUNT && bucket === "household" && !flags.has("annual") && !flags.has("annualUnsure") && !flags.has("cardPaymentKept")) {
       const g = w.category === null ? null : categoryInfo(w.category).group;
@@ -379,7 +409,7 @@ export function classify(ctx: ClassifyContext): ClassifiedRow[] {
 /** 自動の区分: 振替・収入・計算で出す税は除外、年会費・一時的な支出・年1回の候補・家電・家具の買い替えは一時的、ほかは家計 */
 function autoBucket(category: StatementCategory | null, flags: Set<Flag>): Bucket {
   if (flags.has("cardPaymentKept")) return "household";
-  if (flags.has("cardPaymentExcluded") || flags.has("engineTax")) return "excluded";
+  if (flags.has("cardPaymentExcluded") || flags.has("engineTax") || flags.has("deposit")) return "excluded";
   if (category === "transfer" || category === "income") return "excluded";
   if (category === "cardFee" || category === "lumpSum" || flags.has("annual") || flags.has("durable")) return "oneOff";
   return "household";

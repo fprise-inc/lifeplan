@@ -60,6 +60,15 @@ export interface DateResult {
   readonly date: string;
   /** 年が書かれていなかった（補った） */
   readonly yearGuessed: boolean;
+  /** 2桁の年を令和の年として読んだ（西暦として読むと10年より前になるため。「08-01-05」→ 令和8年＝2026年） */
+  readonly reiwa?: true;
+}
+
+/** 2桁の年（西暦の下2桁か令和の年）を4桁に。西暦として読むと今年より10年以上前になり、令和の年として読めば今年の翌年までに入るときは令和の年として読む */
+function shortYear(yy: number, thisYear: number = new Date().getFullYear()): { year: number; reiwa: boolean } {
+  const y = twoDigitYear(yy, thisYear);
+  if (yy >= 1 && y < thisYear - 10 && 2018 + yy <= thisYear + 1) return { year: 2018 + yy, reiwa: true };
+  return { year: y, reiwa: false };
 }
 
 /**
@@ -97,10 +106,15 @@ export function parseDate(raw: string, yearHint?: number): DateResult | null {
     const d = valid(Number(m[3]), Number(m[1]), Number(m[2]));
     return d === null ? null : { date: d, yearGuessed: false };
   }
-  m = /^(\d{2})[/.-](\d{1,2})[/.-](\d{1,2})$/u.exec(s);
+  // 2桁の年（「26/10/03」）と、区切りの無い6桁（「260120」。年・月・日の2桁ずつ）
+  const six = /^(\d{2})(\d{2})(\d{2})$/u.exec(s);
+  m = /^(\d{2})[/.-](\d{1,2})[/.-](\d{1,2})$/u.exec(s) ?? six;
   if (m !== null) {
-    const d = valid(twoDigitYear(Number(m[1])), Number(m[2]), Number(m[3]));
-    return d === null ? null : { date: d, yearGuessed: false };
+    const y = shortYear(Number(m[1]));
+    // 区切りの無い6桁は、ここ10年の日付になるときだけ（金額・番号の6桁を日付と取り違えないため）
+    if (m === six && y.year < new Date().getFullYear() - 10) return null;
+    const d = valid(y.year, Number(m[2]), Number(m[3]));
+    return d === null ? null : { date: d, yearGuessed: false, ...(y.reiwa ? { reiwa: true as const } : {}) };
   }
   m = /^(\d{1,2})[/.\-月](\d{1,2})日?$/u.exec(s);
   if (m !== null && yearHint !== undefined) {

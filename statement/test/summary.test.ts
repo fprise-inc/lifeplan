@@ -205,7 +205,10 @@ describe("月平均の出し方", () => {
     expect(s.notices.map((n) => n.code)).toEqual(expect.arrayContaining(["S_CARD_PAYMENT_EXCLUDED", "S_DUPLICATE_ROWS", "S_REVOLVING"]));
     expect(s.notices.map((n) => n.code)).not.toContain("S_SHORT_PERIOD");
     // 家賃は住居の参考の値（基本生活費に入れない）
-    expect(s.reference.housing).toBe(monthlyAverage(12 * 95000, 353));
+    // 銀行の明細の期間は、使った日（353日）に平均の間隔の半分を前後に足した期間（0034 の 2026-12-05 の追記）
+    const bankDays = s.coverage.find((c) => c.account === "bank")?.days ?? 0;
+    expect(bankDays).toBeGreaterThan(353);
+    expect(s.reference.housing).toBe(monthlyAverage(12 * 95000, bankDays));
     expect(s.living.some((l) => l.category === "food")).toBe(true);
     // カード会社への引き落とし（月60,000円）は基本生活費に入らない
     expect(s.livingTotal).toBeLessThan(200000);
@@ -283,8 +286,9 @@ describe("候補", () => {
     const living = cands[0]?.value as { mode: string; categories: { category: string; monthly: { value: number; state: string; origin: unknown; estimate: { method: string; basis: string } } }[] };
     expect(living.mode).toBe("byCategory");
     expect(living.categories.map((c) => [c.category, c.monthly.value])).toEqual([
-      ["food", 30021],
-      ["communication", 8806],
+      // 候補は百円単位に丸める
+      ["food", 30000],
+      ["communication", 8800],
     ]);
     expect(living.categories[0]?.monthly).toMatchObject({ state: "estimated", origin: { kind: "import", ref: "stmt-1" }, estimate: { method: "statementAverage" } });
     expect(living.categories[0]?.monthly.estimate.basis).toContain("2025-10-01〜2026-09-30、12.0か月");
@@ -325,7 +329,7 @@ describe("候補", () => {
     expect(c1?.note).toContain("仕送り");
     const total: CandidateHousehold = { livingExpenses: [{ id: "le1", mode: "total", monthly: box(250000) }] };
     const c2 = buildCandidates(s, total, { ref: "stmt-1", baseMonth: BASE_MONTH, newId: ids() })[0];
-    expect(c2).toMatchObject({ op: "set", item: "livingExpense.monthly", value: { value: 30021 + 8806 }, before: { value: 250000 } });
+    expect(c2).toMatchObject({ op: "set", item: "livingExpense.monthly", value: { value: 30000 + 8800 }, before: { value: 250000 } });
   });
 
   it("世帯の前の分け方の内訳（交通・通信費、その他の消費）は、それを分けた今の内訳が明細に出てくれば置き換え、出てこなければ残す", () => {
@@ -441,7 +445,7 @@ describe("候補", () => {
     const cands = buildCandidates(s, h, { ref: "stmt-1", baseMonth: BASE_MONTH, newId: ids() });
     const at = "2026-10-23T10:00:00+09:00";
     const next = applyCandidates(h, cands, new Set([cands[0]?.id as string, cands[1]?.id as string]), at);
-    expect(next.livingExpenses?.[0]?.monthly).toMatchObject({ value: 30021 + 8806, origin: { kind: "import", ref: "stmt-1" }, approval: { by: "fp", at, candidate: cands[0]?.id } });
+    expect(next.livingExpenses?.[0]?.monthly).toMatchObject({ value: 30000 + 8800, origin: { kind: "import", ref: "stmt-1" }, approval: { by: "fp", at, candidate: cands[0]?.id } });
     expect(next.periodicExpenses).toHaveLength(1);
     expect((next.periodicExpenses?.[0]?.amount as { approval: unknown }).approval).toEqual({ by: "fp", at, candidate: cands[1]?.id });
     expect(h.livingExpenses?.[0]?.monthly?.value).toBe(250000);

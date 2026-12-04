@@ -73,7 +73,9 @@ export interface StatementImport {
   readonly reader: { readonly id: string; readonly version: number };
   /** 列の対応付けと見出しの並びの指紋 */
   readonly format: { readonly fingerprint: string; readonly mapping: ColumnMapping; readonly source: "fp" | "learned" | "guessed" | "reader" };
-  /** 明細の期間（使った日の最初と最後。FP が直せる。無ければ行から） */
+  /**
+   * 明細の期間（FP が直せる）。初期値は、明細に書かれた期間（ご利用期間など）があればそれ、無ければ使った日から見積もった期間（estimatePeriod）
+   */
   readonly period: { readonly from: string; readonly to: string };
   readonly rows: readonly StatementRow[];
   /** 仕分けに使うか（FP が外せる） */
@@ -195,10 +197,75 @@ export function createImport(log: StatementLog, out: Extract<ReadOutcome, { ok: 
     seen.add(id);
     return { ...r, id };
   });
-  const dates = fixed.map((r) => r.date).sort();
-  const period = o.period ?? { from: dates[0] ?? "", to: dates[dates.length - 1] ?? "" };
+  const period = o.period ?? defaultPeriod(fixed, out.statementPeriod).period;
   return { id: o.id, kind: "statement", at: o.at, account: o.account, file: out.file, reader: out.reader, format: { fingerprint: out.fingerprint, mapping: out.mapping, source: out.mappingSource }, period, rows: fixed, include: true };
 }
+
+// ---- 明細の期間の初期値（0034 の 2026-12-05 の追記） ----
+
+const DAY_MS = 86_400_000;
+const dayNo = (d: string) => Date.parse(`${d}T00:00:00Z`) / DAY_MS;
+const dayText = (n: number) => new Date(n * DAY_MS).toISOString().slice(0, 10);
+const monthStart = (d: string) => `${d.slice(0, 7)}-01`;
+const monthEnd = (d: string) => dayText(dayNo(`${nextMonth(d.slice(0, 7))}-01`) - 1);
+function nextMonth(ym: string): string {
+  const y = Number(ym.slice(0, 4));
+  const m = Number(ym.slice(5, 7));
+  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
+}
+
+/**
+ * 使った日から明細の期間を見積もる。使った日の最初と最後だけでは、明細の本当の期間より短く出る（月の初めの数日・終わりの数日に使っていないなど）。
+ * 使った日の平均の間隔を前後に1つずつ足し（n 日使った期間の長さの見積もり: 使った日の幅 ×（n＋1）÷（n−1））、最初の月の1日・最後の月の末日を
+ * 超えない所までにする（使った日が1日だけなら、その月の1日〜末日）。例: 10/3〜10/25 に6日使った明細 → 10/1〜10/29（使った日のままでは月平均が3割多く出る）
+ */
+export function estimatePeriod(dates: readonly string[]): { from: string; to: string } | null {
+  const days = [...new Set(dates)].sort();
+  const first = days[0];
+  const last = days[days.length - 1];
+  if (first === undefined || last === undefined) return null;
+  if (days.length === 1) return { from: monthStart(first), to: monthEnd(first) };
+  const half = Math.round((dayNo(last) - dayNo(first)) / (days.length - 1));
+  return { from: dayText(Math.max(dayNo(first) - half, dayNo(monthStart(first)))), to: dayText(Math.min(dayNo(last) + half, dayNo(monthEnd(last)))) };
+}
+
+export type PeriodBasis = "statement" | "usage" | "household";
+
+/** 取り込みの期間の初期値: 明細に書かれた期間（使った日を含むときだけ）、無ければ使った日から見積もった期間 */
+export function defaultPeriod(rows: readonly Pick<ReadRow, "date">[], statementPeriod?: { from: string; to: string }): { period: { from: string; to: string }; basis: PeriodBasis } {
+  const dates = rows.map((r) => r.date).sort();
+  const lo = dates[0];
+  const hi = dates[dates.length - 1];
+  if (statementPeriod !== undefined && lo !== undefined && hi !== undefined && statementPeriod.from <= lo && statementPeriod.to >= hi) return { period: { from: statementPeriod.from, to: statementPeriod.to }, basis: "statement" };
+  return { period: estimatePeriod(dates) ?? { from: lo ?? "", to: hi ?? "" }, basis: "usage" };
+}
+
+/** 期間の日数（両端を含む） */
+export const periodDays = (p: { from: string; to: string }) => (p.from === "" || p.to === "" || p.from > p.to ? 0 : dayNo(p.to) - dayNo(p.from) + 1);
+
+/** 月の初日〜末日にそろえた期間（画面の「月の初日〜末日にそろえる」） */
+export const wholeMonths = (p: { from: string; to: string }) => ({ from: monthStart(p.from), to: monthEnd(p.to) });
+
+/**
+ * 取り込もうとしている明細の期間の初期値（画面の期間の欄に入れる）。期間が3か月（85日）に満たず、ほかの口座の明細（FP が外していないもの）が
+ * 3か月以上あってその期間の中に入るときは、ほかの口座と同じ期間にする（ほとんど使っていないカードの数行を、その数日で割って月平均が膨らまないように。
+ * 新しいカード・1か月分だけの明細なら、FP がその明細の期間に直す）
+ */
+export function suggestImportPeriod(log: StatementLog, account: string, rows: readonly Pick<ReadRow, "date">[], statementPeriod?: { from: string; to: string }): { period: { from: string; to: string }; basis: PeriodBasis; usage: { from: string; to: string } | null } {
+  const d = defaultPeriod(rows, statementPeriod);
+  const dates = rows.map((r) => r.date).sort();
+  const usage = dates.length === 0 ? null : { from: dates[0] as string, to: dates[dates.length - 1] as string };
+  if (d.basis === "statement" || usage === null || periodDays(d.period) >= SHORT_DAYS) return { ...d, usage };
+  const others = log.imports.filter((i) => i.include && i.account !== account && log.accounts.some((a) => a.id === i.account) && i.period.from !== "" && i.period.to !== "");
+  if (others.length === 0) return { ...d, usage };
+  const from = others.map((i) => i.period.from).sort()[0] as string;
+  const to = others.map((i) => i.period.to).sort().at(-1) as string;
+  if (periodDays({ from, to }) < SHORT_DAYS || from > usage.from || to < usage.to) return { ...d, usage };
+  return { period: { from, to }, basis: "household", usage };
+}
+
+/** 短い期間（3か月に満たない。summary の MIN_DAYS_FOR_CANDIDATE と同じ） */
+const SHORT_DAYS = 85;
 
 // ---- 同じ明細を別の口座に取り込もうとしていないか（0180 の6） ----
 

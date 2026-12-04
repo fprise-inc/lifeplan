@@ -49,25 +49,45 @@ interface Indexed {
 }
 
 let index: Indexed[] | null = null;
+let issuerIndex: Indexed[] | null = null;
+
+/**
+ * 同梱の辞書と比べる形: 店の鍵から長音（ー）を外す。銀行の明細はカタカナの長音を全角のハイフン（「カ－ド」）で書くことがあり、
+ * 店の鍵ではハイフンが消えて「カド」になるため、辞書の言葉の側も長音を外して比べる
+ */
+const plain = (key: string) => key.replace(/ー/gu, "");
 
 function builtinIndex(): Indexed[] {
   if (index === null) {
-    const cards: Indexed[] = [
-      ...CARD_ISSUERS.flatMap((ci) => ci.patterns.map((p): Indexed => ({ key: merchantKey(p), category: "transfer", match: "prefix", flags: ["cardPayment"], issuer: ci.id }))),
-      ...GENERIC_CARD_PAYMENT.map((p): Indexed => ({ key: merchantKey(p), category: "transfer", match: "contains", flags: ["cardPayment"] })),
-    ];
-    index = [...BUILTIN.map(([p, c, m, f]): Indexed => ({ key: merchantKey(p), category: c, match: m ?? "prefix", flags: f ?? [] })), ...cards].filter((e) => e.key !== "");
+    const generic = GENERIC_CARD_PAYMENT.map((p): Indexed => ({ key: plain(merchantKey(p)), category: "transfer", match: "contains", flags: ["cardPayment"] }));
+    index = [...BUILTIN.map(([p, c, m, f]): Indexed => ({ key: plain(merchantKey(p)), category: c, match: m ?? "prefix", flags: f ?? [] })), ...generic].filter((e) => e.key !== "");
   }
   return index;
 }
 
+/** カード会社への引き落としの言葉（銀行の明細の中のどこにあってもよい。「口座振替 JCB」「SMBC（ミツイスミトモカード」） */
+function issuers(): Indexed[] {
+  issuerIndex ??= CARD_ISSUERS.flatMap((ci) => ci.patterns.map((p): Indexed => ({ key: plain(merchantKey(p)), category: "transfer", match: "contains", flags: ["cardPayment"], issuer: ci.id }))).filter((e) => e.key !== "");
+  return issuerIndex;
+}
+
 const RANK = { exact: 3, prefix: 2, contains: 1 } as const;
 
-/** 同梱の辞書を引く（カード会社への引き落としの言葉は、銀行の明細のときだけ） */
-export function lookupBuiltin(key: string, bank: boolean): Match | null {
+/**
+ * 同梱の辞書を引く（カード会社への引き落としの言葉は、銀行の明細のときだけ）。銀行の明細では、カード会社の名前を含む行を先に
+ * カード会社への引き落としとする（「イオンカード」を店の「イオン」より先に）。どの会社か分からない言葉（「カード」「クレジット」）は、
+ * その言葉だけの行では決めない（ATM の引き出しを「カード」と書く銀行があるため。辞書で分からない店として FP に聞く）
+ */
+export function lookupBuiltin(rawKey: string, bank: boolean): Match | null {
+  const key = plain(rawKey);
+  if (bank) {
+    let hit: Indexed | null = null;
+    for (const e of issuers()) if (key.includes(e.key) && (hit === null || e.key.length > hit.key.length)) hit = e;
+    if (hit !== null) return { category: "transfer", source: "builtin", flags: hit.flags, ...(hit.issuer !== undefined ? { issuer: hit.issuer } : {}) };
+  }
   let best: Indexed | null = null;
   for (const e of builtinIndex()) {
-    if (e.flags.includes("cardPayment") && !bank) continue;
+    if (e.flags.includes("cardPayment") && (!bank || key === e.key)) continue;
     const hit = e.match === "exact" ? key === e.key : e.match === "prefix" ? key.startsWith(e.key) : key.includes(e.key);
     if (!hit) continue;
     if (best === null || RANK[e.match] > RANK[best.match] || (RANK[e.match] === RANK[best.match] && e.key.length > best.key.length)) best = e;
