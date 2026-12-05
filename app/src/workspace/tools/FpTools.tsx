@@ -36,7 +36,7 @@ export interface FpToolsProps {
   bar?: boolean;
   /** 面談の履歴の記録を開く（前回から変わったことの「前回の面談の記録」。0182） */
   onMeeting?: ((id: string) => void) | undefined;
-  /** 選んだ控えとの比較を、お客さまに渡す資料にする（提案書のタブの「前回の面談からの変化」。0286） */
+  /** 選んだ控えとの比較を、お客さまに渡す資料にする（提案書のタブの「前回からの変化」。0286） */
   onReviewReport?: ((snapId: string) => void) | undefined;
 }
 
@@ -310,7 +310,7 @@ export function Review({ wh, result, computeOne, onOpen, onSnapshot, onBalance, 
               {onReviewReport !== undefined ? (
                 <p class="fp-meeting-link">
                   <button type="button" class="btn" onClick={() => onReviewReport(snap.id)} data-fp-review-report>
-                    お客さまに渡す資料にする（前回の面談からの変化の PDF）
+                    お客さまに渡す資料にする（前回からの変化の PDF）
                   </button>
                 </p>
               ) : null}

@@ -311,7 +311,7 @@ export interface ProposalInput {
   realEstate?: RealEstateByPlan;
   /** 収益不動産のまとめ（公式の帳票。提案のプランの貸している物件。0082）。物件が無い・章を外したときは null。省略は、この欄の前の版の入力 */
   rental?: RentalView | null;
-  /** 前回の面談からの変化（0286。前回の控えの現状と今の現状）。控えを選ばない・章を外したときは null。省略は、この欄の前の版の入力 */
+  /** 前回からの変化（0286。前回の控えの現状と今の現状）。控えを選ばない・章を外したときは null。省略は、この欄の前の版の入力 */
   review?: ReviewView | null;
 }
 
@@ -333,13 +333,15 @@ export interface ReviewMetric {
   change: string;
 }
 
-/** 前回の面談からの変化（0286）。前回は控えの現状の入力を今の計算の仕組みで計算し直した結果、今回は今の現状 */
+/** 前回からの変化（0286）。前回は控えの現状の入力を今の計算の仕組みで計算し直した結果、今回は今の現状 */
 export interface ReviewView {
+  /** 章の見出し（FP が変えられる。既定は「前回からの変化」） */
+  title: string;
   /** 前回の控えを作った日（YYYY-MM-DD） */
   previousOn: string;
   /** 前回の計算基準月（例: 「2025年10月」） */
   previousBaseMonthLabel: string;
-  /** 表紙と章の頭に出す一言（FP が書いた文か、数字の変化から作った文） */
+  /** 章の頭に出す一言（FP が書いた文か、数字の変化から作った文。表紙には出さない） */
   headline: string;
   metrics: ReviewMetric[];
   /** 金融資産の残高の推移を重ねる年（今回の表の年のうち、前回の計算にもある年） */

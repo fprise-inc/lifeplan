@@ -206,6 +206,8 @@
 // - extDefinitions / ext: 拡張領域（0011 の4。読んだものをそのまま書き戻し、失わない）
 //   公式の項目 ext.official.livingParts: 基本生活費の内訳を分けた行の額（0109。input/livingParts.ts。作業中の世帯の livingParts と行き来する。
 //   形式の版は上げない。知らないアプリも拡張領域のまま書き戻す）
+//   公式の項目 ext.official.reviewNotes: 提案書の章「前回からの変化」で FP が書いた文（0286 の追記。report/reviewNotes.ts。作業中の世帯の reviewNotes と
+//   行き来する。外した控えの文は書くときに捨てる。形式の版は上げない）
 //   拡張の束の入力欄の値（0114 の4。同梱の公式の拡張の宣言にあるキーだけ。作業中の世帯の extValues と行き来する。読むときに宣言で確かめ、
 //   書くときに定義を extDefinitions に写す）。宣言の無いキーは今までどおりそのまま書き戻す
 // 保存しないもの: 提案書の宛名（0012 の2。出力のときだけ）、保存していない案の変更（「案として保存」「上書き」で保存する）、
@@ -219,6 +221,7 @@ import { withoutSharedPlanDiffs } from "../plans/sharedItems.ts";
 import { withLegacyAllowanceNotice } from "../input/livingAllowance.ts";
 import { withLegacyPetNotice } from "../input/petTemplate.ts";
 import { extWithParts, LIVING_PARTS_EXT, partsToSave, readLivingParts } from "../input/livingParts.ts";
+import { extWithReviewNotes, readReviewNotes, REVIEW_NOTES_EXT, reviewNotesToSave } from "../report/reviewNotes.ts";
 import { CURRENT } from "../plans/band.ts";
 import type { Proposal } from "../plans/plans.ts";
 import { readSnapshots, type Snapshot } from "../snapshots/snapshots.ts";
@@ -286,11 +289,12 @@ export interface BodyState {
 export const EMPTY_CARRY: BodyState["carry"] = { extDefinitions: {}, ext: {} };
 
 export function bodyObject(s: BodyState): HouseholdBody {
-  const { proposals, hearing, snapshots, statements, migrations, documents, meetings, livingParts: _parts, extValues, ...household } = s.wh;
+  const { proposals, hearing, snapshots, statements, migrations, documents, meetings, livingParts: _parts, reviewNotes: _notes, extValues, ...household } = s.wh;
   const meetingLog = meetingSection(meetings);
   void _parts;
-  // 内訳を分けた行の額は拡張領域に（0109。合計が今の額と同じ物だけ）
-  const extra = extWithExtensions(extWithParts(s.carry, partsToSave(s.wh)), extValues);
+  void _notes;
+  // 内訳を分けた行の額は拡張領域に（0109。合計が今の額と同じ物だけ）。前回からの変化の文も拡張領域に（0286 の追記。今ある控えの文だけ）
+  const extra = extWithExtensions(extWithReviewNotes(extWithParts(s.carry, partsToSave(s.wh)), reviewNotesToSave(s.wh)), extValues);
   return toStoredBody({
     household,
     proposals: proposals.map(({ name, ...p }) => ({ ...p, title: name })),
@@ -430,11 +434,17 @@ export function fromBody(json: string): BodyState {
   const parts = readLivingParts(ext[LIVING_PARTS_EXT]);
   if (Object.keys(parts).length > 0) wh.livingParts = parts;
   else delete wh.livingParts;
-  const { [LIVING_PARTS_EXT]: _parts, ...restExt } = ext;
+  // 前回からの変化の文（0286 の追記。拡張領域から作業中の世帯へ）
+  const notes = readReviewNotes(ext[REVIEW_NOTES_EXT]);
+  if (notes !== null) wh.reviewNotes = notes;
+  else delete wh.reviewNotes;
+  const { [LIVING_PARTS_EXT]: _parts, [REVIEW_NOTES_EXT]: _notes, ...restExt } = ext;
   void _parts;
+  void _notes;
   const defs = isObj(b.extDefinitions) ? b.extDefinitions : {};
-  const { [LIVING_PARTS_EXT]: _def, ...restDefs } = defs;
+  const { [LIVING_PARTS_EXT]: _def, [REVIEW_NOTES_EXT]: _notesDef, ...restDefs } = defs;
   void _def;
+  void _notesDef;
   // 拡張の束の入力欄の値（0114 の4）: 宣言のあるキーだけを作業中の世帯へ（宣言で確かめ、形の合わない所は捨てる。何も無ければ欄を持たない）。
   // 0.56 までの household の区画の欄（変換の段を通らない本文）は、移した先に値が無いときだけ読む。どちらも household の区画には残さない
   const legacy = wh as unknown as Record<string, unknown>;

@@ -1,5 +1,6 @@
-// 前回の面談からの変化（0286）: 提案書のタブで控えを選び、前回の控えの現状と今の現状を比較した章を作る。
-// 控えの選び方・入力の変化の書き方（呼び名を使わない）・計算の要求・帯にプランが無いときの前回からの変化だけの資料・画面の区画と入口
+// 前回からの変化（0286）: 提案書のタブで控えを選び、前回の控えの現状と今の現状を比較した章を作る。
+// 控えの選び方・入力の変化の書き方（呼び名を使わない・お客さま向けの言い方）・計算の要求・帯にプランが無いときの前回からの変化だけの資料・
+// FP が書いた文を世帯ファイルの拡張領域に残す（0286 の追記）・画面の区画と入口
 import { describe, expect, it } from "vitest";
 import { h } from "preact";
 import { renderToString } from "preact-render-to-string";
@@ -10,8 +11,11 @@ import { CURRENT } from "../src/workspace/plans/band.ts";
 import { buildCatalog } from "../src/workspace/plans/items.ts";
 import { applyValues, savePlan, effectiveValues } from "../src/workspace/plans/plans.ts";
 import { planLetters } from "../src/workspace/plans/band.ts";
-import { DEFAULT_CHAPTERS, isReviewOnly, planReport, REVIEW_TITLE, reportInput, reviewRequests, type ReportChoice } from "../src/workspace/report/assemble.ts";
-import { defaultReviewSnapshot, reviewChangeRows, type ReviewChoice } from "../src/workspace/report/review.ts";
+import { DEFAULT_CHAPTERS, isReviewOnly, planReport, reportInput, reviewRequests, type ReportChoice } from "../src/workspace/report/assemble.ts";
+import { customerLabel, defaultReviewSnapshot, reviewChangeRows, type ReviewChoice } from "../src/workspace/report/review.ts";
+import { keepReviewNotes, REVIEW_NOTES_EXT, reviewNotesToSave, withReviewNotes } from "../src/workspace/report/reviewNotes.ts";
+import { bodyObject, bodyOf, fromBody } from "../src/workspace/store/body.ts";
+import { DEFAULT_BALANCE_SETTINGS, DEFAULT_DISPLAY_SETTINGS } from "../src/workspace/settings.ts";
 import { E_REPORT_REVIEW_COMPUTE, reportErrorText, ReviewSettings } from "../src/workspace/report/ReportTab.tsx";
 import { makeSnapshot, type Snapshot } from "../src/workspace/snapshots/snapshots.ts";
 import { Review } from "../src/workspace/tools/FpTools.tsx";
@@ -45,6 +49,7 @@ const run = (plan: ReturnType<typeof planReport>): Record<string, PreviewResult>
 
 const reviewOf = (snap: Snapshot, wh: WorkingHousehold, over: Partial<ReviewChoice> = {}): ReviewChoice => ({
   snapshot: snap,
+  title: "",
   changes: reviewChangeRows(snap, wh).map((r) => ({ ...r, comment: "" })),
   headline: "",
   message: "",
@@ -115,12 +120,18 @@ describe("提案書の材料", async () => {
     expect(text).not.toContain("NICK-MARK");
   });
 
-  it("前回の面談からの変化だけ（外せない章のほか）なら、帯にプランが無くても作れ、表紙の題が変わる", () => {
+  it("前回からの変化だけ（外せない章のほか）なら、帯にプランが無くても作れ、表紙の題が変わる", () => {
     const only = base({ proposal: CURRENT, compare: [CURRENT], chapters: ["cover", "review", "assumptions"], review: reviewOf(o.old, o.wh) });
     expect(isReviewOnly(only)).toBe(true);
     const plan = planReport(o.ctx, only);
     const input = reportInput(plan.bundle(run(plan)));
-    expect(input.document.title).toBe(REVIEW_TITLE);
+    expect(input.document.title).toBe("前回からの変化");
+    expect(input.review!.title).toBe("前回からの変化");
+    // 章の見出しを書くと、章の見出しと（この章だけの資料の）表紙の題がその言葉になる
+    const own = planReport(o.ctx, { ...only, review: reviewOf(o.old, o.wh, { title: " 1年間の歩み " }) });
+    const oi = reportInput(own.bundle(run(own)));
+    expect(oi.document.title).toBe("1年間の歩み");
+    expect(oi.review!.title).toBe("1年間の歩み");
     expect(input.chapters).toEqual(["cover", "review", "assumptions"]);
     // 控えが無い・ほかの章もあるときは、これまでどおり提案のプランが要る
     expect(() => planReport(o.ctx, { ...only, review: null })).toThrow("E_REPORT_NO_PROPOSAL");
@@ -150,6 +161,8 @@ describe("画面", async () => {
     onOff: noop,
     comments: {},
     onComment: noop,
+    title: "",
+    onTitle: noop,
     headline: "",
     onHeadline: noop,
     autoHeadline: null,
@@ -163,9 +176,12 @@ describe("画面", async () => {
     ...over,
   });
 
-  it("提案書の設定の区画: 比較する控え・前回からの変化だけにするボタン・表紙の一言・載せる入力の変化とひとこと・担当FPから", () => {
+  it("提案書の設定の区画: 比較する控え・前回からの変化だけにするボタン・章の見出し・章の頭の一言・載せる入力の変化とひとこと・担当FPから", () => {
     const html = renderToString(h(ReviewSettings, props()));
-    for (const s of ["前回の面談からの変化", "比較する控え", "前回の面談からの変化だけの資料にする", "表紙の一言", "載せる入力の変化（", "ひとこと（任意）", "担当FPから", "保存しません"]) expect(html).toContain(s);
+    for (const s of ["前回からの変化", "比較する控え", "前回からの変化だけの資料にする", "章の見出し", "章の頭の一言", "載せる入力の変化（", "ひとこと（任意）", "担当FPから", "この世帯に残します"]) expect(html).toContain(s);
+    expect(html).not.toContain("表紙の一言");
+    expect(renderToString(h(ReviewSettings, props({ saved: false })))).toContain("保存しません");
+    expect(renderToString(h(ReviewSettings, props({ only: true, title: "1年間の歩み" })))).toContain("表紙の題を章の見出し（1年間の歩み）にします");
     expect(html).toContain('value="snap-old"');
   });
 
@@ -186,5 +202,53 @@ describe("画面", async () => {
     expect(html).toMatch(/<select[^>]*data-fp-review-select[^>]*>/);
     expect(html).toContain('<option selected value="snap-old">');
     expect(html).not.toContain('<option selected value="snap-today">');
+  });
+});
+
+describe("お客さま向けの行の名前（0286 の追記）", () => {
+  it("画面の欄の名前を、お客さまが読む言葉に直す", () => {
+    expect(customerLabel({ label: "", where: "毎月の生活費", field: "基本生活費（月額）", item: "livingExpense.monthly" })).toBe("毎月の生活費");
+    expect(customerLabel({ label: "", where: "終身保険 1（被保険者: ご本人）", field: "保険料（月額）", item: "insurance.premium" })).toBe("終身保険（ご本人）の保険料（毎月）");
+    expect(customerLabel({ label: "", where: "金利", field: "金利（当初・年）", item: "debt.rateSchedule" })).toBe("ローンの金利（当初）");
+    expect(customerLabel({ label: "", where: "金利の段階 2", field: "金利（年）", item: "debt.rateSchedule" })).toBe("ローンの金利（2段目）");
+    expect(customerLabel({ label: "", where: "預金（ご本人）", field: "今の残高（時価）", item: "account.marketValue" })).toBe("預金（ご本人）の今の残高");
+    expect(customerLabel({ label: "", where: "NISA（ご本人）", field: "積立", item: "account.contributions" })).toBe("NISA（ご本人）の積立");
+    expect(customerLabel({ label: "", where: "車 1", field: "自動車保険（年額）", item: "car.insurance" })).toBe("車の自動車保険（毎年）");
+    // 足した物・外した物の行（欄が無い）は物の呼び方
+    expect(customerLabel({ label: "保険（終身保険） 2" })).toBe("保険（終身保険）");
+  });
+
+  it("入力の違いの行は、お客さま向けの名前で出る", async () => {
+    const o = await open();
+    const rows = reviewChangeRows(o.old, o.wh);
+    expect(rows.map((r) => r.label)).toContain("毎月の生活費");
+    expect(rows.every((r) => !r.label.includes("（月額）") && !r.label.includes("被保険者:"))).toBe(true);
+  });
+});
+
+describe("FP が書いた文を残す（0286 の追記）", async () => {
+  const o = await open();
+  const notes = { title: "1年間の歩み", bySnapshot: { "snap-old": { headline: "家計の見直しが進みました", message: "1年後にまた", comments: { k1: "外食を減らしました" }, off: ["k2"] }, "snap-gone": { headline: "外した控えの文" } } };
+  const state = (wh: WorkingHousehold) => ({ wh, workspace: { template: null, band: [CURRENT], base: CURRENT, selected: CURRENT, shownItems: [] }, display: { result: DEFAULT_DISPLAY_SETTINGS, balance: DEFAULT_BALANCE_SETTINGS }, carry: { extDefinitions: {}, ext: {} } });
+
+  it("世帯ファイルの拡張領域 ext.official.reviewNotes に入り（household の区画には入れない）、読み直すと同じ文。外した控えの文は捨てる", () => {
+    const wh = withReviewNotes(o.wh, notes);
+    const body = bodyObject(state(wh));
+    expect((body.household as Record<string, unknown>).reviewNotes).toBeUndefined();
+    expect(body.ext[REVIEW_NOTES_EXT]).toEqual({ title: "1年間の歩み", bySnapshot: { "snap-old": notes.bySnapshot["snap-old"] } });
+    expect(body.extDefinitions[REVIEW_NOTES_EXT]).toMatchObject({ attachTo: "household", version: 1 });
+    const back = fromBody(bodyOf(state(wh)));
+    expect(back.wh.reviewNotes).toEqual({ title: "1年間の歩み", bySnapshot: { "snap-old": notes.bySnapshot["snap-old"] } });
+    expect(back.carry.ext[REVIEW_NOTES_EXT]).toBeUndefined();
+    // 書いていなければ拡張領域に何も足さない
+    expect(bodyObject(state(withReviewNotes(o.wh, null))).ext[REVIEW_NOTES_EXT]).toBeUndefined();
+    expect(reviewNotesToSave(withReviewNotes(o.wh, { bySnapshot: { "snap-old": { headline: "  " } } }))).toBeNull();
+  });
+
+  it("世帯（現状）を元に戻す・やり直すときも文は持ち越す", () => {
+    const cur = withReviewNotes(o.wh, notes);
+    const older = withReviewNotes(o.wh, null);
+    expect(keepReviewNotes(older, cur).reviewNotes).toEqual(cur.reviewNotes);
+    expect(keepReviewNotes(cur, older).reviewNotes).toBeUndefined();
   });
 });

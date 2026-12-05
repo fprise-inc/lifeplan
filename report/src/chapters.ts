@@ -22,8 +22,8 @@ export interface ChapterDef {
 /** 帳票の中の並び（lib.typ と同じ順） */
 export const CHAPTERS: readonly ChapterDef[] = [
   { id: "cover", label: "表紙（目次）", fixed: true },
-  // 前回の面談からの変化（0286）: 2回目以降の面談で、前回の控えの時点と今の見通しを並べる。表紙の次（見直しの面談のいちばんの話題）
-  { id: "review", label: "前回の面談からの変化（前回の控えと今回を比較）", fixed: false },
+  // 前回からの変化（0286）: 前回の控えの時点と今の見通しを並べる。表紙の次（見直しのいちばんの話題）。章の見出しは FP が変えられる
+  { id: "review", label: "前回からの変化（前回の控えと今回を比較）", fixed: false },
   { id: "assumptions", label: "前提条件と注意書き", fixed: true },
   { id: "summary", label: "ご家族のまとめ", fixed: false },
   { id: "basics", label: "基本項目", fixed: false },

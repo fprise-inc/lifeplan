@@ -20,7 +20,7 @@
 .rp-status { margin: 0; font-weight: 700; color: var(--prop-ink); }
 .rp-warn { border: 2px solid var(--est); background: var(--est-bg); border-radius: 8px; padding: 10px 12px; display: grid; gap: 8px; }
 .rp-warn p { margin: 0; }
-/* 前回の面談からの変化（0286）: 比較する控え・表紙の一言・載せる入力の変化とひとこと・担当FPから */
+/* 前回からの変化（0286）: 比較する控え・表紙の一言・載せる入力の変化とひとこと・担当FPから */
 .rp-row.rp-wide { grid-template-columns: 1fr; gap: 2px; }
 .rp-row.rp-wide input[type="text"], .rp-row.rp-wide textarea { width: 100%; box-sizing: border-box; }
 .rp-row textarea { border: 1.5px solid var(--field); border-radius: 6px; padding: 4px 8px; font: inherit; background: var(--card); resize: vertical; }

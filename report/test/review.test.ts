@@ -1,4 +1,4 @@
-// 前回の面談からの変化（0286）: 前回の控えの現状と今の現状の主な数字・金融資産の推移・入力の変化を帳票の入力にし、表紙の次の章と表紙の一言に載せる。
+// 前回からの変化（0286）: 前回の控えの現状と今の現状の主な数字・金融資産の推移・入力の変化を帳票の入力にし、表紙の次の章に載せる（表紙には一言を出さない）。章の見出しは FP が変えられる。
 // 良し悪しの色を持たず、変化は言葉で書く。前回は今の計算の仕組みで計算し直した結果
 import { readFileSync } from "node:fs";
 import { Ajv2020 } from "ajv/dist/2020.js";
@@ -13,7 +13,7 @@ import { byYear, man, normalize } from "./helpers.ts";
 const schema = JSON.parse(readFileSync(new URL("../schema/proposal-input.schema.json", import.meta.url), "utf8")) as object;
 const validate = new Ajv2020({ allErrors: true, strict: true }).compile(schema);
 
-describe("前回の面談からの変化の帳票の入力", () => {
+describe("前回からの変化の帳票の入力", () => {
   const bundle = reviewBundle();
   const input = buildProposalInput(bundle);
   const r = input.review!;
@@ -83,6 +83,10 @@ describe("前回の面談からの変化の帳票の入力", () => {
   it("FP が書いた一言・ひとことがあればそれを使う（前後の空白は除き、空は無いのと同じ）", () => {
     const own = buildProposalInput(reviewBundle({ headline: "  老後の資金に余裕ができました  ", message: " 次回は1年後に見直しましょう。 " })).review!;
     expect(own.headline).toBe("老後の資金に余裕ができました");
+    // 章の見出しの既定と、FP が書いた見出し
+    expect(r.title).toBe("前回からの変化");
+    expect(buildProposalInput(reviewBundle({ title: " 1年間の歩み " })).review!.title).toBe("1年間の歩み");
+    expect(buildProposalInput(reviewBundle({ title: "  " })).review!.title).toBe("前回からの変化");
     expect(own.message).toBe("次回は1年後に見直しましょう。");
     expect(buildProposalInput(reviewBundle({ headline: "   ", message: "  " })).review!.headline).toBe(r.headline);
   });
@@ -109,17 +113,19 @@ describe("前回の面談からの変化の帳票の入力", () => {
 });
 
 const bin = reportPdfBin();
-describe.skipIf(bin === null)("前回の面談からの変化の PDF", () => {
-  it("表紙に一言、表紙の次に章（主な数字・推移の図・変わったこと・担当FPから）、その後に前提条件と注意書き", () => {
+describe.skipIf(bin === null)("前回からの変化の PDF", () => {
+  it("表紙の次に章（見出し・一言・主な数字・推移の図・変わったこと・担当FPから）、その後に前提条件と注意書き。表紙には一言を出さない", () => {
     const bundle = reviewBundle({ message: "次回は1年後に見直しましょう。" });
     const input: ProposalInput = buildProposalInput(bundle);
     const res = renderAndExtract(bin as string, input, sampleFrame(bundle, input));
     const r = input.review!;
     const cover = normalize(res.pages[0] as string);
-    expect(cover).toContain(normalize("前回の面談からの変化"));
-    expect(cover).toContain(normalize(r.headline));
-    const page = normalize(res.pages[1] as string);
-    for (const s of ["主な数字の変化", "金融資産の残高の推移（前回と今回）", "前回から変わったこと", "担当FPのひとこと", "通信費と保険の見直しで下がりました", "担当FPから", "次回は1年後に見直しましょう。", "今の計算の仕組みと制度データで計算し直した"]) expect(page).toContain(normalize(s));
+    expect(cover).toContain(normalize("前回からの変化"));
+    expect(cover).not.toContain(normalize(r.headline));
+    // 章（表紙の次から、前提条件と注意書きの前まで）
+    const page = normalize(res.pages.slice(1).join("\n").split("前提条件と注意書き")[0] as string);
+    expect(page).toContain(normalize(r.headline));
+    for (const s of ["塗った所が、前回と今回の見通しの差です。", "主な数字の変化", "金融資産の残高の推移（前回と今回）", "前回から変わったこと", "担当FPのひとこと", "通信費と保険の見直しで下がりました", "担当FPから", "次回は1年後に見直しましょう。", "今の計算の仕組みと制度データで計算し直した"]) expect(page).toContain(normalize(s));
     for (const m of r.metrics) expect(page).toContain(normalize(m.change));
     expect(normalize(res.pages.join("\n"))).toContain(normalize("前提条件と注意書き"));
   });

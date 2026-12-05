@@ -48,7 +48,7 @@
   let compared = data.at("comparison", default: none)
 
   cover(data, brand: (office: frame.at("office", default: none), logo: logo, format: frame.at("logo", default: auto)))
-  // 前回の面談からの変化（0286）: 控えを選んだときだけ、表紙の次に
+  // 前回からの変化（0286）: 控えを選んだときだけ、表紙の次に
   if on("review") and data.at("review", default: none) != none { review(data) }
   assumptions(data, frame)
   if on("summary") { summary(data) }

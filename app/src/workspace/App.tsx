@@ -135,6 +135,7 @@ import { RecoveryPanel, type RecoveryMode } from "./store/RecoveryPanel.tsx";
 import { StoragePanel } from "./store/StoragePanel.tsx";
 import { BackupPanel } from "./store/BackupPanel.tsx";
 import { keepSnapshots, makeSnapshot, type Snapshot, type SnapshotDraft } from "./snapshots/snapshots.ts";
+import { keepReviewNotes, withReviewNotes, type ReviewNotes } from "./report/reviewNotes.ts";
 import { keepStatements, withLog } from "./statement/model.ts";
 import { AiDocumentBand, DocumentEntry, DocumentReview, withSamples, type DocChange } from "./documents/DocumentReview.tsx";
 import { keepDocuments, withDocumentLog } from "./documents/log.ts";
@@ -1960,7 +1961,7 @@ export function App() {
         const o = openedRef.current;
         if (o === null || dual.current === null) return;
         // 推定を入れ直してから、推定の元の印を付ける（事務所の推定の値から作った推定か。0111 の追記 2026-11-03）
-        const n = openedFrom(o.demo, withOfficeSources(withRefreshedEstimates(keepDocuments(keepStatements(keepSnapshots(next, o.wh), o.wh), o.wh)), o.wh));
+        const n = openedFrom(o.demo, withOfficeSources(withRefreshedEstimates(keepDocuments(keepStatements(keepReviewNotes(keepSnapshots(next, o.wh), o.wh), o.wh), o.wh)), o.wh));
         if (n === null) return;
         reqCache.current.clear();
         rawCache.current.clear();
@@ -1981,7 +1982,7 @@ export function App() {
     if (o === null) return;
     // 控えは元に戻す・やり直すの対象にしない（作った後は変えない）。今の控えを持ち越す。
     // Web のヒアリングの依頼の記録（鍵・受け取った答えと書類）も持ち越す（サーバーの状態と食い違わないように。0125）
-    const sw = keepDocuments(keepWebLog(keepStatements(keepSnapshots(s.wh, o.wh), o.wh), o.wh), o.wh);
+    const sw = keepDocuments(keepWebLog(keepStatements(keepReviewNotes(keepSnapshots(s.wh, o.wh), o.wh), o.wh), o.wh), o.wh);
     const n = sw === o.wh ? o : sw.request === o.wh.request ? { ...o, wh: sw } : openedFrom(o.demo, sw);
     if (n === null) return;
     reqCache.current.clear();
@@ -2015,6 +2016,14 @@ export function App() {
     const { snapshots: _old, ...rest } = o.wh;
     void _old;
     const n: Opened = { ...o, wh: list.length > 0 ? { ...rest, snapshots: list } : rest };
+    openedRef.current = n;
+    setOpened(n);
+  }, []);
+  /** 前回からの変化で FP が書いた文を変える（元に戻す・やり直すの対象にしない。控えと同じ。0286 の追記） */
+  const putReviewNotes = useCallback((notes: ReviewNotes | null) => {
+    const o = openedRef.current;
+    if (o === null) return;
+    const n: Opened = { ...o, wh: withReviewNotes(o.wh, notes) };
     openedRef.current = n;
     setOpened(n);
   }, []);
@@ -2112,7 +2121,7 @@ export function App() {
       history.track(() => {
         const o = openedRef.current;
         if (o === null) return;
-        const n = { ...o, wh: withOfficeSources(keepDocuments(keepStatements(keepSnapshots(next, o.wh), o.wh), o.wh), o.wh) };
+        const n = { ...o, wh: withOfficeSources(keepDocuments(keepStatements(keepReviewNotes(keepSnapshots(next, o.wh), o.wh), o.wh), o.wh), o.wh) };
         reqCache.current.clear();
         rawCache.current.clear();
         openedRef.current = n;
@@ -4075,6 +4084,7 @@ export function App() {
             onSnapshot={takeSnapshot}
             {...(initial.reportMode !== undefined && reviewPick === null ? { initialMode: initial.reportMode } : {})}
             initialReview={reviewPick}
+            onReviewNotes={putReviewNotes}
           />
         ) : tab === "balance" && opened !== null ? (
           bsPlans === null || bsPlans.length === 0 || band === null || model === null ? (

@@ -1,7 +1,6 @@
 // 1. 表紙　2. 前提条件と注意書き
 #import "../parts/format.typ": *
 #import "../parts/layout.typ": *
-#import "review.typ": review-headline
 
 /// 宛名欄の大きさ（表紙の部品が宣言する。0009 の3・9）
 #let addressee-size = (width: 110mm, height: 14mm)
@@ -76,15 +75,7 @@
     text(size: 11pt, fill: muted, data.basis.baseMonthLabel + "時点の試算")
     v(4pt)
     text(size: 26pt, weight: "bold", fill: ink, data.document.title)
-    // 前回の面談からの変化の一言（0286。章を載せるときだけ）
-    let rv = data.at("review", default: none)
-    if rv != none {
-      v(8mm)
-      review-headline(rv, size: 11.5pt)
-      v(10mm)
-    } else {
-      v(20mm)
-    }
+    v(20mm)
     addressee-field()
     v(20mm)
     cover-facts(data)
@@ -106,15 +97,7 @@
   text(size: 11pt, fill: muted, data.basis.baseMonthLabel + "時点の試算")
   v(4pt)
   text(size: 26pt, weight: "bold", fill: ink, data.document.title)
-  // 前回の面談からの変化の一言（0286。章を載せるときだけ）
-  let rv = data.at("review", default: none)
-  if rv != none {
-    v(10mm)
-    review-headline(rv)
-    v(14mm)
-  } else {
-    v(26mm)
-  }
+  v(26mm)
   // 宛名欄: 宛名は印刷・出力のときに重ねる（保存しない）
   addressee-field()
   v(30mm)

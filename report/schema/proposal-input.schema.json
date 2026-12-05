@@ -592,11 +592,12 @@
       }
     },
     "review": {
-      "description": "前回の面談からの変化（0286）: 前回の控えの現状の入力を今の計算の仕組みで計算し直した結果と、今の現状。良し悪しの印は持たず、変化は言葉で書く。控えを選ばない・章を外したときは null。省略は、この欄の前の版の入力",
+      "description": "前回からの変化（0286）: 前回の控えの現状の入力を今の計算の仕組みで計算し直した結果と、今の現状。良し悪しの印は持たず、変化は言葉で書く。控えを選ばない・章を外したときは null。省略は、この欄の前の版の入力",
       "type": ["object", "null"],
       "additionalProperties": false,
-      "required": ["previousOn", "previousBaseMonthLabel", "headline", "metrics", "years", "assets", "changes", "message"],
+      "required": ["title", "previousOn", "previousBaseMonthLabel", "headline", "metrics", "years", "assets", "changes", "message"],
       "properties": {
+        "title": {"description": "章の見出し（FP が変えられる。既定は「前回からの変化」）", "type": "string", "minLength": 1},
         "previousOn": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"},
         "previousBaseMonthLabel": {"type": "string"},
         "headline": {"type": "string"},

@@ -19,7 +19,7 @@ import { inputItems } from "../input/items.ts";
 import type { ContingencyPlan } from "../contingency/planData.ts";
 import type { Snapshot } from "../snapshots/snapshots.ts";
 import { withoutRemovedAssumptions } from "../surplus.ts";
-import type { ReviewChoice } from "./review.ts";
+import { DEFAULT_REVIEW_TITLE, type ReviewChoice } from "./review.ts";
 import { hasAdvisoryFee } from "../levers.ts";
 import { CURRENT } from "../plans/band.ts";
 import type { Catalog } from "../plans/items.ts";
@@ -61,7 +61,7 @@ export interface ReportChoice {
   bsColumns?: readonly BsColumn[] | null;
   /** お金の3つの分け方の何か月分・何年先まで・呼び方（資産と負債のタブの表示の設定。省略は既定。0032） */
   moneyThree?: MoneyThreeSettings;
-  /** 前回の面談からの変化（0286）: 比較する控え・載せる入力の変化とひとこと・表紙の一言・担当FPから。省略・null は載せない */
+  /** 前回からの変化（0286）: 比較する控え・載せる入力の変化とひとこと・表紙の一言・担当FPから。省略・null は載せない */
   review?: ReviewChoice | null;
 }
 
@@ -115,7 +115,7 @@ function stepOrder(values: Values, cat: Catalog): string[] {
 /** 提案書に要る計算の要求と、結果から材料を組み立てる関数 */
 export function planReport(ctx: ReportContext, choice: ReportChoice): Plan {
   const { wh, catalog: cat } = ctx;
-  // 提案のプランを選ばずに作れるのは、前回の面談からの変化だけの資料（帯にプランが無い見直しの面談。0286）
+  // 提案のプランを選ばずに作れるのは、前回からの変化だけの資料（帯にプランが無い見直しの面談。0286）
   const reviewOnly = isReviewOnly(choice);
   if (choice.proposal === CURRENT && !reviewOnly) throw new Error("E_REPORT_NO_PROPOSAL");
   const on = new Set(choice.chapters);
@@ -157,7 +157,7 @@ export function planReport(ctx: ReportContext, choice: ReportChoice): Plan {
     if (p !== null) requests.protection = p;
   }
 
-  // 前回の面談からの変化（0286）: 前回の控えの現状の入力を今の計算の仕組みで計算し直す。必要保障額は前回と今の現状のそれぞれの前提で
+  // 前回からの変化（0286）: 前回の控えの現状の入力を今の計算の仕組みで計算し直す。必要保障額は前回と今の現状のそれぞれの前提で
   const rv = on.has("review") ? (choice.review ?? null) : null;
   if (rv !== null) {
     const r = reviewRequests(wh, rv.snapshot);
@@ -221,7 +221,7 @@ export function planReport(ctx: ReportContext, choice: ReportChoice): Plan {
     };
     const proposalRun = run("proposal");
     const b: ProposalBundle = {
-      document: { ...(reviewOnly ? { title: REVIEW_TITLE } : {}), issuedOn: choice.issuedOn, preparedBy: choice.preparedBy.trim() === "" ? null : choice.preparedBy.trim() },
+      document: { ...(reviewOnly ? { title: reviewTitle(choice.review) } : {}), issuedOn: choice.issuedOn, preparedBy: choice.preparedBy.trim() === "" ? null : choice.preparedBy.trim() },
       current: run("current"),
       proposal: proposalRun,
       targetAge: choice.targetAge,
@@ -249,6 +249,7 @@ export function planReport(ctx: ReportContext, choice: ReportChoice): Plan {
     if (requests.protection !== undefined) b.protection = run("protection");
     if (rv !== null) {
       b.review = {
+        title: reviewTitle(rv),
         previous: run("reviewPrevious"),
         previousOn: rv.snapshot.createdAt.slice(0, 10),
         ...(requests.reviewProtectionNow !== undefined ? { protection: { previous: run("reviewProtectionPrevious"), now: run("reviewProtectionNow") } } : {}),
@@ -299,10 +300,13 @@ export function planReport(ctx: ReportContext, choice: ReportChoice): Plan {
   return { requests, bundle };
 }
 
-/** 前回の面談からの変化だけの資料の題（表紙の題） */
-export const REVIEW_TITLE = "前回の面談からの変化";
+/** 前回からの変化の章の見出し（FP が書いた見出し。空なら既定）。この章だけの資料では表紙の題にも使う */
+export function reviewTitle(rv: ReviewChoice | null | undefined): string {
+  const t = rv?.title.trim() ?? "";
+  return t === "" ? DEFAULT_REVIEW_TITLE : t;
+}
 
-/** 前回の面談からの変化だけの資料か（外せない章のほかに選んだ章が、前回の面談からの変化だけ。控えを選んでいるとき） */
+/** 前回からの変化だけの資料か（外せない章のほかに選んだ章が、前回からの変化だけ。控えを選んでいるとき） */
 export function isReviewOnly(choice: ReportChoice): boolean {
   if (choice.review == null || !choice.chapters.includes("review")) return false;
   const fixed = new Set(CHAPTERS.filter((c) => c.fixed).map((c) => c.id));
@@ -311,7 +315,7 @@ export function isReviewOnly(choice: ReportChoice): boolean {
 
 /**
  * 必要保障額の計算の要求（万一のタブの必要保障額と同じ: 大人をまとめて1つの要求、遺族の前提と出し方はその前提）。大人がいなければ null。
- * 提案書の万一のとき（提案のプランの前提）と、前回の面談からの変化（前回の控えと今の現状の前提。0286）で使う
+ * 提案書の万一のとき（提案のプランの前提）と、前回からの変化（前回の控えと今の現状の前提。0286）で使う
  */
 export function protectionRequest(req: EngineRequest, premise: ContingencyPlan): EngineRequest | null {
   const grown = adults(req.input.household).map((a) => a.member.id);
@@ -325,7 +329,7 @@ export function protectionRequest(req: EngineRequest, premise: ContingencyPlan):
 }
 
 /**
- * 前回の面談からの変化の計算の要求（0286）: 前回は控えの現状の入力（今の版で外した前提は外す。面談の準備の「前回から変わったこと」と同じ）、
+ * 前回からの変化の計算の要求（0286）: 前回は控えの現状の入力（今の版で外した前提は外す。面談の準備の「前回から変わったこと」と同じ）、
  * 必要保障額は前回と今の現状の両方で死亡の想定が作れるときだけ
  */
 export function reviewRequests(wh: WorkingHousehold, snap: Snapshot): { previous: EngineRequest; protection: { previous: EngineRequest; now: EngineRequest } | null } {

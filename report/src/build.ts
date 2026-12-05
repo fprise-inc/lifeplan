@@ -1712,7 +1712,10 @@ function rental(ctx: Ctx): RentalView | null {
   return { pointYear, properties, total };
 }
 
-// ---- 前回の面談からの変化（0286） ----
+// ---- 前回からの変化（0286） ----
+
+/** 章の見出しの既定 */
+export const DEFAULT_REVIEW_TITLE = "前回からの変化";
 
 /** 1つの計算の主な数字（前回・今回のそれぞれの表の年で読む） */
 interface ReviewFigures {
@@ -1856,7 +1859,7 @@ function review(ctx: Ctx): ReviewView | null {
   const years = ctx.years.filter((y) => prevYears.has(y));
   const fa = financialOf(prev.result);
   const fb = financialOf(now.result);
-  // 表紙の一言: FP が書いた文があればそれ。無ければ、資金が尽きるかの変化 → 尽きる年齢の変化 → 目標の年齢の金融資産の変化
+  // 章の頭の一言: FP が書いた文があればそれ。無ければ、資金が尽きるかの変化 → 尽きる年齢の変化 → 目標の年齢の金融資産の変化
   let headline = rv.headline?.trim() ?? "";
   if (headline === "") {
     if (a.depletion !== null && b.depletion === null) headline = `前回は${da ?? a.depletion}歳で資金が尽きる見通しでしたが、今回は尽きない見通しになりました。`;
@@ -1871,7 +1874,9 @@ function review(ctx: Ctx): ReviewView | null {
       headline = v === 0 ? `${what}は、前回とほぼ変わりません（${manRound(b.target.amount)}）。` : `${what}が、前回より${group(v)}万円${d > 0 ? "増えました" : "減りました"}（${manRound(a.target.amount)} → ${manRound(b.target.amount)}）。`;
     }
   }
+  const title = rv.title?.trim() ?? "";
   return {
+    title: title === "" ? DEFAULT_REVIEW_TITLE : title,
     previousOn: rv.previousOn,
     previousBaseMonthLabel: monthLabel(prev.request.input.baseMonth),
     headline,
