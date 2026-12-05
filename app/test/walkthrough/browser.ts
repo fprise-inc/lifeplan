@@ -34,8 +34,13 @@ export interface Session {
   close(): Promise<void>;
 }
 
+export interface StartOptions {
+  /** 画面の読み込みより前にページへ入れる式（手助けの関数 __wt の後に入れる。画面の速さの計測の測り役が使う） */
+  initScripts?: readonly string[];
+}
+
 /** 開発用のサーバーとブラウザを起こし、アプリの画面を開いたページを返す */
-export async function start(): Promise<Session> {
+export async function start(opts: StartOptions = {}): Promise<Session> {
   const exe = browserPath();
   if (exe === null) throw new Error("見えないブラウザが見つかりません（HEADLESS_BROWSER で場所を渡せます）");
   // 開発用のサーバー: 設定は vite.config.ts のまま、ポートだけ空いている物にする（port 0）
@@ -58,7 +63,7 @@ export async function start(): Promise<Session> {
   try {
     browser = await launchHeadless(exe, ["--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-component-update", "--disable-sync", "--lang=ja", ...(process.env.CI !== undefined ? ["--no-sandbox"] : []), "about:blank"], { prefix: "financia-walkthrough-" });
     cdp = await connect(browser.wsUrl);
-    const page = await openPage(cdp, url);
+    const page = await openPage(cdp, url, opts.initScripts ?? []);
     return {
       url,
       page,
@@ -277,6 +282,31 @@ export class Page {
     await this.cdp.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length }, this.session);
   }
 
+  /**
+   * 画面の処理（JavaScript・描画の段取り）を何倍か遅くする（1 で元に戻す）。遅い PC 相当の速さの計測（test/speed）が、測る間だけかける。
+   * 遅くなるのはこのページの主スレッドだけ（ブラウザの本体・GPU の側は遅くならない）
+   */
+  async cpuSlowdown(rate: number): Promise<void> {
+    await this.cdp.send("Emulation.setCPUThrottlingRate", { rate }, this.session);
+  }
+
+  /**
+   * マウスの出来事を1つだけ送る（押したまま動かす＝スライダーをつまんで動かす、のように、押す・動かす・離すを分けて送るとき）。
+   * 送った後に画面が落ち着くのは待たない（待ち方は呼ぶ側が決める）
+   */
+  async mouse(type: "mouseMoved" | "mousePressed" | "mouseReleased", x: number, y: number): Promise<void> {
+    // 動かしている間は、押したまま（buttons: 1）かどうかを呼ぶ側の順番で決める: 押した後から離すまでの mouseMoved は押したまま
+    if (type === "mousePressed") this.mouseDown = true;
+    await this.cdp.send("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" && !this.mouseDown ? "none" : "left", buttons: this.mouseDown && type !== "mouseReleased" ? 1 : 0, clickCount: type === "mouseMoved" ? 0 : 1 }, this.session);
+    if (type === "mouseReleased") this.mouseDown = false;
+  }
+  private mouseDown = false;
+
+  /** ブラウザの名前と版（例 "Chrome/158.0.8127.108"。見えないブラウザは "HeadlessChrome/…"） */
+  async browserVersion(): Promise<string> {
+    return (await this.cdp.send<{ product: string }>("Browser.getVersion")).product;
+  }
+
   /** 開いているパネルの文字 */
   panelText(): Promise<string> {
     return this.eval<string>("return w.panelText()");
@@ -321,7 +351,7 @@ export class Page {
   }
 }
 
-async function openPage(cdp: Cdp, url: string): Promise<Page> {
+async function openPage(cdp: Cdp, url: string, initScripts: readonly string[]): Promise<Page> {
   const { targetId } = await cdp.send<{ targetId: string }>("Target.createTarget", { url: "about:blank" });
   const { sessionId } = await cdp.send<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true });
   const page = await Page.create(cdp, sessionId);
@@ -332,6 +362,7 @@ async function openPage(cdp: Cdp, url: string): Promise<Page> {
   const slow = Number(process.env.WALKTHROUGH_CPU_SLOWDOWN ?? "1");
   if (slow > 1) await cdp.send("Emulation.setCPUThrottlingRate", { rate: slow }, sessionId);
   await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: PAGE_HELPERS }, sessionId);
+  for (const source of initScripts) await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source }, sessionId);
   await cdp.send("Page.navigate", { url }, sessionId);
   // 画面が出て（上の帯の世帯の名前のボタンか、初めての起動の問い）、読み込みが壊れていないことを待つ。出ない・壊れたら1回だけ読み直す
   // （初めの依存のまとめ〔Vite〕で時間がかかる・開いた後にまとめ直して古い部品を読むことがある）

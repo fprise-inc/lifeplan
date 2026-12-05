@@ -30,3 +30,4 @@ FP（ファイナンシャルプランナー）向けの無料ライフプラン
 - 答え合わせ（検証 L2）: `engine/` で `npm run l2`（公式の計算例との一致の合格率）
 - 一致テスト: `cargo build --release` の後、`engine/` で `npm run parity`（Node・quickjs-ng・JavaScriptCore（Bun があれば）で同じ入力から同じ結果になることを SHA-256 で確かめる。`-- --jsc` で Bun を必須にする）。まとめて計算（`runBatch`）の結果も比べる
 - 速さの計測: `cargo build --release` の後、`engine/` で `npm run bench`（100年分のモデル世帯の5案×4想定を Node・JavaScriptCore・quickjs-ng で測り、時間・部品の呼び出しの回数・命令の数を目標と前の値（`engine/bench/baseline.json`）と表にする。CI では手で起動したときと毎晩、前の値は直近の毎晩の計測の中央値。0005 の追記）
+- 画面の速さの計測（遅い PC 相当。0290）: `engine/` で `npm run build` の後、`app/` で `npm run check:speed`（見えないブラウザで開いた実際の画面で、CPU を 1・2・4・6倍遅くして、対策のスライダーの1刻みと入力のパネルの保存の後を測り、目標と並べた表を出す。結果は `app/dist-speed/`。時間では落とさない。倍率は `SPEED_RATES=1,4` のように変えられる。ブラウザの場所は環境変数 `HEADLESS_BROWSER`。CI では手で起動したときと毎晩、表が実行の要約に出る）

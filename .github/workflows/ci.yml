@@ -516,6 +516,41 @@ jobs:
       - name: 両方の OS の時間の比をそろえる
         run: node --disable-warning=ExperimentalWarning engine/scripts/bench-check-os.ts bench/bench-ubuntu-latest/result.json bench/bench-macos-latest/result.json
 
+  # 画面の速さ（遅い PC 相当。0290）: 見えないブラウザで開いた実際の画面で、CPU を 1・2・4・6倍遅くして、対策のスライダーの1刻みと
+  # 入力のパネルの保存の後の時間を測り、表を実行の要約に、数字を成果物に出す。数字を出すだけで、時間では落とさない。
+  # 画面を動かせなかったときも、ほかの検査の結果は変えない（continue-on-error）。手で起動したときと毎晩だけ
+  screen-speed:
+    needs: [engine, changes]
+    if: needs.changes.outputs.heavy == 'true'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: engine-dist
+          path: engine/dist
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+      - name: 画面の速さを測る（表は実行の要約に出る）
+        env:
+          SPEED_OUT: ${{ runner.temp }}/screen-speed
+        run: npm run check:speed
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screen-speed
+          path: ${{ runner.temp }}/screen-speed
+          if-no-files-found: warn
+
   # OS をまたいでも同じハッシュになること
   parity-across-os:
     needs: [host, changes]
