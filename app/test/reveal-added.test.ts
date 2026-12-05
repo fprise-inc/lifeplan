@@ -118,7 +118,7 @@ describe("「＋」で足す所すべてに入れる", () => {
     expect(sv).toContain("data-reveal-item");
     expect(src("workspace/plans/ItemControls.tsx")).toContain("revealAdded(e.currentTarget);\n                  onPick(it.key);");
     expect(src("workspace/office/FeePage.tsx")).toContain("revealAdded(e.currentTarget);\n                onFee(");
-    expect(src("workspace/store/HouseholdPanel.tsx")).toContain("revealAdded(e.currentTarget);\n            setRows(");
+    expect(src("workspace/store/HouseholdPanel.tsx")).toContain("revealAdded(e.currentTarget);\n            change(");
     expect(src("presentation/BalanceTab.tsx")).toContain("revealAdded(e.currentTarget);\n                add();");
     expect(REVEAL_ITEMS).toBe(".in-section, .in-group, tr, li, [data-reveal-item]");
   });
