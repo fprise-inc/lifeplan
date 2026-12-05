@@ -20,7 +20,11 @@ const basicAt = (req: Req, who: string, ym: string) => call<PensionOutput>(req, 
 const premiums = (req: Req, who: string, formula: string) => call<PremiumOutput>(req, "socialInsurance.nationalPension", { member: who, fromYear: 2026 }).flows.filter((f) => f.formula === formula);
 const ADD = "socialInsurance.nationalPension.additional";
 
-/** 自営業の本人 A（1976年5月生まれ・2026年4月に49歳）。ap は付加年金の欄、claim は受け取りの始まり、o.fund は国民年金基金の掛金 */
+/**
+ * 自営業の本人 A（1976年5月生まれ・2026年4月に49歳）。ap は付加年金の欄、claim は受け取りの始まり、o.fund は国民年金基金の掛金。
+ * 記録は50歳未満の定期便（月数から老齢基礎年金を計算する。recordKind を渡せばその型で、老齢基礎年金の額 780,000円をそのまま使う）。
+ * 額をそのまま使う記録（50歳以上の定期便・見込額だけ）のこれまでの月数は blank-input-readings.test.ts
+ */
 function selfEmployed(o: { ap?: Obj; claim?: string; fund?: { from: string; to: string | null }; recordKind?: string; birth?: string; end?: number } = {}): Req {
   const req = household({
     baseMonth: "2026-04",
@@ -33,9 +37,9 @@ function selfEmployed(o: { ap?: Obj; claim?: string; fund?: { from: string; to: 
     {
       id: uid("ap.rec"),
       member: A,
-      kind: o.recordKind ?? "projection",
+      kind: o.recordKind ?? "statementUnder50",
       asOf: "2026-04",
-      amounts: { basic: box(780000), employee: box(0) },
+      ...(o.recordKind === undefined ? { months: { basic: 312, employee: 0 }, amounts: { basic: box(507000), employee: box(0) } } : { amounts: { basic: box(780000), employee: box(0) } }),
       ...(o.claim !== undefined ? { claim: { basic: at(o.claim), employee: at(o.claim) } } : {}),
     },
   ];

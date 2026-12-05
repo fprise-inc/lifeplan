@@ -13,7 +13,25 @@
 //   分とみなす。一時金は計算基準月に受け取る。年金・併用は、計算基準月より前の回（併用の一時金を含む）を受け取り済みとし、残りの回を
 //   年金（start は計算基準月以後の最初の回の月、annuityYears は残りの回数）で受け取る。知らせ N_ASSUMED（ideco.payoutStartBeforeBase）。
 //   前は受け取りの月が計算基準月より前の年を飛ばしたので、一時金は受け取らずに残高が残り、年金は計算基準月から全部の回数を数え直していた
-import { addMonths, bracketFor, defineComponent, formatYm, parseYm, yen, type AccountInput, type MonthIndex } from "../../sdk/index.ts";
+// - 改訂5: 加入の始まり（enrolledSince）も計算基準月より前の積立も無く、残高がある器は、加入の始まりを推定する（SDK の estimatedEnrollmentStart:
+//   20歳に達した月と働き始めの遅い方。制度の始まり〔iDeCo 2002年1月・企業型DC 2001年10月〕より前にしない）。受け取りを始められる月と
+//   serviceBeforeBase に使い、serviceKnown は true。知らせ N_ASSUMED（ideco.enrolledSinceEstimated）。前は計算基準月から加入とみなしたので、
+//   残高だけを入れた世帯で受け取りが遅れ（60歳の時点の通算加入者等期間が短い）、一時金の勤続年数が数年になって退職所得の税が大きく出た。
+//   残高が無い器（これから始める）は今までどおり（計算基準月か最初の積立から。serviceKnown は false）
+import {
+  DC_SCHEME_START,
+  ENROLLMENT_ESTIMATE_READS,
+  addMonths,
+  boxValue,
+  bracketFor,
+  defineComponent,
+  estimatedEnrollmentStart,
+  formatYm,
+  parseYm,
+  yen,
+  type AccountInput,
+  type MonthIndex,
+} from "../../sdk/index.ts";
 
 const P = { earliest: "ideco.payout.earliestAge", byMonths: "ideco.payout.startAgeByMonths", latest: "ideco.payout.latestAge" };
 /** 60歳以後に加入したときに受け取りを始められるまでの月数（加入から5年） */
@@ -31,7 +49,7 @@ export interface IdecoPayoutPlan {
   readonly enrolledMonths: number;
   /** 計算基準月より前に掛金を払っていたとみなす期間（年月の範囲。両端を含む。月の昇順で重ならない） */
   readonly serviceBeforeBase: readonly { readonly from: string; readonly to: string }[];
-  /** 加入の始まりか、計算基準月より前の積立が入っているか */
+  /** 加入の始まりか、計算基準月より前の積立が入っているか（加入の始まりを推定した器も true。改訂5） */
   readonly serviceKnown: boolean;
 }
 
@@ -51,11 +69,11 @@ export default defineComponent<{ member: string }, { accounts: IdecoPayoutPlan[]
   id: "account.idecoPayout",
   title: "iDeCo・企業型DCの受け取りの始まり",
   contract: "1.1",
-  revision: 4,
+  revision: 5,
   requires: { "account.dcList": ">=1 <2" },
   params: Object.values(P),
-  reads: ["account.kind", "account.owner", "account.contributions", "account.enrolledSince", "account.withdrawalLockedUntil", "account.payout"],
-  memberScope: ["account"],
+  reads: ["account.kind", "account.owner", "account.contributions", "account.enrolledSince", "account.withdrawalLockedUntil", "account.payout", "account.marketValue", ...ENROLLMENT_ESTIMATE_READS],
+  memberScope: ["account", "employment"],
   input: "member.input",
   output: "account.idecoPayout.output",
   compute(input, ctx) {
@@ -71,6 +89,16 @@ export default defineComponent<{ member: string }, { accounts: IdecoPayoutPlan[]
       const a = ctx.get<AccountInput>("account", id);
       let since: MonthIndex = a.enrolledSince !== undefined ? parseYm(a.enrolledSince) : base;
       if (a.enrolledSince === undefined) for (const c of a.contributions) if (ctx.time.resolve(c.from) < since) since = ctx.time.resolve(c.from);
+      // 加入の始まりも計算基準月より前の積立も無く、残高がある器: 加入の始まりを推定する（改訂5）
+      let estimated = false;
+      if (a.enrolledSince === undefined && since >= base && (boxValue(a.marketValue) ?? 0) > 0) {
+        const guess = estimatedEnrollmentStart(ctx, member, base, a.kind === "corporateDc" ? DC_SCHEME_START.corporateDc : DC_SCHEME_START.ideco);
+        if (guess !== null) {
+          since = guess;
+          estimated = true;
+          ctx.notice("N_ASSUMED", ["ideco.enrolledSinceEstimated", a.id]);
+        }
+      }
       let earliest: MonthIndex;
       let enrolledMonths: number;
       if (since >= age60) {
@@ -135,7 +163,7 @@ export default defineComponent<{ member: string }, { accounts: IdecoPayoutPlan[]
         lumpShare: planMethod === "mixed" ? (a.payout?.lumpShare ?? "0.5") : null,
         enrolledMonths,
         serviceBeforeBase,
-        serviceKnown: a.enrolledSince !== undefined || past.length > 0,
+        serviceKnown: a.enrolledSince !== undefined || past.length > 0 || estimated,
       });
     }
     return { accounts: out };

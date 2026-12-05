@@ -132,6 +132,49 @@ export function stopMonth(h: Household, age: number | null): string | null {
 /** 前から積み立てている始まりを書く器（掛金が所得控除になる。計算基準月より前のその年の掛金も控除に数える。0277） */
 const PAST_START_KINDS: ReadonlySet<string> = new Set(["ideco", "corporateDc", "smallBusinessMutualAid"]);
 
+/** 確定拠出年金の制度の始まり（エンジンの DC_SCHEME_START と同じ: 企業型は2001年10月、個人型〔iDeCo〕は2002年1月） */
+const DC_SCHEME_START: Readonly<Record<string, string>> = { corporateDc: "2001-10", ideco: "2002-01" };
+/** 加入した年月の欄の、推定の根拠の文（「推定」の印の吹き出しに出す） */
+export const ENROLLED_ESTIMATE_BASIS = "加入した年月が空欄なので、20歳と働き始めの遅い方（確定拠出年金は制度の始まりより前にしません）から加入していたものとして計算しています。実際の加入がこれより後なら、税が増えます";
+
+/**
+ * 加入の始まりの推定（空欄で残高がある iDeCo・企業型DC・小規模企業共済。エンジンの estimatedEnrollmentStart と、それを使う部品と同じ決め方）:
+ * 20歳に達した月と、働き始め（その人の最初の働き方の期間の始まり。働いていない・休業中の期間は除く。無ければ20歳に達した月）の遅い方。
+ * 確定拠出年金は制度の始まりより前にしない。推定しない器は null: 加入した年月を入れた・残高が無い・計算基準月（共済は残高の時点）より前の積立がある・
+ * 推定がその月より前にならない。小規模企業共済は、一括（併用の一括）で受け取る器だけ（勤続期間は一括の退職所得にだけ使う）
+ */
+export function enrolledEstimate(h: Household, base: string, a: Account): string | null {
+  const since = (a as { enrolledSince?: string }).enrolledSince;
+  if (!PAST_START_KINDS.has(a.kind) || since !== undefined) return null;
+  // 残高（値の箱。分からない〔unknown〕は代わりの値。エンジンの boxValue と同じ読み方）
+  type Box = { value?: number | null; state?: string; substitute?: Box };
+  const read = (b: Box | undefined): number => (b === undefined ? 0 : b.state === "confirmed" || b.state === "estimated" ? (b.value ?? 0) : b.state === "unknown" ? read(b.substitute) : 0);
+  const balance = read(a.marketValue as Box | undefined);
+  if (balance <= 0) return null;
+  const mutual = a.kind === "smallBusinessMutualAid";
+  if (mutual && (a.payout === undefined || a.payout.method === "annuity")) return null;
+  const limit = mutual ? (a.asOf ?? base) : base;
+  // 計算基準月（共済は残高の時点）より前の積立がある器は、その月から数える（推定しない）
+  for (const c of a.contributions ?? []) {
+    if (mutual && !(c.monthly > 0)) continue;
+    const f = resolveTimepoint(h, c.from);
+    if (f !== null && f < limit) return null;
+  }
+  const owner = h.members.find((m) => m.id === a.owner);
+  if (owner === undefined) return null;
+  let start = ageReachedMonth(owner, 20);
+  let first: string | null = null;
+  for (const p of h.employmentPeriods ?? []) {
+    if (p.member !== owner.id || p.type === "unemployed" || p.type === "leave") continue;
+    const f = resolveTimepoint(h, p.from);
+    if (f !== null && (first === null || f < first)) first = f;
+  }
+  if (first !== null && first > start) start = first;
+  const floor = DC_SCHEME_START[a.kind];
+  if (floor !== undefined && floor > start) start = floor;
+  return start < limit ? start : null;
+}
+
 /**
  * 最初の期間の始まりの月（0277）: 計算基準月。ただし、入れてある最初の積立の始まりが計算基準月より前なら、その月のまま（前から積み立てている。
  * 前は書き戻すたびに計算基準月に変わった）。iDeCo・企業型DC・小規模企業共済で、入れてある始まりが無いか計算基準月からのときは、

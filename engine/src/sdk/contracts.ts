@@ -721,7 +721,7 @@ export interface IdecoPayoutPlanOutput {
     readonly enrolledMonths: number;
     /** 計算基準月より前に掛金を払っていたとみなす期間（約束 1.1 で足した。無ければ空とみなす） */
     readonly serviceBeforeBase?: readonly { readonly from: string; readonly to: string }[];
-    /** 加入の始まりか、計算基準月より前の積立が入っているか（約束 1.1 で足した） */
+    /** 加入の始まりか、計算基準月より前の積立が入っているか（約束 1.1 で足した）。加入の始まりを推定した器（残高があり、どちらも無い）も true */
     readonly serviceKnown?: boolean;
   }[];
 }

@@ -44,6 +44,43 @@ export const OUTSIDE_KINDS: Option[] = [
   { value: "other", label: "その他の家族" },
 ];
 
+/** 世帯の外の子の「誰の家族か」の「お二人の」（夫婦の両方の子。構成員の ID でない印。世帯には、誰の家族か＝本人と、親子の関係2つで書く） */
+export const OF_BOTH = "both";
+
+/**
+ * 世帯の外の子が誰の子か（相続税の目安の数え方と同じ読み方: 親子の関係 parentOf か、誰の家族か outside.of〔省略は本人〕のどちらかでその人の子）。
+ * 夫婦の両方の子なら OF_BOTH、片方だけならその人の ID
+ */
+export function outsideChildOf(h: Household, child: Member, self: Member, spouse: Member): string {
+  const rel = (p: Member) => (h.relations ?? []).some((r) => r.type === "parentOf" && r.parent === p.id && r.child === child.id);
+  const of = child.outside?.of ?? self.id;
+  const mine = rel(self) || of === self.id;
+  const theirs = rel(spouse) || of === spouse.id;
+  return mine && theirs ? OF_BOTH : theirs ? spouse.id : self.id;
+}
+
+/**
+ * 世帯の外の子の「誰の家族か」を書く: 誰の家族か（outside.of。お二人の子は本人）と、本人・配偶者との親子の関係（parentOf）を、選んだ人だけにそろえる。
+ * 片方だけの子は、もう一人の相続人に数えない（前の結婚の子。民法887条1項）。ほかの人との親子の関係は変えない
+ */
+export function setOutsideChildOf(h: Household, childId: string, selfId: string, spouseId: string, v: string, id: () => string = newId): void {
+  const x = h.members.find((y) => y.id === childId);
+  if (x?.outside === undefined) return;
+  const parents = v === OF_BOTH ? [selfId, spouseId] : v === spouseId ? [spouseId] : [selfId];
+  x.outside.of = parents[0] as string;
+  const rels = (h.relations ??= []);
+  for (let i = rels.length - 1; i >= 0; i--) {
+    const r = rels[i];
+    if (r !== undefined && r.type === "parentOf" && r.child === childId && (r.parent === selfId || r.parent === spouseId) && !parents.includes(r.parent)) rels.splice(i, 1);
+  }
+  // 足す関係には ID を振る（プランで直したときに、関係を足した・外したことが差分になる。世帯の中の子の関係と同じ）
+  for (const p of parents) if (!rels.some((r) => r.type === "parentOf" && r.parent === p && r.child === childId)) rels.push({ id: id(), type: "parentOf", parent: p, child: childId });
+}
+
+/** 世帯の外の子の「誰の家族か」の説明 */
+export const OUTSIDE_CHILD_OF_HELP =
+  "お二人の子なら「お二人の」、前の結婚の子なら「ご本人の」か「配偶者の」を選びます。相続人の数え方と贈与税の特例に使います。片方だけの子は、もう一人の相続人に数えません（養子縁組をした子は「お二人の」）";
+
 /** 見せるだけの1行（このカードの中の説明。当て先も入力項目ID も持たない）。長い説明は help（「?」の中） */
 function infoLine(key: string, label: string, value: string, note: string, help?: string): FieldDef {
   return field({ key: `ro/${key}`, item: null, label, level: "detail", kind: "text", readOnly: note, ...(help !== undefined ? { help } : {}), get: () => ({ value }), set: (w) => w });
@@ -204,7 +241,32 @@ export function outsideGroup(wh: WorkingHousehold, m: Member): GroupDef {
     }),
     onMember(m.id, plain({ key: `${k}/kind`, item: "member.kind", label: "続柄", level: "detail", kind: "select", options: OUTSIDE_KINDS, structural: true, find, path: ["kind"] })),
   ];
-  if (m.outside !== undefined && self !== undefined && spouse !== undefined)
+  // 世帯の外の子は「お二人の」（夫婦の両方の子）も選べる。足したときの既定は「お二人の」（独立した子。前は本人だけの子として入り、配偶者の相続人に入らなかった）
+  if (m.outside !== undefined && self !== undefined && spouse !== undefined && m.kind === "child")
+    fields.push(
+      onMember(m.id, field({
+        key: `${k}/outside/of`,
+        item: "member.outside",
+        label: "誰の家族か",
+        level: "simple",
+        kind: "select",
+        options: [
+          { value: OF_BOTH, label: "お二人の" },
+          { value: self.id, label: "ご本人の" },
+          { value: spouse.id, label: "配偶者の" },
+        ],
+        optional: true,
+        help: OUTSIDE_CHILD_OF_HELP,
+        get: (w) => {
+          const hh = w.request.input.household;
+          const x = hh.members.find((y) => y.id === m.id);
+          const v = x === undefined ? self.id : outsideChildOf(hh, x, self, spouse);
+          return { value: v, ...(v === OF_BOTH ? { implicit: true } : {}) };
+        },
+        set: (w, v) => mutate(w, (hh) => setOutsideChildOf(hh, m.id, self.id, spouse.id, v === null ? OF_BOTH : String(v))),
+      }), ["of"]),
+    );
+  else if (m.outside !== undefined && self !== undefined && spouse !== undefined)
     fields.push(
       onMember(m.id, plain({
         key: `${k}/outside/of`,
@@ -398,12 +460,14 @@ function periodFields(m: Member, fields: FieldDef[], actions: ActionDef[], cohab
 
 /**
  * 世帯の外の家族を足す: 親・祖父母は家族のカードと同じ足し方（世帯の外の印・仮の生年月）で、亡くなる見込みは平均余命の推定。
- * 親のお金の欄は作らない（区画Dの「この人のお金が持つかを見る」で開く。空の欄があると未入力の警告が出るため）
+ * 親のお金の欄は作らない（区画Dの「この人のお金が持つかを見る」で開く。空の欄があると未入力の警告が出るため）。
+ * 子（離れて暮らす子）は、配偶者がいればお二人の子（親子の関係を夫婦の両方に書く。世帯の中の子と同じ）。誰の家族か（o.of）を渡したときはその人だけの子
  */
 export function addOutside(wh: WorkingHousehold, kind: "parent" | "grandparent" | "sibling" | "child" | "grandchild", o: { of?: string; sex?: "male" | "female"; birthYear?: number; id?: () => string } = {}): WorkingHousehold {
   const h0 = wh.request.input.household;
   const before = new Set(h0.members.map((m) => m.id));
   const self = h0.members.find((m) => m.kind === "self");
+  const spouse = h0.members.find((m) => m.kind === "spouse" && m.outside === undefined);
   let next: WorkingHousehold;
   if (kind === "parent" || kind === "grandparent") next = addMember(wh, kind, o.id ?? newId);
   else {
@@ -414,7 +478,11 @@ export function addOutside(wh: WorkingHousehold, kind: "parent" | "grandparent" 
     const m: Member = { id, kind, birth: { birthYearMonth: `${String(year)}-04`, bornOnFirst: false }, sex: "male", joins: null, leaves: null, expected: false, outside: { ...(self !== undefined ? { of: self.id } : {}), periods: [] } };
     next = mutate(wh, (h) => {
       h.members.push(m);
-      if (kind === "child" && self !== undefined) (h.relations ??= []).push({ type: "parentOf", parent: self.id, child: id });
+      if (kind === "child" && self !== undefined) {
+        const parents = o.of !== undefined ? [o.of] : spouse !== undefined ? [self.id, spouse.id] : [self.id];
+        // 関係に ID を振る（プランで足したときに、親子の関係も差分になる。世帯の中の子の関係と同じ）
+        for (const p of parents) (h.relations ??= []).push({ id: (o.id ?? newId)(), type: "parentOf", parent: p, child: id });
+      }
     });
     next = { ...next, assumed: { ...next.assumed, [`family/${id}/birth`]: "仮の値" } };
   }
@@ -487,7 +555,7 @@ const addOutsideActions = (wh: WorkingHousehold): ActionDef[] => {
     ...parentAddActions(wh, "care"),
     { key: "family/add/grandparent", label: "＋ 祖父母", level: "detail", run: (w) => addOutside(w, "grandparent") },
     { key: "care/add/sibling", label: "＋ 兄弟姉妹", level: "detail", run: (w) => addOutside(w, "sibling") },
-    { key: "care/add/child", label: "＋ 離れて暮らす子・前の結婚の子", level: "detail", run: (w) => addOutside(w, "child") },
+    { key: "care/add/child", label: "＋ 離れて暮らす子・前の結婚の子", level: "detail", help: "独立した子・前の結婚の子など、家計が別の子です。配偶者がいる世帯では、お二人の子として足します。前の結婚の子は「誰の家族か」で「ご本人の」か「配偶者の」を選びます", run: (w) => addOutside(w, "child") },
     // 孫は、あげる贈与の相手として相続・贈与の項目の「＋ 孫」で足す（足した孫はそこに並ぶ。ここに足すボタンを置くと、相続・贈与の側から見えない孫が増えた）
   ];
 };

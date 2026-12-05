@@ -65,6 +65,8 @@
 //   「やめる」の車）は、その年の年末の行が無いので、手放した月の評価額（asset.car の disposed）で数える（前は財産から抜けた）。
 //   二人とも亡くなった後の時点の二次の相続人は、後に亡くなる人の子（親子の関係・誰の家族かでたどる）だけにする（民法887条1項。前は夫婦の
 //   どちらかの子を数え、先に亡くなる人の前の結婚の子〔後に亡くなる人と養子縁組をしていない子〕が相続人に入った）
+// - 改訂10: 夫婦のもう一人だけの子として入っている世帯の外の子（誰の家族か・親子の関係がもう一人だけ）がいて、亡くなる人の相続人に数えていない
+//   ときは、注意 partnerOnlyChild を出す（お二人の子を片方の子として入れた世帯に気づけるように。数え方は変えない。相続人の数を直した世帯には出さない）
 import {
   RATE_ONE,
   type Rate,
@@ -395,7 +397,7 @@ export default defineComponent<{ request: Request }, { points: PointResult[]; no
   id: "inheritance.estimate",
   title: "相続税の目安（基礎控除・法定相続人・非課税・速算表・配偶者の軽減・精算課税の足し戻し）",
   contract: "1.3",
-  revision: 9,
+  revision: 10,
   requires: {
     "plan.cashflow": ">=1 <2",
     "insurance.policy": ">=1 <2",
@@ -1102,6 +1104,13 @@ export default defineComponent<{ request: Request }, { points: PointResult[]; no
       const given = req.heirCounts?.find((h) => h.decedent === X)?.count;
       const N = given ?? autoCount;
       if (heirs.some((h) => !h.counted)) cautions.add("adoptedLimit");
+      // 夫婦のもう一人だけの子として入っている世帯の外の子は X の相続人に数えていない（前の結婚の子の読み方。0281 の5）。お二人の子を
+      // 片方の子として入れた世帯に気づけるように注意を出す（相続人の数を直した世帯には出さない。改訂10）
+      if (given === undefined && adults.some((a) => a.id === X)) {
+        const mine = new Set(job.childrenFrom ?? childrenOfX(X));
+        const partners = adults.filter((a) => a.id !== X).map((a) => a.id);
+        if (partners.some((p) => childrenOfX(p).some((c) => !mine.has(c) && byId.get(c)?.outside === true && alive(c, D)))) cautions.add("partnerOnlyChild");
+      }
       if (!detailed && heirs.some((h) => h.relation === "sibling" || h.relation === "grandparent")) cautions.add("twentyPercentSurcharge");
       const hasSpouse = heirs.some((h) => h.relation === "spouse") || (second ? false : legalSpouseAt(X, D) !== null);
       // 二次（推移）は、名義の無い財産のうち一次で亡くなった人の分の残り（後に亡くなる人の分）

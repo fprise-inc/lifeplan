@@ -151,7 +151,7 @@ describe("介護・親のカード: 世帯の外の家族（区画A）", () => {
     expect(out.every((m) => m.leaves === null && m.wallet === undefined)).toBe(true);
     // 離れて暮らす子は親子の関係を持つ（相続人に数える）
     const child = out.find((m) => m.kind === "child")!;
-    expect(wh.request.input.household.relations).toContainEqual({ type: "parentOf", parent: wh.request.input.household.members[0]!.id, child: child.id });
+    expect(wh.request.input.household.relations).toContainEqual(expect.objectContaining({ type: "parentOf", parent: wh.request.input.household.members[0]!.id, child: child.id }));
     expect(memberLabel(wh, out[0]!.id)).toBe("兄弟姉妹");
     // 孫は相続・贈与の入力項目（あげる贈与）に置き、ここは読むだけの1行。介護・親に「＋ 贈与の相手の孫」は置かない
     const groups = stage(wh).sections.find((s) => s.key === "care/outside")!.groups;

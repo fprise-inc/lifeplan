@@ -134,9 +134,11 @@ describe("勤続期間の分からない一時金を短期退職手当等にし�
     const enrolled = base({ enrolledSince: "2006-04", contributions: [{ from: at("2006-04"), to: null, monthly: 70000 }] });
     expect(call<RetirementIncomeOutput>(enrolled, "tax.retirementIncome", { member: A, year: 2031 }).years).toBe(26);
     expect(noticesOf(full(enrolled)).some((n) => n.includes("lumpSumServiceEstimated"))).toBe(false);
-    // 積立も無ければ残高の時点（2025-12）から（2025-12〜2031-06 の67か月→6年。短期の5年を超える）
+    // 積立も無く残高がある器は、加入の始まりを推定する（働き方の期間が無いので20歳に達した月 1986-06 から。1986-06〜2031-06 の541か月→46年。
+    // 前は残高の時点 2025-12 からの6年。blank-input-readings.test.ts）
     const none = base({ contributions: [] });
-    expect(call<RetirementIncomeOutput>(none, "tax.retirementIncome", { member: A, year: 2031 }).years).toBe(6);
+    expect(call<RetirementIncomeOutput>(none, "tax.retirementIncome", { member: A, year: 2031 }).years).toBe(46);
+    expect(noticesOf(full(none))).toContain(`N_ASSUMED|account.mutualAid,mutualAid.enrolledSinceEstimated,${MUTUAL}`);
   });
 });
 
