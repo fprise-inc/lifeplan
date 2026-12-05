@@ -35,7 +35,8 @@ use crate::crypto::{self, purpose, Key, NONCE_LEN};
 use crate::member::MemberKeys;
 use crate::migrate::{self, Access};
 use crate::numbering::{
-    self, Category, CategoryEdit, CategorySettings, Label, SampleInfo, SampleRequest, SerialMode,
+    self, Category, CategoryEdit, CategoryMove, CategorySettings, Label, MovedNo, SampleInfo,
+    SampleRequest, SerialMode,
 };
 use crate::office::{self, Author, Roster};
 use crate::recovery;
@@ -296,6 +297,21 @@ struct SharingSetting {
 
 /// 顧客番号の区分と次の通し番号（0033）。事務所で共有しているときは、区分は名簿の値を使い、
 /// 通し番号は共有フォルダの世帯の札の番号も見て、事務所全体で重ならないようにする。
+/// 区分を消すときに移す世帯1件（0284 の追記 2026-12-05）
+struct PlannedMove {
+    id: String,
+    old_no: String,
+    old: Label,
+    new_no: String,
+    new: Label,
+}
+
+/// 区分を消すときの移し方（移す世帯と、振った後の次の番号）
+struct MovePlan {
+    num: Numbering,
+    changes: Vec<PlannedMove>,
+}
+
 /// 区分は最初から入れない: 初めて世帯の一覧を使うときに「区分を使いますか？」と聞き、決めたら `decided`（0033 の追記）
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -2176,7 +2192,18 @@ impl Store {
         labels: &[(String, String, Label)],
         code: Option<&str>,
     ) -> Result<u32, StoreError> {
-        match (Self::serial_mode_of(s), code) {
+        Self::allocate_as(s, Self::serial_mode_of(s), num, labels, code)
+    }
+
+    /// 振り方を指定して新しい通し番号を振る（区分を消すときに、同じ保存で振り方も変えるとき。0284 の追記 2026-12-05）
+    fn allocate_as(
+        s: &Session,
+        mode: SerialMode,
+        num: &mut Numbering,
+        labels: &[(String, String, Label)],
+        code: Option<&str>,
+    ) -> Result<u32, StoreError> {
+        match (mode, code) {
             (SerialMode::PerCategory, Some(c)) => {
                 let roster_next = s
                     .shared
@@ -3526,6 +3553,7 @@ impl Store {
             decided: Self::decided_of(s),
             serial_mode: Self::serial_mode_of(s),
             next_numbers: Self::next_numbers_of(s),
+            moved: vec![],
         })
     }
 
@@ -3545,8 +3573,227 @@ impl Store {
         edits: &[CategoryEdit],
         mode: Option<SerialMode>,
     ) -> Result<CategorySettings, StoreError> {
+        self.set_categories_moving(edits, mode, &[], false)
+    }
+
+    /// 区分の設定を変えるときに、世帯が使っている区分も消す（0284 の追記 2026-12-05）。`moves` で、消す区分ごとに世帯の移し先と、
+    /// 確認画面で見せた世帯の数を受け取る。移す世帯の番号は「区分を変える」と同じ決まり（区分ごとに通し番号なら移し先の次の番号に
+    /// 振り直して前の番号を残す。区分をまたいで通し番号なら記号だけが変わる）。区分をすべて消すとき（`to` が無し）は区分なしの番号に戻す
+    /// （区分をまたいで通し番号のときは数字をそのまま〔C0042 → 0042〕、同じ番号があれば新しい番号。区分ごとに通し番号のときは
+    /// 区分なしの新しい通し番号。どちらも前の番号を残す）。振り方も同じ保存で変えるときは、変えた後の振り方で移す。
+    /// - `preview` が true なら何も変えず、移す世帯の番号の変わり方の見込み（`moved`）だけを返す（確認画面に出す）
+    /// - 世帯の数が確認画面と違う・移している世帯をほかの PC が先に変えた・移した後にその区分の世帯が増えたときは
+    ///   `E_STORE_CATEGORY_CHANGED`（区分は消さない）
+    /// - 先に世帯を移し、最後に区分を消す。この PC の中だけのときは事務所データを最後に1回書き、失敗したら全部を前の状態に戻す。
+    ///   事務所で共有しているときは一覧の欄のファイルを1件ずつ書くので、途中で失敗すると移した世帯だけが移った状態になる
+    ///   （どの世帯も、まだある区分の番号のままで、区分は消さない。もう一度保存すれば残りを移す）
+    pub fn set_categories_moving(
+        &self,
+        edits: &[CategoryEdit],
+        mode: Option<SerialMode>,
+        moves: &[CategoryMove],
+        preview: bool,
+    ) -> Result<CategorySettings, StoreError> {
         let mut g = self.lock();
         let s = self.ready_session(&mut g)?;
+        let plan = Self::plan_moves(s, edits, mode, moves)?;
+        let moved: Vec<MovedNo> = plan
+            .changes
+            .iter()
+            .map(|c| MovedNo {
+                category: c.old.category.clone().unwrap_or_default(),
+                from_no: c.old_no.clone(),
+                to_no: c.new_no.clone(),
+            })
+            .collect();
+        if preview {
+            return Ok(CategorySettings {
+                categories: Self::categories_of(s),
+                decided: Self::decided_of(s),
+                serial_mode: Self::serial_mode_of(s),
+                next_numbers: Self::next_numbers_of(s),
+                moved,
+            });
+        }
+        let snapshot = s.shared.is_none().then(|| s.data.clone());
+        let r = self
+            .write_moves(s, &plan)
+            .and_then(|()| self.apply_categories(s, edits, mode, !moves.is_empty()));
+        match r {
+            Ok(mut st) => {
+                st.moved = moved;
+                Ok(st)
+            }
+            Err(e) => {
+                if let Some(d) = snapshot {
+                    s.data = d;
+                }
+                Err(e)
+            }
+        }
+    }
+
+    /// 区分を消すときに移す世帯と、その番号を決める（何も書かない。0284 の追記 2026-12-05）。区分の設定の書式・使っている区分も
+    /// ここで先に確認する（何かを書く前に止める）
+    fn plan_moves(
+        s: &Session,
+        edits: &[CategoryEdit],
+        mode: Option<SerialMode>,
+        moves: &[CategoryMove],
+    ) -> Result<MovePlan, StoreError> {
+        let current = Self::categories_of(s);
+        let labels = Self::all_labels(s);
+        let kept: std::collections::HashSet<&str> =
+            edits.iter().filter_map(|e| e.from.as_deref()).collect();
+        let mut seen = std::collections::HashSet::new();
+        for m in moves {
+            let to_ok = match m.to.as_deref() {
+                Some(t) => !edits.is_empty() && kept.contains(t),
+                None => edits.is_empty(),
+            };
+            if !current.iter().any(|c| c.code == m.from)
+                || kept.contains(m.from.as_str())
+                || !seen.insert(m.from.as_str())
+                || !to_ok
+            {
+                return Err(StoreError::CATEGORY);
+            }
+            let n = labels
+                .iter()
+                .filter(|(_, _, l)| !l.is_sample() && l.category.as_deref() == Some(&m.from))
+                .count();
+            if n != m.count as usize {
+                return Err(StoreError::CATEGORY_CHANGED);
+            }
+        }
+        let in_use: std::collections::HashSet<String> = labels
+            .iter()
+            .filter(|(_, _, l)| !l.is_sample())
+            .filter_map(|(_, _, l)| l.category.clone())
+            .filter(|c| !seen.contains(c.as_str()))
+            .collect();
+        let (cats, _) = numbering::apply_category_edits(&current, edits, &in_use)?;
+        let before = Self::serial_mode_of(s);
+        let after = match mode.unwrap_or(before) {
+            SerialMode::PerCategory if cats.is_empty() => {
+                if mode.is_some() {
+                    return Err(StoreError::CATEGORY);
+                }
+                SerialMode::Shared
+            }
+            m => m,
+        };
+        // 区分をすべて消すときは、今の振り方で区分なしの番号を決める。残る区分へ移すときは、保存した後の振り方
+        let move_mode = if edits.is_empty() { before } else { after };
+        let mut num = s.data.numbering.clone();
+        let mut work = labels.clone();
+        let mut changes = vec![];
+        for m in moves {
+            // 通し番号の順（同じなら枝番・表示の番号・内部ID の順）に移す。どの PC でも同じ順
+            let mut idx: Vec<usize> = (0..work.len())
+                .filter(|&i| {
+                    !work[i].2.is_sample() && work[i].2.category.as_deref() == Some(&m.from)
+                })
+                .collect();
+            idx.sort_by(|&a, &b| {
+                let (ka, na, la) = &work[a];
+                let (kb, nb, lb) = &work[b];
+                (la.serial.unwrap_or(u32::MAX), &la.branch, na, ka).cmp(&(
+                    lb.serial.unwrap_or(u32::MAX),
+                    &lb.branch,
+                    nb,
+                    kb,
+                ))
+            });
+            for i in idx {
+                let (id, old_no, old) = work[i].clone();
+                let mut l = old.clone();
+                match m.to.as_deref() {
+                    Some(t) => {
+                        if l.serial.is_some() && move_mode == SerialMode::PerCategory {
+                            let n = Self::allocate_as(s, move_mode, &mut num, &work, Some(t))?;
+                            numbering::push_former(&mut l.former_nos, &old_no);
+                            l.serial = Some(n);
+                            l.branch = None;
+                        }
+                        l.category = Some(t.to_owned());
+                    }
+                    None => {
+                        l.category = None;
+                        if let Some(n) = l.serial {
+                            let keep = numbering::format_no("", n, l.branch.as_deref());
+                            let taken = work.iter().any(|(k, c, x)| {
+                                *k != id && (*c == keep || x.former_nos.contains(&keep))
+                            });
+                            if move_mode == SerialMode::PerCategory || taken {
+                                l.serial = Some(Self::next_serial(&mut num, &work, "")?);
+                                l.branch = None;
+                            }
+                            numbering::push_former(&mut l.former_nos, &old_no);
+                        }
+                    }
+                }
+                let new_no = l.display().unwrap_or_else(|| old_no.clone());
+                work[i] = (id.clone(), new_no.clone(), l.clone());
+                changes.push(PlannedMove {
+                    id,
+                    old_no,
+                    old,
+                    new_no,
+                    new: l,
+                });
+            }
+        }
+        Ok(MovePlan { num, changes })
+    }
+
+    /// 決めた移し方で世帯を移す（区分はまだ消さない。0284 の追記 2026-12-05）。番号は使い回さないよう、次の番号を先に進める。
+    /// この PC の中だけのときはメモリの中だけを変える（事務所データは区分の設定と一緒に1回書く）。事務所で共有しているときは、
+    /// 名簿を読んだ後にほかの PC が書き換えていれば何も書かずに止め、一覧の欄のファイルを1件ずつ、読み直して決めた時と同じか確認してから書く
+    fn write_moves(&self, s: &mut Session, plan: &MovePlan) -> Result<(), StoreError> {
+        if plan.changes.is_empty() {
+            return Ok(());
+        }
+        match &s.shared {
+            None => {
+                for c in &plan.changes {
+                    let e = s
+                        .data
+                        .households
+                        .get_mut(&c.id)
+                        .ok_or(StoreError::UNKNOWN_HOUSEHOLD)?;
+                    e.customer_no = c.new_no.clone();
+                    e.label = c.new.clone();
+                }
+            }
+            Some(sh) => {
+                if sh.roster_changed() {
+                    return Err(StoreError::OFFICE_BUSY);
+                }
+                for c in &plan.changes {
+                    let mut card = sh.read_card(&c.id)?;
+                    if card.customer_no != c.old_no || card.label != c.old {
+                        return Err(StoreError::CATEGORY_CHANGED);
+                    }
+                    card.customer_no = c.new_no.clone();
+                    card.label = c.new.clone();
+                    self.write_card(sh, &c.id, &card)?;
+                }
+            }
+        }
+        s.data.numbering = plan.num.clone();
+        Ok(())
+    }
+
+    /// 区分の設定と振り方を書く（[`Store::set_categories_with`] の中身。世帯を移した後に呼ぶ。`moving` のときに、移した後で
+    /// まだ消す区分の世帯がある〔ほかの PC が足した〕なら `E_STORE_CATEGORY_CHANGED`）
+    fn apply_categories(
+        &self,
+        s: &mut Session,
+        edits: &[CategoryEdit],
+        mode: Option<SerialMode>,
+        moving: bool,
+    ) -> Result<CategorySettings, StoreError> {
         let current = Self::categories_of(s);
         let labels = Self::all_labels(s);
         let in_use: std::collections::HashSet<String> = labels
@@ -3554,7 +3801,14 @@ impl Store {
             .filter(|(_, _, l)| !l.is_sample())
             .filter_map(|(_, _, l)| l.category.clone())
             .collect();
-        let (cats, renames) = numbering::apply_category_edits(&current, edits, &in_use)?;
+        let (cats, renames) =
+            numbering::apply_category_edits(&current, edits, &in_use).map_err(|e| {
+                if moving && e == StoreError::CATEGORY_IN_USE {
+                    StoreError::CATEGORY_CHANGED
+                } else {
+                    e
+                }
+            })?;
         let before = Self::serial_mode_of(s);
         let mode = match mode.unwrap_or(before) {
             SerialMode::PerCategory if cats.is_empty() => {
@@ -3662,6 +3916,7 @@ impl Store {
             decided: true,
             serial_mode: Self::serial_mode_of(s),
             next_numbers: Self::next_numbers_of(s),
+            moved: vec![],
         })
     }
 

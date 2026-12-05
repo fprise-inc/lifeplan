@@ -232,6 +232,60 @@ function devStoreOp(op: string, a: Record<string, string>): { ok: true; value?: 
     case "setCategories": {
       const edits = JSON.parse(a.edits ?? "[]") as { from?: string; code: string; name: string }[];
       if (edits.some((e) => !/^[A-Z]{1,2}$/.test(e.code) || e.name.trim() === "" || e.name.length > 20) || new Set(edits.map((e) => e.code)).size !== edits.length) return { ok: false, code: "E_STORE_CATEGORY" };
+      // 世帯が使っている区分を消すときは、先に世帯を移す（本体の set_categories_moving と同じ決まり。0284 の追記 2026-12-05）
+      const moves = JSON.parse(a.moves ?? "[]") as { from: string; to?: string; count: number }[];
+      const kept = new Set(edits.flatMap((e) => (e.from !== undefined ? [e.from] : [])));
+      const members = (code: string) =>
+        [...s.households.values()].filter((e) => e.label.sample === undefined && e.label.category === code).sort((x, y) => (x.label.serial ?? 1e9) - (y.label.serial ?? 1e9) || (x.label.branch ?? "").localeCompare(y.label.branch ?? "") || x.customerNo.localeCompare(y.customerNo));
+      for (const m of moves) {
+        if (!s.categories.some((c) => c.code === m.from) || kept.has(m.from) || (m.to !== undefined ? edits.length === 0 || !kept.has(m.to) : edits.length > 0)) return { ok: false, code: "E_STORE_CATEGORY" };
+        if (members(m.from).length !== m.count) return { ok: false, code: "E_STORE_CATEGORY_CHANGED" };
+      }
+      const moved: { category: string; fromNo: string; toNo: string }[] = [];
+      if (moves.length > 0) {
+        const snap = { rows: [...s.households.values()].map((e) => [e, e.customerNo, structuredClone(e.label)] as const), nextSerial: s.nextSerial, nextByCategory: { ...s.nextByCategory } };
+        const before = s.serialMode;
+        const after = edits.length === 0 ? before : a.serialMode === "perCategory" || a.serialMode === "shared" ? a.serialMode : s.serialMode;
+        for (const m of moves)
+          for (const e of members(m.from)) {
+            const old = e.customerNo;
+            const l = e.label;
+            if (m.to !== undefined) {
+              if (l.serial !== undefined && after === "perCategory") {
+                const n = Math.max(s.nextByCategory[m.to] ?? 1, maxUsed(m.to) + 1);
+                s.nextByCategory[m.to] = n + 1;
+                s.nextSerial = Math.max(s.nextSerial, n + 1);
+                l.formerNos = [...(l.formerNos ?? []).filter((x) => x !== old), old].slice(-10);
+                l.serial = n;
+                delete l.branch;
+              }
+              l.category = m.to;
+            } else {
+              delete l.category;
+              if (l.serial !== undefined) {
+                const keep = fmt("", l.serial, l.branch);
+                const taken = [...s.households.values()].some((x) => x !== e && (x.customerNo === keep || (x.label.formerNos ?? []).includes(keep)));
+                if (before === "perCategory" || taken) {
+                  s.nextSerial = Math.max(s.nextSerial, maxUsed() + 1);
+                  l.serial = s.nextSerial++;
+                  delete l.branch;
+                }
+                l.formerNos = [...(l.formerNos ?? []).filter((x) => x !== old), old].slice(-10);
+              }
+            }
+            if (l.serial !== undefined) e.customerNo = fmt(l.category ?? "", l.serial, l.branch);
+            moved.push({ category: m.from, fromNo: old, toNo: e.customerNo });
+          }
+        if (a.preview === "1") {
+          for (const [e, no, label] of snap.rows) {
+            e.customerNo = no;
+            e.label = label;
+          }
+          s.nextSerial = snap.nextSerial;
+          s.nextByCategory = snap.nextByCategory;
+          return { ok: true, value: { categories: s.categories, decided: s.categoriesDecided, ...(perCategory() ? { serialMode: "perCategory", nextNumbers: nextNumbers() } : {}), moved } };
+        }
+      }
       const used = new Set([...s.households.values()].flatMap((e) => (e.label.sample === undefined && e.label.category !== undefined ? [e.label.category] : [])));
       if ([...used].some((c) => !edits.some((e) => e.from === c))) return { ok: false, code: "E_STORE_CATEGORY_IN_USE" };
       for (const e of edits) {
@@ -250,7 +304,7 @@ function devStoreOp(op: string, a: Record<string, string>): { ok: true; value?: 
       if (mode === "perCategory" && s.serialMode !== "perCategory") for (const c of s.categories) s.nextByCategory[c.code] = Math.max(s.nextByCategory[c.code] ?? 1, maxUsed(c.code) + 1);
       if (mode === "shared") s.nextSerial = Math.max(s.nextSerial, maxUsed() + 1);
       s.serialMode = mode;
-      return { ok: true, value: { categories: s.categories, decided: true, ...(perCategory() ? { serialMode: "perCategory", nextNumbers: nextNumbers() } : {}) } };
+      return { ok: true, value: { categories: s.categories, decided: true, ...(perCategory() ? { serialMode: "perCategory", nextNumbers: nextNumbers() } : {}), ...(moved.length > 0 ? { moved } : {}) } };
     }
     case "setCategory":
       if (h === undefined) return { ok: false, code: "E_STORE_UNKNOWN_HOUSEHOLD" };

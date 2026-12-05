@@ -36,6 +36,11 @@
 .hh-serial-opt input { margin-top: 3px; }
 .hh-serial-opt > span { display: flex; flex-direction: column; gap: 1px; }
 .hh-serial-note { display: block; }
+/* 世帯が使っている区分を消すときの移し先と、区分を消す前の確認画面（0284 の追記 2026-12-05） */
+.hh-cat-moves { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
+.hh-cat-move { margin: 0; }
+.hh-cat-move select { border: 1.5px solid var(--field); border-radius: 6px; padding: 2px 6px; }
+.hh-cat-move-confirm { flex-direction: column; align-items: flex-start; margin-top: 8px; }
 /* 区分を変える前の番号（一覧の番号の下） */
 .hh-former { margin-top: 2px; }
 .hh-shelf-note { margin: 4px 0 8px; }

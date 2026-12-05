@@ -709,6 +709,11 @@ impl Shared {
     }
 
     /// 名簿を書く（読んだ後にほかの PC が書き換えていたら書かない）
+    /// 名簿を読んだ後に、ほかの PC が名簿を書き換えたか（書き換えていれば、名簿を前提にした変更を書かずに止める。0284 の追記 2026-12-05）
+    pub(super) fn roster_changed(&self) -> bool {
+        digest_of(&self.paths.members()).as_deref() != Some(self.members_digest.as_str())
+    }
+
     pub(super) fn write_roster(&mut self, r: Roster, master: &Key) -> Result<(), StoreError> {
         if digest_of(&self.paths.members()).as_deref() != Some(self.members_digest.as_str()) {
             return Err(StoreError::OFFICE_BUSY);

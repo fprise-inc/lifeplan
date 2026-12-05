@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
 
 use household_store::{
-    crypto, CategoryEdit, Clock, CreateOptions, CreateRequest, MemorySecretStore, SampleRequest,
-    SerialMode, Store, StoreError,
+    crypto, CategoryEdit, CategoryMove, Clock, CreateOptions, CreateRequest, MemorySecretStore,
+    SampleRequest, SerialMode, Store, StoreError,
 };
 
 #[derive(Clone)]
@@ -1019,4 +1019,284 @@ fn office_shares_serial_mode_and_former_numbers() {
         .unwrap();
     assert_eq!(a.categories().unwrap().serial_mode, SerialMode::Shared);
     assert_eq!(with(&a, Some("C")).customer_no, "C0004");
+}
+
+// ---- 世帯が使っている区分を消す（移し先を選んで、まとめて移してから消す。0284 の追記 2026-12-05） ----
+
+fn mv(from: &str, to: Option<&str>, count: u32) -> CategoryMove {
+    CategoryMove {
+        from: from.into(),
+        to: to.map(str::to_owned),
+        count,
+    }
+}
+
+fn ab() -> Vec<CategoryEdit> {
+    vec![
+        edit(Some("A"), "A", "顧問契約"),
+        edit(Some("B"), "B", "単発相談"),
+    ]
+}
+
+fn cats(store: &Store) -> Vec<String> {
+    store
+        .categories()
+        .unwrap()
+        .categories
+        .into_iter()
+        .map(|c| c.code)
+        .collect()
+}
+
+#[test]
+fn removing_a_used_category_moves_its_households_per_category() {
+    let base = Base::new();
+    let s = base.store("pc");
+    s.status().unwrap();
+    s.set_categories_with(&abc(), Some(SerialMode::PerCategory))
+        .unwrap();
+    with(&s, Some("A"));
+    with(&s, Some("A"));
+    let c1 = with(&s, Some("C"));
+    let c2 = with(&s, Some("C"));
+    let free = with(&s, Some("C"));
+    s.rename(&free.id, "K-2019-42").unwrap();
+    let before = nos(&s);
+    // 移し先を渡さなければ今まで通り消せない
+    assert_eq!(
+        s.set_categories(&ab()).err(),
+        Some(StoreError::CATEGORY_IN_USE)
+    );
+    // 確認画面で見せた数が今の数と違えば（古い一覧・ほかの PC が足した）何も変えずに止める
+    assert_eq!(
+        s.set_categories_moving(&ab(), None, &[mv("C", Some("A"), 2)], false)
+            .err(),
+        Some(StoreError::CATEGORY_CHANGED)
+    );
+    // 移し先は残る区分だけ（消す区分そのもの・知らない区分・区分なしは選べない）。消さない区分は移せない
+    for bad in [
+        mv("C", Some("C"), 3),
+        mv("C", Some("Z"), 3),
+        mv("C", None, 3),
+        mv("A", Some("B"), 2),
+    ] {
+        assert_eq!(
+            s.set_categories_moving(&ab(), None, std::slice::from_ref(&bad), false)
+                .err(),
+            Some(StoreError::CATEGORY),
+            "{bad:?}"
+        );
+    }
+    assert_eq!(nos(&s), before);
+    assert_eq!(cats(&s), ["A", "B", "C"]);
+    // 見込み: 何も変えずに番号の変わり方を返す（区分ごとなので移し先の次の番号。自由な番号はそのまま）
+    let p = s
+        .set_categories_moving(&ab(), None, &[mv("C", Some("A"), 3)], true)
+        .unwrap();
+    let shown: Vec<(String, String)> = p
+        .moved
+        .iter()
+        .map(|m| (m.from_no.clone(), m.to_no.clone()))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("C0001".to_owned(), "A0003".to_owned()),
+            ("C0002".to_owned(), "A0004".to_owned()),
+            ("K-2019-42".to_owned(), "K-2019-42".to_owned()),
+        ]
+    );
+    assert!(p.moved.iter().all(|m| m.category == "C"));
+    assert_eq!(nos(&s), before);
+    assert_eq!(cats(&s), ["A", "B", "C"]);
+    // 保存すると、世帯を移してから区分を消す（見込みと同じ番号）
+    let st = s
+        .set_categories_moving(&ab(), None, &[mv("C", Some("A"), 3)], false)
+        .unwrap();
+    assert_eq!(st.moved, p.moved);
+    assert_eq!(cats(&s), ["A", "B"]);
+    assert_eq!(nos(&s), ["A0001", "A0002", "A0003", "A0004", "K-2019-42"]);
+    // 前の番号が残り、前の番号でも探せる。自由な番号は区分だけが変わる
+    assert_eq!(entry(&s, &c1.id).label.former_nos, ["C0001"]);
+    assert_eq!(entry(&s, &c2.id).label.former_nos, ["C0002"]);
+    let f = entry(&s, &free.id);
+    assert_eq!(f.label.category.as_deref(), Some("A"));
+    assert!(f.label.former_nos.is_empty());
+    // 番号は使い回さない
+    assert_eq!(with(&s, Some("A")).customer_no, "A0005");
+}
+
+#[test]
+fn removing_a_used_category_changes_only_the_code_when_shared() {
+    let base = Base::new();
+    let s = base.store("pc");
+    s.status().unwrap();
+    use_categories(&s);
+    let c1 = with(&s, Some("C"));
+    with(&s, Some("A"));
+    let c3 = with(&s, Some("C"));
+    s.rename(&c3.id, "C0003-1").unwrap();
+    let p = s
+        .set_categories_moving(&ab(), None, &[mv("C", Some("A"), 2)], true)
+        .unwrap();
+    assert_eq!(p.moved[0].from_no, "C0001");
+    assert_eq!(p.moved[0].to_no, "A0001");
+    assert_eq!(p.moved[1].to_no, "A0003-1");
+    s.set_categories_moving(&ab(), None, &[mv("C", Some("A"), 2)], false)
+        .unwrap();
+    assert_eq!(nos(&s), ["A0001", "A0002", "A0003-1"]);
+    // 区分をまたいで通し番号では「区分を変える」と同じく記号だけが変わり、前の番号は足さない
+    assert!(entry(&s, &c1.id).label.former_nos.is_empty());
+    // 同じ保存で区分ごとに切り替えると、変えた後の振り方で移す
+    let x = with(&s, Some("B"));
+    let st = s
+        .set_categories_moving(
+            &[edit(Some("A"), "A", "顧問契約")],
+            Some(SerialMode::PerCategory),
+            &[mv("B", Some("A"), 1)],
+            false,
+        )
+        .unwrap();
+    assert_eq!(st.serial_mode, SerialMode::PerCategory);
+    // 区分 A で使った一番大きい番号（3）の次
+    assert_eq!(entry(&s, &x.id).customer_no, "A0004");
+    assert_eq!(entry(&s, &x.id).label.former_nos, ["B0004"]);
+}
+
+#[test]
+fn removing_every_category_returns_households_to_plain_numbers() {
+    // 区分をまたいで通し番号: 数字はそのまま（C0042 → 0042）。同じ番号があれば区分なしの新しい通し番号。どちらも前の番号を残す
+    let base = Base::new();
+    let s = base.store("pc");
+    s.status().unwrap();
+    use_categories(&s);
+    let a1 = with(&s, Some("A"));
+    let c2 = with(&s, Some("C"));
+    let dup = with(&s, Some("C"));
+    s.rename(&dup.id, "C1").unwrap();
+    // 区分なしの番号に戻すときは、移し先を選ばない（区分を残すときは区分なしは選べない）
+    assert_eq!(
+        s.set_categories_moving(&[], None, &[mv("A", Some("C"), 1)], false)
+            .err(),
+        Some(StoreError::CATEGORY)
+    );
+    s.set_categories_moving(&[], None, &[mv("A", None, 1), mv("C", None, 2)], false)
+        .unwrap();
+    assert!(cats(&s).is_empty());
+    assert!(s.categories().unwrap().decided);
+    let a = entry(&s, &a1.id);
+    assert_eq!(a.customer_no, "0001");
+    assert_eq!(a.label.category, None);
+    assert_eq!(a.label.former_nos, ["A0001"]);
+    assert_eq!(entry(&s, &c2.id).customer_no, "0002");
+    // C0001 は 0001 とぶつかるので新しい番号（使った番号の先）
+    let d = entry(&s, &dup.id);
+    assert_eq!(d.customer_no, "0004");
+    assert_eq!(d.label.former_nos, ["C0001"]);
+    assert_eq!(s.create(req()).unwrap().customer_no, "0005");
+
+    // 区分ごとに通し番号: 区分なしの新しい通し番号（A0001 と C0001 がぶつからないように）
+    let base2 = Base::new();
+    let t = base2.store("pc");
+    t.status().unwrap();
+    t.set_categories_with(&abc(), Some(SerialMode::PerCategory))
+        .unwrap();
+    let ta = with(&t, Some("A"));
+    let tc = with(&t, Some("C"));
+    let tb = with(&t, Some("C"));
+    t.rename(&tb.id, "C0001-1").unwrap();
+    let p = t
+        .set_categories_moving(&[], None, &[mv("A", None, 1), mv("C", None, 2)], true)
+        .unwrap();
+    let shown: Vec<&str> = p.moved.iter().map(|m| m.to_no.as_str()).collect();
+    // 区分なしの1本の次の番号から（区分ごとの間に振った C0002 は C0001-1 に変えたが使い回さない）
+    assert_eq!(shown, ["0003", "0004", "0005"]);
+    t.set_categories_moving(&[], None, &[mv("A", None, 1), mv("C", None, 2)], false)
+        .unwrap();
+    assert_eq!(nos(&t), ["0003", "0004", "0005"]);
+    assert_eq!(entry(&t, &ta.id).label.former_nos, ["A0001"]);
+    assert_eq!(entry(&t, &tc.id).label.former_nos, ["C0001"]);
+    assert_eq!(entry(&t, &tb.id).label.former_nos, ["C0001-1"]);
+    assert_eq!(t.categories().unwrap().serial_mode, SerialMode::Shared);
+}
+
+#[test]
+fn a_failed_move_leaves_nothing_half_done() {
+    // この PC の中だけ: 事務所データを書けなければ、移した世帯も区分も前の状態に戻る（番号も進めない）
+    let base = Base::new();
+    let s = base.store("pc");
+    s.status().unwrap();
+    s.set_categories_with(&abc(), Some(SerialMode::PerCategory))
+        .unwrap();
+    with(&s, Some("A"));
+    let c1 = with(&s, Some("C"));
+    let before = nos(&s);
+    s.set_list_fail_for_test(true);
+    assert_eq!(
+        s.set_categories_moving(&ab(), None, &[mv("C", Some("A"), 1)], false)
+            .err(),
+        Some(StoreError::IO)
+    );
+    s.set_list_fail_for_test(false);
+    assert_eq!(nos(&s), before);
+    assert_eq!(cats(&s), ["A", "B", "C"]);
+    assert!(entry(&s, &c1.id).label.former_nos.is_empty());
+    // もう一度保存すれば同じ番号で移る
+    s.set_categories_moving(&ab(), None, &[mv("C", Some("A"), 1)], false)
+        .unwrap();
+    assert_eq!(nos(&s), ["A0001", "A0002"]);
+    assert_eq!(cats(&s), ["A", "B"]);
+}
+
+#[test]
+fn office_removes_a_used_category_safely() {
+    let base = Base::new();
+    let folder = base.0.join("共有フォルダ");
+    std::fs::create_dir_all(&folder).unwrap();
+    let a = base.store("a");
+    let b = base.store("b");
+    a.status().unwrap();
+    a.set_categories_with(&abc(), Some(SerialMode::PerCategory))
+        .unwrap();
+    a.office_start(&folder, "担当A", true, &[]).unwrap();
+    a.acknowledge_recovery().unwrap();
+    b.status().unwrap();
+    let st = b.office_join(&folder, "担当B", true, &[]).unwrap();
+    let fp = st.my_fingerprint.unwrap();
+    let rq = a.office_status().unwrap().requests;
+    a.office_approve(&rq[0].request_id, &fp).unwrap();
+    assert_eq!(b.office_status().unwrap().state, "member");
+    // 加わった PC は名簿の区分を読む
+    assert_eq!(cats(&b), ["A", "B", "C"]);
+    with(&a, Some("A"));
+    let c1 = with(&a, Some("C"));
+    // A の PC で確認画面を出した後に、B の PC が区分 C の世帯を足した（A の確認画面の数は古い）
+    let p = a
+        .set_categories_moving(&ab(), None, &[mv("C", Some("A"), 1)], true)
+        .unwrap();
+    assert_eq!(p.moved.len(), 1);
+    let c2 = with(&b, Some("C"));
+    assert_eq!(
+        a.set_categories_moving(&ab(), None, &[mv("C", Some("A"), 1)], false)
+            .err(),
+        Some(StoreError::CATEGORY_CHANGED)
+    );
+    assert_eq!(cats(&a), ["A", "B", "C"]);
+    assert_eq!(cats(&b), ["A", "B", "C"]);
+    // 一覧の欄のファイルを書けないときは、どの世帯も移さず区分も消さない
+    a.set_list_fail_for_test(true);
+    assert!(a
+        .set_categories_moving(&ab(), None, &[mv("C", Some("A"), 2)], false)
+        .is_err());
+    a.set_list_fail_for_test(false);
+    assert_eq!(entry(&b, &c1.id).customer_no, "C0001");
+    assert_eq!(cats(&b), ["A", "B", "C"]);
+    // 今の数で保存すると、事務所の全員の一覧で移り、区分が消える。番号は事務所全体で続き
+    a.set_categories_moving(&ab(), None, &[mv("C", Some("A"), 2)], false)
+        .unwrap();
+    assert_eq!(cats(&b), ["A", "B"]);
+    assert_eq!(entry(&b, &c1.id).customer_no, "A0002");
+    assert_eq!(entry(&b, &c2.id).customer_no, "A0003");
+    assert_eq!(entry(&b, &c2.id).label.former_nos, ["C0002"]);
+    assert_eq!(with(&b, Some("A")).customer_no, "A0004");
 }

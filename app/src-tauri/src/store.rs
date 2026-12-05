@@ -16,7 +16,7 @@
 use std::sync::Arc;
 
 use household_store::{
-    CategoryEdit, CategorySettings, CreateOptions, CreateRequest, HearingPeek, HouseholdEntry,
+    CategoryEdit, CategoryMove, CategorySettings, CreateOptions, CreateRequest, HearingPeek, HouseholdEntry,
     OfficeBackup, OfficeBackupPreview, Opened, OsSecretStore, PreviousGeneration, RenameOutcome,
     SampleRequest, SampleReset, Saved, SecretStore, SerialMode, Status, Store, StoreError,
     SystemClock,
@@ -365,15 +365,25 @@ pub async fn store_categories(app: AppHandle) -> Result<CategorySettings, String
     blocking(app, |s| s.categories()).await
 }
 
-/// 区分の設定を変える（0033）。空の変更は「区分を使わない」。`serial_mode` は通し番号の振り方（無ければ今のまま。0284）
+/// 区分の設定を変える（0033）。空の変更は「区分を使わない」。`serial_mode` は通し番号の振り方（無ければ今のまま。0284）。
+/// `moves` は世帯が使っている区分を消すときの移し先、`preview` が true なら何も変えず移し方の見込みだけを返す（0284 の追記 2026-12-05）
 #[tauri::command]
 pub async fn store_set_categories(
     app: AppHandle,
     edits: Vec<CategoryEdit>,
     serial_mode: Option<SerialMode>,
+    moves: Option<Vec<CategoryMove>>,
+    preview: Option<bool>,
 ) -> Result<CategorySettings, String> {
     with_ai(app, move |s, ai| {
-        let r = s.set_categories_with(&edits, serial_mode).map_err(code)?;
+        let moves = moves.unwrap_or_default();
+        let preview = preview.unwrap_or(false);
+        let r = s
+            .set_categories_moving(&edits, serial_mode, &moves, preview)
+            .map_err(code)?;
+        if preview {
+            return Ok(r);
+        }
         // 区分の記号を付け替えたら、顧客のフォローの要約の区分を合わせる（0248）
         ai.refresh_categories(s);
         Ok(r)

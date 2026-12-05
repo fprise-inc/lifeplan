@@ -128,7 +128,7 @@ import { dropNotesOnPersist, strippedForPersist, stripNotesBeforeSample } from "
 import { HouseholdPanel, storeMessage, openMessage, copyRequest, defaultCategory, APP_SAMPLE_MEMO_TEXT } from "./store/HouseholdPanel.tsx";
 import { PreviousPanel, offersPrevious } from "./store/PreviousPanel.tsx";
 import { editorsOf, mergeForkBodies, presenceText } from "./store/office.ts";
-import { editedCountsOf, editedVersionOf, guessShape, reservedSampleNames, shapeText, shelfItemOf, shelfItems, type Category, type CategoryEdit, type CategorySettings, type SampleInfo, type SampleOrigin, type SampleRequest, type SerialMode, type ShelfItem, serialModeOf } from "./store/numbering.ts";
+import { editedCountsOf, editedVersionOf, guessShape, reservedSampleNames, shapeText, shelfItemOf, shelfItems, type Category, type CategoryEdit, type CategorySettings, type SampleInfo, type SampleOrigin, type SampleRequest, type SerialMode, type ShelfItem, type CategoryMove, serialModeOf } from "./store/numbering.ts";
 import { SAMPLE_STALE_TEXT, SampleBand, SampleExistsDialog, SampleResetDialog, SampleSetInitialDialog, type SampleExistsChoice, type SampleResetChoice, type SampleSetInitialChoice } from "./store/SampleDialogs.tsx";
 import { OfficePanel } from "./store/OfficePanel.tsx";
 import { RecoveryPanel, type RecoveryMode } from "./store/RecoveryPanel.tsx";
@@ -3752,9 +3752,17 @@ export function App() {
                 if (err === null && storedRef.current?.id === id) await openStored(id).catch(() => undefined);
                 return err;
               }}
-              onSaveCategories={async (edits: CategoryEdit[], mode?: SerialMode) => {
+              onPreviewCategories={async (edits: CategoryEdit[], mode: SerialMode | undefined, moves: CategoryMove[]) => {
                 try {
-                  applyCategories(await host.store.setCategories(edits, mode));
+                  return (await host.store.setCategories(edits, mode, moves, true)).moved ?? [];
+                } catch (e) {
+                  if (codeOf(e) === "E_STORE_CATEGORY_CHANGED") await refreshStore();
+                  return storeMessage(codeOf(e));
+                }
+              }}
+              onSaveCategories={async (edits: CategoryEdit[], mode?: SerialMode, moves?: CategoryMove[]) => {
+                try {
+                  applyCategories(await host.store.setCategories(edits, mode, moves));
                   await refreshStore();
                   const sr = storedRef.current;
                   if (sr !== null) {
@@ -3767,6 +3775,8 @@ export function App() {
                   say("区分を保存しました");
                   return null;
                 } catch (e) {
+                  // 区分を消すときに世帯を移していたら、途中まで移ったことがある（事務所で共有しているとき）。一覧と区分を読み直す
+                  if (moves !== undefined && moves.length > 0) await refreshStore();
                   return storeMessage(codeOf(e));
                 }
               }}

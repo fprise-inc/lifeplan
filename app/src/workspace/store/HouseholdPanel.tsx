@@ -11,7 +11,7 @@ import { PopIcon } from "../../presentation/icons.tsx";
 import { CloseX, useEscClose } from "../../presentation/CloseX.tsx";
 import { officeShareText, storageText } from "../header/FpMenu.tsx";
 import type { StorageNotice, StoredHousehold, StoreStatus } from "../../engine/host.ts";
-import { AGE_BANDS, CATEGORY_CODE, DEFAULT_CATEGORIES, FAMILY_SHAPES, NO_CATEGORY, OWN_GROUP, SAMPLE_TRAITS, SERIAL_MODE_LATER, SERIAL_MODES, ageBandName, editorSerialMode, categoryChangeText, serialModeName, categoryText, filterCustomers, filterShelf, ownSampleHeading, sampleNameKey, shapeText, shelfSections, type Category, type CategoryEdit, type SampleRequest, type SerialMode, type ShelfItem } from "./numbering.ts";
+import { AGE_BANDS, CATEGORY_CODE, DEFAULT_CATEGORIES, FAMILY_SHAPES, NO_CATEGORY, OWN_GROUP, SAMPLE_TRAITS, CATEGORY_MOVE_QUESTION, SERIAL_MODE_LATER, SERIAL_MODES, ageBandName, categoryRemovalConfirm, editorSerialMode, categoryChangeText, serialModeName, categoryText, filterCustomers, filterShelf, ownSampleHeading, sampleNameKey, shapeText, shelfSections, type Category, type CategoryEdit, type SampleRequest, type SerialMode, type ShelfItem, type CategoryMove, type MovedNo } from "./numbering.ts";
 import { SAMPLE_SETS } from "../samples/sets.ts";
 import { RESTORE_REMOVED_LABEL, RemoveSampleConfirm, SAMPLE_CHANGED_MARK, SAMPLE_EDITABLE_NOTICE, SAMPLE_STALE_TEXT } from "./SampleDialogs.tsx";
 import { OFFICE_MESSAGES, sinceText } from "./office.ts";
@@ -64,8 +64,10 @@ export interface HouseholdPanelProps {
   onMakeSample: (id: string, req: SampleRequest) => Promise<string | null>;
   /** 架空の世帯をお客さまの世帯にする（一方向。渡さなければ出さない） */
   onMakeClient?: (id: string) => Promise<string | null>;
-  /** 区分の設定と通し番号の振り方を保存する（serialMode が無ければ振り方は今のまま。0284） */
-  onSaveCategories: (edits: CategoryEdit[], serialMode?: SerialMode) => Promise<string | null>;
+  /** 区分の設定と通し番号の振り方を保存する（serialMode が無ければ振り方は今のまま。0284）。moves は世帯が使っている区分を消すときの移し先（0284 の追記 2026-12-05） */
+  onSaveCategories: (edits: CategoryEdit[], serialMode?: SerialMode, moves?: CategoryMove[]) => Promise<string | null>;
+  /** 世帯が使っている区分を消す前の確認画面に出す、番号の変わり方の見込み（何も変えない。失敗は理由の文。0284 の追記 2026-12-05） */
+  onPreviewCategories?: (edits: CategoryEdit[], serialMode: SerialMode | undefined, moves: CategoryMove[]) => Promise<MovedNo[] | string>;
   onDelete: (id: string, confirm: string) => Promise<string | null>;
   /** 見本を開く（どの見本も、変えると自動で保存する。セットの見本は最初に変えたときに直した版を作る。0247 の4・5） */
   onOpenSample: (item: ShelfItem) => void;
@@ -122,7 +124,8 @@ export const STORE_MESSAGES: Record<string, string> = {
   E_STORE_OFFICE_DATA_TOO_NEW: "この PC の事務所データが、新しい版のアプリで保存されています。閲覧だけで開いています（保存しません）。アプリを更新してください",
   E_STORE_CUSTOMER_NO: "顧客番号は英数字・ハイフン・下線の16字までです（お名前は入れないでください）",
   E_STORE_CATEGORY: "区分の記号は英大文字1〜2字、名前は20字までで、記号は重ねられません",
-  E_STORE_CATEGORY_IN_USE: "世帯が使っている区分は消せません（記号や名前を変えるのはできます）",
+  E_STORE_CATEGORY_IN_USE: "世帯が使っている区分を消すときは、その区分の世帯の移し先を選んでください",
+  E_STORE_CATEGORY_CHANGED: "区分の世帯の数か番号が、確認画面を出した後に変わりました（ほかの PC で世帯を足した・変えた、または一覧が古かったため）。区分は消していません。一覧を読み直したので、移す世帯の数を確認してもう一度保存してください",
   E_STORE_SAMPLE: "見本の指定を確認してください（家族の形・本人の年代と、40字までの名前を入れてください。はじめから入っている見本の名前と項目は変えられません）",
   E_STORE_SAMPLE_NAME: "同じ名前の見本があります。別の名前にしてください",
   E_STORE_SAMPLE_EXISTS: "ほかの人が先にこの見本を直した版があります",
@@ -311,12 +314,75 @@ function SampleFields(p: { value: SampleRequest; onChange: (v: SampleRequest) =>
  * 区分があるときは今の振り方を選んでおく（欄の無い古いデータは区分をまたいで通し番号。0284 の追記）。
  * どちらの選択肢の下にも違いの説明を常に出す。「振り方を変えても…」は区分の設定の画面にだけ出す
  */
-export function CategoryEditor(p: { categories: readonly Category[]; inUse: ReadonlySet<string>; onSave: (edits: CategoryEdit[], serialMode?: SerialMode) => Promise<string | null>; onClose: () => void; initial?: CategoryEdit[]; saveLabel?: string; serialMode?: SerialMode }) {
-  const [rows, setRows] = useState<CategoryEdit[]>(p.initial ?? p.categories.map((c) => ({ from: c.code, code: c.code, name: c.name })));
+export function CategoryEditor(p: {
+  categories: readonly Category[];
+  inUse: ReadonlySet<string>;
+  onSave: (edits: CategoryEdit[], serialMode?: SerialMode, moves?: CategoryMove[]) => Promise<string | null>;
+  onClose: () => void;
+  initial?: CategoryEdit[];
+  saveLabel?: string;
+  serialMode?: SerialMode;
+  /** 区分の記号 → その区分の顧客の世帯の数（世帯が使っている区分を消すときの確認に出す。0284 の追記 2026-12-05） */
+  counts?: Readonly<Record<string, number>>;
+  onPreview?: (edits: CategoryEdit[], serialMode: SerialMode | undefined, moves: CategoryMove[]) => Promise<MovedNo[] | string>;
+  /** 事務所で共有しているか（確認画面の文） */
+  office?: boolean;
+  /** 画面の確認用: 消すことにした区分（世帯の移し先を選ぶ欄を出した状態）と、区分を消す前の確認画面を出した状態で描く */
+  initialRemoved?: { from: string; to: string | null }[];
+  initialConfirm?: { rs: CategoryEdit[]; mode?: SerialMode; moves: CategoryMove[]; moved: MovedNo[] };
+}) {
+  const [rows, setRows] = useState<CategoryEdit[]>(p.initial ?? p.categories.filter((c) => !(p.initialRemoved ?? []).some((m) => m.from === c.code)).map((c) => ({ from: c.code, code: c.code, name: c.name })));
   const [mode, setMode] = useState<SerialMode>(editorSerialMode(p.categories, p.serialMode));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const put = (i: number, r: Partial<CategoryEdit>) => setRows(rows.map((x, j) => (j === i ? { ...x, ...r } : x)));
+  /** 世帯が使っていて消す区分（from は今の記号）と、選んだ移し先（残す区分の今の記号。まだ選んでいなければ null＝一番上の区分） */
+  const [removed, setRemoved] = useState<{ from: string; to: string | null }[]>(p.initialRemoved ?? []);
+  /** 区分を消す前の確認画面（本体の見込みの番号を出す） */
+  const [confirm, setConfirm] = useState<{ rs: CategoryEdit[]; mode?: SerialMode; moves: CategoryMove[]; moved: MovedNo[] } | null>(p.initialConfirm ?? null);
+  const change = (next: CategoryEdit[]) => {
+    setRows(next);
+    setConfirm(null);
+  };
+  const put = (i: number, r: Partial<CategoryEdit>) => change(rows.map((x, j) => (j === i ? { ...x, ...r } : x)));
+  const countOf = (code: string) => p.counts?.[code] ?? 0;
+  const original = (code: string): Category => p.categories.find((c) => c.code === code) ?? { code, name: code };
+  /** 移し先にできる区分（今ある区分で、残すもの。新しく足す区分へは移せない） */
+  const dests = rows.filter((r) => r.from !== undefined);
+  const destOf = (m: { to: string | null }) => (dests.some((d) => d.from === m.to) ? (m.to as string) : (dests[0]?.from ?? null));
+  const rowCategory = (from: string): Category => {
+    const r = rows.find((x) => x.from === from);
+    return r !== undefined ? { code: r.code.trim().toUpperCase() || from, name: r.name.trim() || original(from).name } : original(from);
+  };
+  const remove = (i: number) => {
+    const r = rows[i];
+    if (r?.from !== undefined && p.inUse.has(r.from)) setRemoved([...removed, { from: r.from, to: null }]);
+    change(rows.filter((_, j) => j !== i));
+  };
+  const restore = (from: string) => {
+    const c = original(from);
+    setRemoved(removed.filter((m) => m.from !== from));
+    change([...rows, { from, code: c.code, name: c.name }]);
+  };
+  const save = (rs: CategoryEdit[], sendMode: SerialMode | undefined, moves: CategoryMove[] | undefined) => {
+    setBusy(true);
+    void p.onSave(rs, sendMode, moves).then((err) => {
+      setBusy(false);
+      if (err === null) p.onClose();
+      else {
+        setError(err);
+        setConfirm(null);
+      }
+    });
+  };
+  const confirmText =
+    confirm === null
+      ? null
+      : categoryRemovalConfirm(
+          confirm.moves.map((m) => ({ from: original(m.from), to: m.to !== undefined ? rowCategory(m.to) : null, count: m.count })),
+          confirm.moved,
+          confirm.rs.length === 0 ? (p.serialMode ?? "shared") : (confirm.mode ?? p.serialMode ?? "shared"),
+          p.office === true,
+        );
   return (
     <form
       class="hh-cats"
@@ -325,17 +391,22 @@ export function CategoryEditor(p: { categories: readonly Category[]; inUse: Read
         e.preventDefault();
         const rs = rows.map((r) => ({ ...r, code: r.code.trim().toUpperCase(), name: r.name.trim() }));
         if (rs.some((r) => !CATEGORY_CODE.test(r.code) || r.name === "" || r.name.length > 20) || new Set(rs.map((r) => r.code)).size !== rs.length) return setError(storeMessage("E_STORE_CATEGORY"));
+        const sendMode = rs.length === 0 ? undefined : mode;
+        if (removed.length === 0) return save(rs, sendMode, undefined);
+        if (rs.length > 0 && dests.length === 0) return setError(NO_MOVE_DEST);
+        const moves: CategoryMove[] = removed.map((m) => ({ from: m.from, ...(rs.length > 0 ? { to: destOf(m) as string } : {}), count: countOf(m.from) }));
+        setError(null);
         setBusy(true);
-        void p.onSave(rs, rs.length === 0 ? undefined : mode).then((err) => {
+        void (p.onPreview?.(rs, sendMode, moves) ?? Promise.resolve([] as MovedNo[])).then((moved) => {
           setBusy(false);
-          if (err === null) p.onClose();
-          else setError(err);
+          if (typeof moved === "string") setError(moved);
+          else setConfirm({ rs, mode: sendMode, moves, moved });
         });
       }}
     >
       <p class="pl-sub">
         区分の記号（英大文字1〜2字）は顧客番号の頭に付きます。記号を変えると、その区分の世帯の顧客番号の記号も付け替えます（通し番号はそのまま。自由な番号の世帯は付け替えません）。
-        {p.initial !== undefined ? "" : p.categories.length === 0 ? `区分を使わずに付けた番号（0042 など）は区分なしのまま残ります。必要なら1件ずつ「区分を変える」で付けられます（${mode === "perCategory" ? "区分ごとに通し番号のときは、その区分の次の番号に変わります。前の番号でも探せます" : "通し番号は変わりません"}）。` : "区分をすべて消すと、区分を使わない形（番号は通し番号だけ）になります。"}
+        {p.initial !== undefined ? "" : p.categories.length === 0 ? `区分を使わずに付けた番号（0042 など）は区分なしのまま残ります。必要なら1件ずつ「区分を変える」で付けられます（${mode === "perCategory" ? "区分ごとに通し番号のときは、その区分の次の番号に変わります。前の番号でも探せます" : "通し番号は変わりません"}）。` : "世帯が使っている区分も消せます（消すときに、その区分の世帯の移し先を選びます）。区分をすべて消すと、区分を使わない形（番号は通し番号だけ）になり、世帯は区分なしの番号に戻ります。"}
       </p>
       <p class="pl-sub hh-cat-name-note" data-category-name-note>
         {CATEGORY_NAME_NOTE}
@@ -358,18 +429,55 @@ export function CategoryEditor(p: { categories: readonly Category[]; inUse: Read
                 <input value={r.name} maxLength={20} aria-label="区分の名前" onInput={(e) => put(i, { name: (e.currentTarget as HTMLInputElement).value })} data-category-name={i} />
               </td>
               <td>
-                {r.from !== undefined && p.inUse.has(r.from) ? (
-                  <span class="pl-sub">使っている世帯があります</span>
-                ) : (
-                  <button type="button" class="link-btn danger" onClick={() => setRows(rows.filter((_, j) => j !== i))}>
-                    消す
-                  </button>
-                )}
+                <button type="button" class="link-btn danger" onClick={() => remove(i)} data-category-remove={i}>
+                  消す
+                </button>
+                {r.from !== undefined && p.inUse.has(r.from) ? <span class="pl-sub">世帯 {countOf(r.from)}件が使っています</span> : null}
               </td>
             </tr>
           ))}
         </tbody>
       </table>
+      {removed.length > 0 ? (
+        <div class="hh-cat-moves" data-category-moves>
+          {removed.map((m) => {
+            const c = original(m.from);
+            const head = `「${c.code} ${c.name}」の世帯 ${countOf(m.from)}件`;
+            return (
+              <p key={m.from} class="hh-cat-move" data-category-move={m.from}>
+                {rows.length === 0 ? (
+                  <span>{head}は、区分なしの番号に戻します。</span>
+                ) : dests.length === 0 ? (
+                  <span class="hh-err">{head}の移し先がありません。{NO_MOVE_DEST}</span>
+                ) : (
+                  <label>
+                    {head}を、どの区分へ移しますか？{" "}
+                    <select
+                      value={destOf(m) ?? ""}
+                      onChange={(e) => {
+                        const to = (e.currentTarget as HTMLSelectElement).value;
+                        setRemoved(removed.map((x) => (x.from === m.from ? { ...x, to } : x)));
+                        setConfirm(null);
+                      }}
+                      aria-label={`${c.code} ${c.name} の世帯の移し先`}
+                      data-category-move-to={m.from}
+                    >
+                      {dests.map((d) => (
+                        <option key={d.from} value={d.from}>
+                          {d.code} {d.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}{" "}
+                <button type="button" class="link-btn" onClick={() => restore(m.from)} data-category-move-cancel={m.from}>
+                  消すのをやめる
+                </button>
+              </p>
+            );
+          })}
+        </div>
+      ) : null}
       {rows.length > 0 ? (
         <fieldset class="hh-serial-mode" data-serial-mode>
           <legend>通し番号の振り方</legend>
@@ -397,18 +505,18 @@ export function CategoryEditor(p: { categories: readonly Category[]; inUse: Read
           class="link-btn"
           onClick={(e) => {
             revealAdded(e.currentTarget);
-            setRows([...rows, { code: "", name: "" }]);
+            change([...rows, { code: "", name: "" }]);
           }}
           data-category-add
         >
           ＋ 区分を足す
         </button>
         {rows.length === 0 ? (
-          <button type="button" class="link-btn" onClick={() => setRows(DEFAULT_CATEGORIES.map((c) => ({ code: c.code, name: c.name })))} data-category-defaults>
+          <button type="button" class="link-btn" onClick={() => change(DEFAULT_CATEGORIES.map((c) => ({ code: c.code, name: c.name })))} data-category-defaults>
             A 顧問契約・B 単発相談・C 新規 を入れる
           </button>
         ) : null}
-        <button type="submit" class="btn primary" disabled={busy} data-category-save>
+        <button type="submit" class="btn primary" disabled={busy || confirm !== null} data-category-save>
           {p.saveLabel ?? (rows.length === 0 ? "区分を使わないで保存" : "区分を保存")}
         </button>
         <button type="button" class="link-btn" onClick={p.onClose}>
@@ -416,9 +524,39 @@ export function CategoryEditor(p: { categories: readonly Category[]; inUse: Read
         </button>
         {error !== null ? <span class="hh-err">{error}</span> : null}
       </div>
+      {confirm !== null && confirmText !== null ? (
+        <div class="pl-confirm hh-cat-move-confirm" role="alert" data-category-move-confirm>
+          <b>{CATEGORY_MOVE_QUESTION}</b>
+          {confirmText.lines.map((l) => (
+            <span key={l}>{l}</span>
+          ))}
+          {confirmText.examples.length > 0 ? (
+            <span data-category-move-examples>
+              番号の変わり方: {confirmText.examples.join("、")}
+              {confirmText.more > 0 ? `、ほか ${confirmText.more}件` : ""}
+            </span>
+          ) : null}
+          {confirmText.notes.map((l) => (
+            <span key={l} class="pl-sub">
+              {l}
+            </span>
+          ))}
+          <span class="hh-new">
+            <button type="button" class="btn primary" disabled={busy} onClick={() => save(confirm.rs, confirm.mode, confirm.moves)} data-category-move-go>
+              移して区分を保存
+            </button>
+            <button type="button" class="link-btn" onClick={() => setConfirm(null)} data-category-move-back>
+              戻る
+            </button>
+          </span>
+        </div>
+      ) : null}
     </form>
   );
 }
+
+/** 世帯が使っている区分を消すのに、移し先にできる今の区分が残っていないとき */
+export const NO_MOVE_DEST = "移し先にする今の区分を1つ残してください（新しく足す区分へは移せません）。";
 
 /** 削除の確認の問い（顧客の世帯・見本で同じ） */
 export const DELETE_QUESTION = "本当に削除してよろしいですか？";
@@ -505,6 +643,9 @@ export function HouseholdPanel(p: HouseholdPanelProps) {
   const storageLabel = storageText(p.officeState, personal);
   const shown = filterCustomers(p.list, query, catFilter);
   const inUse = new Set(p.list.flatMap((h) => (h.category !== undefined ? [h.category] : [])));
+  /** 区分ごとの顧客の世帯の数（世帯が使っている区分を消すときの確認に出す。本体も保存するときに同じ数か確認する。0284 の追記） */
+  const counts: Record<string, number> = {};
+  for (const h of p.list) if (h.category !== undefined && h.sample === undefined) counts[h.category] = (counts[h.category] ?? 0) + 1;
   const shelf = filterShelf(p.shelf, { family: shelfFamily, age: shelfAge, traits: shelfTraits, name: shelfName });
   /** 見本の種類の見出し（セットの名前と、自分で作った見本。出ている種類が2つ以上のときだけ出す。0247 の2） */
   const shelfHeadings: Record<string, string> = { ...Object.fromEntries(SAMPLE_SETS.map((set) => [set.id, set.name])), [OWN_GROUP]: ownSampleHeading(shared && !personal) };
@@ -844,7 +985,7 @@ export function HouseholdPanel(p: HouseholdPanelProps) {
           </div>
           <h3 class="hh-h">区分</h3>
           {editCats ? (
-            <CategoryEditor categories={p.categories} inUse={inUse} serialMode={p.serialMode} onSave={p.onSaveCategories} onClose={() => setEditCats(false)} />
+            <CategoryEditor categories={p.categories} inUse={inUse} counts={counts} serialMode={p.serialMode} onSave={p.onSaveCategories} onPreview={p.onPreviewCategories} office={shared} onClose={() => setEditCats(false)} />
           ) : (
             <div class="hh-new">
               <span class="pl-sub" data-category-list>

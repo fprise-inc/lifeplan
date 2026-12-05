@@ -33,8 +33,8 @@ mod store;
 pub mod vault;
 
 pub use numbering::{
-    Category, CategoryEdit, CategorySettings, Label, SampleInfo, SampleOrigin, SampleRequest,
-    SerialMode,
+    Category, CategoryEdit, CategoryMove, CategorySettings, Label, MovedNo, SampleInfo,
+    SampleOrigin, SampleRequest, SerialMode,
 };
 pub use office::Author;
 pub use secret::{MemorySecretStore, SecretStore};
@@ -140,6 +140,9 @@ impl StoreError {
     pub const CATEGORY: StoreError = StoreError("E_STORE_CATEGORY");
     /// 世帯が使っている区分は消せない（0033）
     pub const CATEGORY_IN_USE: StoreError = StoreError("E_STORE_CATEGORY_IN_USE");
+    /// 区分を消すときに確認画面で見せた世帯の数・番号が、保存するときの今の数・番号と違う（ほかの PC が先に変えた・古い一覧。
+    /// 0284 の追記 2026-12-05）。区分は消していない
+    pub const CATEGORY_CHANGED: StoreError = StoreError("E_STORE_CATEGORY_CHANGED");
     /// 見本の指定が違う・見本にはできない操作（0033・0247）
     pub const SAMPLE: StoreError = StoreError("E_STORE_SAMPLE");
     /// 同じ名前の見本がある（同じ棚の見本か、アプリのセットの見本。0247 の1）

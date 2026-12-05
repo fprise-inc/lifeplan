@@ -117,6 +117,31 @@ pub struct CategoryEdit {
     pub name: String,
 }
 
+/// 世帯が使っている区分を消すときの、その区分の世帯の移し先（0284 の追記 2026-12-05）。区分の設定の変更と一緒に渡す
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CategoryMove {
+    /// 消す区分の今の記号
+    pub from: String,
+    /// 移し先の区分の今の記号（残す区分。区分をすべて消して区分を使わない形に戻すときは無し＝区分なしの番号に戻す）
+    #[serde(default)]
+    pub to: Option<String>,
+    /// 確認画面で見せた、その区分の世帯の数（今の数と違えば何も変えずに止める。ほかの PC が世帯を足した・古い一覧のとき）
+    pub count: u32,
+}
+
+/// 区分を消すときに移す世帯の番号の変わり方（確認画面に出す。0284 の追記 2026-12-05）
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MovedNo {
+    /// 消す区分の記号
+    pub category: String,
+    /// 今の番号
+    pub from_no: String,
+    /// 移した後の番号（変わらない世帯〔自由な番号〕は今の番号と同じ）
+    pub to_no: String,
+}
+
 /// 見本の出どころ（セットの見本を直した版のときだけ持つ。0247 の1・5）。`set` はセットの ID（`作成者.名前`）、
 /// `id` はそのセットの中の見本の ID、`rev` はセットの定義が持つ見本の中身の版（無ければ 0）
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -285,6 +310,9 @@ pub struct CategorySettings {
     /// 確定はしない。ほかの PC が先に振れば変わる）
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub next_numbers: std::collections::BTreeMap<String, String>,
+    /// 区分を消すときに移した（見込みのときは移す）世帯の番号の変わり方（移したときだけ。0284 の追記 2026-12-05）
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub moved: Vec<MovedNo>,
 }
 
 /// 区分の記号の書式（英大文字1〜2字）

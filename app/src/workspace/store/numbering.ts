@@ -1,9 +1,9 @@
 // 顧客番号の区分と通し番号・見本の棚（0033・0247）。番号を振る・変えるのは本体（household-store）で、画面は一覧の探し方・絞り込みを持つ。
 // 見本は番号を持たない（名前・家族の形・本人の年代・項目で探す。0247 の1）
-import type { Category, NumberLabel, SerialMode } from "../../engine/host.ts";
+import type { Category, MovedNo, NumberLabel, SerialMode } from "../../engine/host.ts";
 import type { EngineRequest } from "../../engine/types.ts";
 
-export type { Category, CategoryEdit, CategorySettings, NumberLabel, SampleInfo, SampleOrigin, SampleRequest, SerialMode } from "../../engine/host.ts";
+export type { Category, CategoryEdit, CategoryMove, CategorySettings, MovedNo, NumberLabel, SampleInfo, SampleOrigin, SampleRequest, SerialMode } from "../../engine/host.ts";
 
 export const CATEGORY_CODE = /^[A-Z]{1,2}$/;
 
@@ -96,6 +96,43 @@ export const serialModeOf = (c: { serialMode?: SerialMode }): SerialMode => c.se
 
 /** 区分の設定の画面で最初に選んでおく振り方: 区分がまだ無ければ既定、あれば今の振り方（無ければ区分をまたいで通し番号） */
 export const editorSerialMode = (categories: readonly unknown[], current: SerialMode | undefined): SerialMode => (categories.length === 0 ? DEFAULT_SERIAL_MODE : (current ?? "shared"));
+
+/** 世帯が使っている区分を消すときの、画面の移し先（to は残す区分。区分をすべて消すときは null＝区分なしの番号に戻す。0284 の追記 2026-12-05） */
+export interface CategoryRemoval {
+  from: Category;
+  to: Category | null;
+  count: number;
+}
+
+/** 区分を消す前の確認画面の問い */
+export const CATEGORY_MOVE_QUESTION = "世帯を移してから区分を消しますか？";
+
+/** 区分を消す前の確認画面に出す例の数（残りは「ほか ○件」） */
+const MOVE_EXAMPLES = 5;
+
+/**
+ * 区分を消す前の確認画面の文（0284 の追記 2026-12-05）: 何件をどこへ移すか（lines）、番号の変わり方の例（examples。本体の見込み moved から。
+ * 変わる番号だけ）、番号の決まり・元に戻せるか（notes）。mode は移すときの振り方（残る区分へ移すときは保存した後の振り方、区分をすべて消すときは今の振り方）。
+ * office は事務所で共有しているか
+ */
+export function categoryRemovalConfirm(removals: readonly CategoryRemoval[], moved: readonly MovedNo[], mode: SerialMode, office: boolean): { lines: string[]; examples: string[]; more: number; notes: string[] } {
+  const name = (c: Category) => `${c.code} ${c.name}`;
+  const lines = removals.map((r) => (r.to !== null ? `「${name(r.from)}」の世帯 ${r.count}件を「${name(r.to)}」へ移してから、区分 ${r.from.code} を消します。` : `「${name(r.from)}」の世帯 ${r.count}件を区分なしの番号に戻してから、区分を消します。`));
+  const changed = moved.filter((m) => m.fromNo !== m.toNo).map((m) => `${m.fromNo} → ${m.toNo}`);
+  const toCategory = removals.some((r) => r.to !== null);
+  const per = mode === "perCategory";
+  const notes: string[] = [];
+  if (toCategory) notes.push(per ? "区分ごとに通し番号のため、移し先の区分の次の番号に変わります。前の番号でも探せます。" : "区分をまたいで通し番号のため、記号だけが変わり、数字はそのままです。");
+  else notes.push(per ? "区分ごとに通し番号のため、区分なしの新しい通し番号に変わります。前の番号でも探せます。" : "区分の記号を外した番号に戻ります（同じ番号がほかにあるときは、区分なしの新しい通し番号）。前の番号でも探せます。");
+  if (moved.some((m) => m.fromNo === m.toNo)) notes.push("自由な番号の世帯は、番号を変えません。");
+  if (per && office) notes.push("番号は保存するときに決まります（ほかの PC が先に番号を振ったときは、その続きの番号になります）。");
+  if (office) notes.push("共有しているほかの PC の一覧でも変わります。1件ずつ移すため、途中で止まったときは、移した世帯だけが移った状態になります（区分は消しません。もう一度保存すると残りを移します）。");
+  notes.push(
+    "元に戻す操作はありません。" +
+      (!toCategory ? "区分を設定し直して1件ずつ「区分を変える」で区分を付けられますが、元の番号に戻るとは限りません。" : per ? "区分を作り直して1件ずつ「区分を変える」で戻しても、元の番号ではなく新しい番号になります。" : "区分を作り直して1件ずつ「区分を変える」で戻すと、記号が元に戻ります（数字はそのままです）。"),
+  );
+  return { lines, examples: changed.slice(0, MOVE_EXAMPLES), more: Math.max(0, changed.length - MOVE_EXAMPLES), notes };
+}
 
 /** 振り方を途中で変えるときの一文 */
 export const SERIAL_MODE_LATER = "振り方を変えても、すでに付いた番号は変わりません。";
