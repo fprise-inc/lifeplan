@@ -128,7 +128,7 @@ import { dropNotesOnPersist, strippedForPersist, stripNotesBeforeSample } from "
 import { HouseholdPanel, storeMessage, openMessage, copyRequest, defaultCategory, APP_SAMPLE_MEMO_TEXT } from "./store/HouseholdPanel.tsx";
 import { PreviousPanel, offersPrevious } from "./store/PreviousPanel.tsx";
 import { editorsOf, mergeForkBodies, presenceText } from "./store/office.ts";
-import { editedCountsOf, editedVersionOf, guessShape, reservedSampleNames, shapeText, shelfItemOf, shelfItems, type Category, type CategoryEdit, type CategorySettings, type SampleInfo, type SampleOrigin, type SampleRequest, type ShelfItem } from "./store/numbering.ts";
+import { editedCountsOf, editedVersionOf, guessShape, reservedSampleNames, shapeText, shelfItemOf, shelfItems, type Category, type CategoryEdit, type CategorySettings, type SampleInfo, type SampleOrigin, type SampleRequest, type SerialMode, type ShelfItem, type CategoryMove, serialModeOf } from "./store/numbering.ts";
 import { SAMPLE_STALE_TEXT, SampleBand, SampleExistsDialog, SampleResetDialog, SampleSetInitialDialog, type SampleExistsChoice, type SampleResetChoice, type SampleSetInitialChoice } from "./store/SampleDialogs.tsx";
 import { OfficePanel } from "./store/OfficePanel.tsx";
 import { RecoveryPanel, type RecoveryMode } from "./store/RecoveryPanel.tsx";
@@ -571,9 +571,14 @@ export function App() {
   const [categories, setCategories] = useState<Category[]>([]);
   /** 区分を使うかを決めたか（まだなら世帯の一覧で1回だけ聞く。読む前は聞かない） */
   const [categoriesDecided, setCategoriesDecided] = useState(true);
+  /** 通し番号の振り方と、区分ごとのときの各区分の次の番号（0284） */
+  const [serialMode, setSerialMode] = useState<SerialMode>("shared");
+  const [nextNumbers, setNextNumbers] = useState<Record<string, string>>({});
   const applyCategories = useCallback((c: CategorySettings) => {
     setCategories(c.categories);
     setCategoriesDecided(c.decided);
+    setSerialMode(serialModeOf(c));
+    setNextNumbers(c.nextNumbers ?? {});
   }, []);
   const [storedSamples, setStoredSamples] = useState<StoredHousehold[]>([]);
   /**
@@ -3724,6 +3729,8 @@ export function App() {
               currentId={storedInfo?.id ?? null}
               categories={categories}
               categoriesDecided={categoriesDecided}
+              serialMode={serialMode}
+              nextNumbers={nextNumbers}
               shelf={shelf}
               currentSample={currentSample}
               currentShape={opened !== null ? guessShape(opened.wh.request) : null}
@@ -3745,9 +3752,17 @@ export function App() {
                 if (err === null && storedRef.current?.id === id) await openStored(id).catch(() => undefined);
                 return err;
               }}
-              onSaveCategories={async (edits: CategoryEdit[]) => {
+              onPreviewCategories={async (edits: CategoryEdit[], mode: SerialMode | undefined, moves: CategoryMove[]) => {
                 try {
-                  applyCategories(await host.store.setCategories(edits));
+                  return (await host.store.setCategories(edits, mode, moves, true)).moved ?? [];
+                } catch (e) {
+                  if (codeOf(e) === "E_STORE_CATEGORY_CHANGED") await refreshStore();
+                  return storeMessage(codeOf(e));
+                }
+              }}
+              onSaveCategories={async (edits: CategoryEdit[], mode?: SerialMode, moves?: CategoryMove[]) => {
+                try {
+                  applyCategories(await host.store.setCategories(edits, mode, moves));
                   await refreshStore();
                   const sr = storedRef.current;
                   if (sr !== null) {
@@ -3760,6 +3775,8 @@ export function App() {
                   say("区分を保存しました");
                   return null;
                 } catch (e) {
+                  // 区分を消すときに世帯を移していたら、途中まで移ったことがある（事務所で共有しているとき）。一覧と区分を読み直す
+                  if (moves !== undefined && moves.length > 0) await refreshStore();
                   return storeMessage(codeOf(e));
                 }
               }}
