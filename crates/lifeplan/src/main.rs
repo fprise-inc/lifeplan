@@ -20,6 +20,7 @@ mod engine;
 mod fold;
 mod guide;
 mod hearing;
+mod illustrations;
 mod issue;
 mod plan;
 mod prompts;
