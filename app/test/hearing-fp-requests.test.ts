@@ -4,7 +4,7 @@
 // 聞かなかった外部 AI の同意を送られた内容に出さない
 import { h } from "preact";
 import { renderToString } from "preact-render-to-string";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { handleApi } from "../../hearing/relay/handler.ts";
 import { memoryStore } from "../../hearing/relay/store.ts";
 import { answersOf, draftKey, initialDraft, openRequest, sendDocuments, submitAnswers, unsentFiles, uploadFile, type Draft, type RelayTransport } from "../../hearing/src/web/index.ts";
@@ -23,6 +23,12 @@ import { buttonTexts, renderPressing, within } from "./pressing.ts";
 
 const OFFICE = officeFace({ name: "試しの事務所", color: null, purpose: "", privacyContact: "03-0000-0000" });
 const NOW = new Date("2026-11-05T09:00:00Z");
+// 画面は今の時計で期限を見るので、時計を発行の日に止める（止めないと、発行から期限が過ぎた日〔2026-12-05〜〕に「期限切れ」になって落ちる）
+beforeAll(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
+});
+afterAll(() => vi.useRealTimers());
 let n = 0;
 const seq = () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`;
 const blank = (): WorkingHousehold => withRefreshedEstimates(blankHousehold("2026-11", seq));
