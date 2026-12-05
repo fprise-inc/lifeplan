@@ -73,6 +73,10 @@ describe("閉じる入口と、閉じた後の画面", () => {
     expect(html).toContain("新しい世帯を作る");
     expect(html).not.toContain("世帯の一覧から、開く世帯を選ぶか、新しく作ります。");
     expect(html).not.toContain("<select");
+    // 区分を使わない事務所は「区分」の見出しも出さない
+    expect(html).not.toContain("closed-hh-cat");
+    // 2つのボタンを横に並べる（作る入口があるときは2列）
+    expect(html).toContain('class="closed-hh-actions two"');
   });
   it("「新しい世帯を作る」を押すと、世帯の一覧の「新規作成」と同じ処理で作る（区分を使わないときは区分なし）", () => {
     const made: (string | undefined)[] = [];
@@ -80,12 +84,18 @@ describe("閉じる入口と、閉じた後の画面", () => {
     (buttons.get("data-closed-create")?.props.onClick as () => void)();
     expect(made).toEqual([undefined]);
   });
-  it("区分を使う事務所: ボタンの左に区分の選択を出し、既定は一覧の「新しく作る」と同じ（C があれば C）", () => {
+  it("区分を使う事務所: 「新しい世帯を作る」のすぐ下に「区分」の見出し付きで区分の選択を出し、既定は一覧の「新しく作る」と同じ（C があれば C）", () => {
     const made: (string | undefined)[] = [];
     const { html, buttons } = closedView({ onOpenList: () => undefined, onCreate: (c) => made.push(c), categories: DEFAULT_CATEGORIES });
     expect(html).toContain('aria-label="新しい世帯の区分"');
-    expect(html.indexOf("<select")).toBeLessThan(html.indexOf("data-closed-create"));
-    expect(html.indexOf("data-open-household-list")).toBeLessThan(html.indexOf("<select"));
+    // 並び: 一覧を開く → 作る → 区分（2つのボタンの間に区分の選択を挟まない）
+    expect(html.indexOf("data-open-household-list")).toBeLessThan(html.indexOf("data-closed-create"));
+    expect(html.indexOf("data-closed-create")).toBeLessThan(html.indexOf("<select"));
+    // 作るボタンと区分は1つのまとまり（同じ列）に入り、区分には見出しがある
+    const create = /<div class="closed-hh-create"[^>]*>([\s\S]*?)<\/div>/.exec(html)?.[1] ?? "";
+    expect(create).toContain("data-closed-create");
+    expect(create).toContain("<select");
+    expect(create).toMatch(/<label class="closed-hh-cat"[^>]*><span[^>]*>区分<\/span>/);
     (buttons.get("data-closed-create")?.props.onClick as () => void)();
     expect(made).toEqual(["C"]);
     // C の無い区分なら最初の区分
@@ -98,6 +108,9 @@ describe("閉じる入口と、閉じた後の画面", () => {
     expect(html).toContain("data-open-household-list");
     expect(html).not.toContain("data-closed-create");
     expect(html).not.toContain("<select");
+    expect(html).not.toContain("closed-hh-cat");
+    // 一覧を開くボタンだけが真ん中に来る（1列）
+    expect(html).toContain('class="closed-hh-actions"');
   });
   it("App は、世帯の一覧の「新規作成」と閉じた画面の「新しい世帯を作る」に同じ作る処理を渡す", () => {
     const app = readFileSync(join(APP_DIR, "src/workspace/App.tsx"), "utf8");
@@ -151,5 +164,20 @@ describe("事務所の既定値の「起動したときに、最後に開いた�
     expect(off).toContain("起動したときに、最後に開いた世帯を開く");
     expect(off).not.toMatch(checked);
     expect(page(true)).toMatch(checked);
+  });
+});
+
+describe("世帯を開いていない画面の並び（store.css。0270 の追記）", () => {
+  const css = readFileSync(join(APP_DIR, "src/styles/store.css"), "utf8");
+  /** 先頭が sel の決まりの中身（@media の外の最初の1つ） */
+  const body = (sel: string) => {
+    const at = css.indexOf(`\n${sel} {`);
+    return at < 0 ? "" : css.slice(css.indexOf("{", at) + 1, css.indexOf("}", at));
+  };
+  it("2つのボタンは同じ幅の2列に並び、作る入口が無いときは1列で真ん中。狭い幅では縦に積む", () => {
+    expect(body(".closed-hh .closed-hh-actions")).toMatch(/display:\s*grid/);
+    expect(body(".closed-hh .closed-hh-actions.two")).toMatch(/grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
+    expect(body(".closed-hh .closed-hh-actions .btn")).toMatch(/width:\s*100%/);
+    expect(css).toMatch(/@media \(max-width: 480px\)\s*\{[^@]*\.closed-hh \.closed-hh-actions\.two\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
   });
 });
