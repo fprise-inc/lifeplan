@@ -19,6 +19,7 @@
     "test": "npm run prepare-assets && vitest run",
     "check:takeaway": "node --disable-warning=ExperimentalWarning scripts/check-takeaway.ts",
     "check:walkthrough": "npm run prepare-assets && FINANCIA_WALKTHROUGH=1 vitest run test/walkthrough",
+    "check:speed": "npm run prepare-assets && FINANCIA_SPEED=1 vitest run test/speed/speed.test.ts",
     "check:licenses": "node --disable-warning=ExperimentalWarning scripts/check-licenses.ts",
     "check:distribution": "node --disable-warning=ExperimentalWarning scripts/distribution.ts --check",
     "gen:distribution": "node --disable-warning=ExperimentalWarning scripts/distribution.ts",
