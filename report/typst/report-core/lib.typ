@@ -17,6 +17,7 @@
 #import "pages/compare.typ": comparison
 #import "pages/money3.typ": money-three
 #import "pages/rental.typ": rental
+#import "pages/review.typ": review
 
 #let supported = "0.1.0"
 
@@ -47,6 +48,8 @@
   let compared = data.at("comparison", default: none)
 
   cover(data, brand: (office: frame.at("office", default: none), logo: logo, format: frame.at("logo", default: auto)))
+  // 前回からの変化（0286）: 控えを選んだときだけ、表紙の次に
+  if on("review") and data.at("review", default: none) != none { review(data) }
   assumptions(data, frame)
   if on("summary") { summary(data) }
   if on("basics") { basics(data) }

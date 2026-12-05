@@ -192,7 +192,8 @@
 /// series: ((label: "提案", values: (…円…), stroke: 線, mark: "●")…)。値の縮尺を合わせるだけで、値は変えない。
 /// shorts: 金融資産が足りなくなる所の「!」（(year: 初めて足りなくなる年, values: その線の金額の並び, base: 白抜きか, label: 図の下の説明の文)…。
 /// 年が表の期間に無いものは描かない。点線と丸の横の位置は、values の線が0を切る所（cross-index）
-#let line-chart(years, series, height: 150pt, shorts: ()) = {
+/// between: 2本の線の間を塗る（(a: 系列の番号, b: 系列の番号, fill: 色)。前回からの変化の図。0286）。省略は塗らない
+#let line-chart(years, series, height: 150pt, shorts: (), between: none) = {
   let n = years.len()
   if n == 0 { return none }
   let shorts = shorts.filter(m => years.contains(m.year))
@@ -227,6 +228,12 @@
         if calc.rem(y, 5) == 0 or i == 0 or (i == n - 1 and not last-near) {
           place(top + left, dx: xs(i) - 12pt, dy: ht + row + 3pt, box(width: 24pt, align(center, text(size: 6.5pt, fill: muted, str(y)))))
         }
+      }
+      // 2本の線の間（線より先に塗る）
+      if between != none and n > 1 {
+        let a = series.at(between.a).values.enumerate().map(((i, v)) => (xs(i), ys(v)))
+        let b = series.at(between.b).values.enumerate().map(((i, v)) => (xs(i), ys(v))).rev()
+        place(top + left, curve(fill: between.fill, stroke: none, curve.move(a.at(0)), ..a.slice(1).map(p => curve.line(p)), ..b.map(p => curve.line(p)), curve.close()))
       }
       // 系列
       for s in series {

@@ -19,6 +19,7 @@ import type { ItemChoice } from "./itemChoice.ts";
 import { giveElementIds, lacksElementIds, randomId } from "../store/elementIds.ts";
 import { isAutoSmr } from "./smr.ts";
 import type { LivingPart } from "./livingParts.ts";
+import type { ReviewNotes } from "../report/reviewNotes.ts";
 import { isOfficeBasisText } from "../../../../hearing/src/statistics.ts";
 import { officeNow } from "../office/current.ts";
 
@@ -88,6 +89,11 @@ export interface WorkingHousehold {
    * ext.official.livingParts に置く（store/body.ts。household の区画には入れない）。分けていなければ欄を持たない
    */
   livingParts?: Record<string, LivingPart[]>;
+  /**
+   * 提案書の章「前回からの変化」で FP が書いた文（0286 の追記。report/review.ts）: 章の見出しと、比較する控えごとの一言・ひとこと・載せない行・
+   * 担当FPから。世帯ファイルでは拡張領域 ext.official.reviewNotes に置く（store/body.ts。household の区画には入れない）。書いていなければ欄を持たない
+   */
+  reviewNotes?: ReviewNotes;
   /**
    * 確かめの一覧の「次回確かめる」の印（0072。形式の版 0.29 から。recheck.ts）。行の ID・付けたときのカードと見出し・付けた日。
    * 画面の側の値で、計算の要求には入れない

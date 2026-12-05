@@ -39,6 +39,8 @@ import {
   type RentalPropertyView,
   type RentalView,
   type RentalYearRow,
+  type ReviewMetric,
+  type ReviewView,
   type ScenarioView,
   type YearPoint,
   type YearTable,
@@ -1710,6 +1712,182 @@ function rental(ctx: Ctx): RentalView | null {
   return { pointYear, properties, total };
 }
 
+// ---- 前回からの変化（0286） ----
+
+/** 章の見出しの既定 */
+export const DEFAULT_REVIEW_TITLE = "前回からの変化";
+
+/** 1つの計算の主な数字（前回・今回のそれぞれの表の年で読む） */
+interface ReviewFigures {
+  target: { year: number; amount: Yen } | null;
+  peak: { year: number; amount: Yen } | null;
+  retiredMin: { year: number; amount: Yen } | null;
+  /** 資金が尽きる年（尽きなければ null） */
+  depletion: number | null;
+}
+
+/** 退職の後の最低残高を見始める年: 本人の退職の月の年（終わりの無い働き方なら65歳の年） */
+function retiredFromYear(req: EngineRequest, self: Member): number {
+  const m = retirementMonth(req, self);
+  return m !== null ? parseYm(m).y : parseYm(self.birth.birthYearMonth).y + 65;
+}
+
+function reviewFigures(run: Run, targetAge: number | undefined): ReviewFigures {
+  const years = displayYears(run.request);
+  const fin = financialOf(run.result);
+  const self = roles(run.request).find((r) => r.key === "self")?.member;
+  const at = (y: number) => ({ year: y, amount: fin.get(y) ?? 0 });
+  const last = years.at(-1);
+  let target: ReviewFigures["target"] = null;
+  if (last !== undefined) {
+    const ty = self !== undefined && targetAge !== undefined ? Math.min(last, Math.max(years[0] as number, parseYm(self.birth.birthYearMonth).y + targetAge)) : last;
+    target = at(ty);
+  }
+  let peak: ReviewFigures["peak"] = null;
+  for (const y of years) if (peak === null || (fin.get(y) ?? 0) > peak.amount) peak = at(y);
+  let retiredMin: ReviewFigures["retiredMin"] = null;
+  if (self !== undefined) {
+    const from = retiredFromYear(run.request, self);
+    for (const y of years) if (y >= from && (retiredMin === null || (fin.get(y) ?? 0) < retiredMin.amount)) retiredMin = at(y);
+  }
+  return { target, peak, retiredMin, depletion: depletionYear(run.result, years) };
+}
+
+/** 金額の変化の言葉（万円に丸めて同じなら変わらない。良し悪しは言わない） */
+function amountChange(diff: number): string {
+  const v = Math.round(Math.abs(diff) / 10000);
+  if (v === 0) return "変わりません";
+  return `${group(v)}万円${diff > 0 ? "増えました" : "減りました"}`;
+}
+
+/** 必要保障額（計算基準年の翌年に亡くなった場合の、金融資産を差し引いた額。提案書の万一のときと同じ年。その年が無ければ最初の年）。大人ごと */
+function protectionFirst(run: Run | undefined): Map<string, { year: number; amount: Yen }> {
+  const out = new Map<string, { year: number; amount: Yen }>();
+  if (run === undefined) return out;
+  const next = parseYm(run.request.input.baseMonth).y + 1;
+  for (const m of run.result.protection?.members ?? []) {
+    const y = m.years.find((x) => x.year === next) ?? m.years[0];
+    if (y !== undefined) out.set(m.member, { year: y.year, amount: Math.max(0, y.needWithAssets) });
+  }
+  return out;
+}
+
+const manRound = (yen: number): string => `${yen < 0 ? "▲" : ""}${group(Math.round(Math.abs(yen) / 10000))}万円`;
+
+function review(ctx: Ctx): ReviewView | null {
+  const rv = ctx.bundle.review;
+  if (rv === undefined) return null;
+  const prev = rv.previous;
+  const now = ctx.bundle.current;
+  const age = ctx.bundle.targetAge;
+  const a = reviewFigures(prev, age);
+  const b = reviewFigures(now, age);
+  const selfOf = (run: Run) => roles(run.request).find((r) => r.key === "self");
+  const sp = selfOf(prev);
+  const sn = selfOf(now);
+  // 時点の呼び方（ご本人58歳（2045年））。本人がいなければ年だけ
+  const label = (r: Role | undefined, y: number) => (r !== undefined ? `${r.label}${ageInYear(r.member, y)}歳（${y}年）` : `${y}年`);
+  const ageOf = (r: Role | undefined, y: number | null) => (y === null || r === undefined ? null : ageInYear(r.member, y));
+  const metrics: ReviewMetric[] = [];
+  const money = (key: string, title: string, x: { year: number; amount: Yen } | null, y: { year: number; amount: Yen } | null, withPoint: boolean) => {
+    if (x === null && y === null) return;
+    const diff = x !== null && y !== null ? y.amount - x.amount : null;
+    metrics.push({
+      key,
+      label: title,
+      unit: "yen",
+      before: x?.amount ?? null,
+      after: y?.amount ?? null,
+      beforeNote: withPoint && x !== null ? label(sp, x.year) : null,
+      afterNote: withPoint && y !== null ? label(sn, y.year) : null,
+      diff,
+      change: diff === null ? "—" : amountChange(diff),
+    });
+  };
+  const targetTitle = sn !== undefined && b.target !== null ? `${sn.label}${ageInYear(sn.member, b.target.year)}歳の時の金融資産` : "表の最後の年の金融資産";
+  money("target", targetTitle, a.target, b.target, false);
+  money("peak", "いちばん多い時の金融資産", a.peak, b.peak, true);
+  money("retiredMin", "退職後でいちばん少ない金融資産", a.retiredMin, b.retiredMin, true);
+  // 資金が尽きる年齢（尽きない見通しは null）
+  const da = ageOf(sp, a.depletion);
+  const db = ageOf(sn, b.depletion);
+  const dChange =
+    a.depletion === null && b.depletion === null
+      ? "どちらも尽きない見通しです"
+      : a.depletion !== null && b.depletion === null
+        ? "尽きない見通しになりました"
+        : a.depletion === null && b.depletion !== null
+          ? "尽きる見通しになりました"
+          : (b.depletion as number) === (a.depletion as number)
+            ? "変わりません"
+            : (b.depletion as number) > (a.depletion as number)
+              ? `${(b.depletion as number) - (a.depletion as number)}年遅くなりました`
+              : `${(a.depletion as number) - (b.depletion as number)}年早くなりました`;
+  metrics.push({
+    key: "depletion",
+    label: "資金が尽きる年齢",
+    unit: "age",
+    before: da,
+    after: db,
+    beforeNote: a.depletion !== null ? `${a.depletion}年` : null,
+    afterNote: b.depletion !== null ? `${b.depletion}年` : null,
+    diff: a.depletion !== null && b.depletion !== null ? b.depletion - a.depletion : null,
+    change: dChange,
+  });
+  // 必要保障額（大人ごと。前回と今回の両方で計算できた人。どちらも0の人は省く）
+  const pa = protectionFirst(rv.protection?.previous);
+  const pb = protectionFirst(rv.protection?.now);
+  for (const r of roles(now.request).filter((x) => x.key === "self" || x.key === "spouse")) {
+    const x = pa.get(r.member.id);
+    const y = pb.get(r.member.id);
+    // 前回も今回も0（保障が要らない）の人は載せない
+    if (x === undefined || y === undefined || (x.amount === 0 && y.amount === 0)) continue;
+    metrics.push({
+      key: `protection:${r.key}`,
+      label: `${r.label}に万一のときの必要保障額`,
+      unit: "yen",
+      before: x.amount,
+      after: y.amount,
+      beforeNote: `${x.year}年に亡くなった場合`,
+      afterNote: `${y.year}年に亡くなった場合`,
+      diff: y.amount - x.amount,
+      change: amountChange(y.amount - x.amount),
+    });
+  }
+  // 金融資産の推移を重ねる年: 今回の表の年のうち、前回の計算にもある年
+  const prevYears = new Set(displayYears(prev.request));
+  const years = ctx.years.filter((y) => prevYears.has(y));
+  const fa = financialOf(prev.result);
+  const fb = financialOf(now.result);
+  // 章の頭の一言: FP が書いた文があればそれ。無ければ、資金が尽きるかの変化 → 尽きる年齢の変化 → 目標の年齢の金融資産の変化
+  let headline = rv.headline?.trim() ?? "";
+  if (headline === "") {
+    if (a.depletion !== null && b.depletion === null) headline = `前回は${da ?? a.depletion}歳で資金が尽きる見通しでしたが、今回は尽きない見通しになりました。`;
+    else if (a.depletion === null && b.depletion !== null) headline = `今回の見通しでは、${db ?? b.depletion}歳で資金が尽きます（前回は尽きない見通しでした）。`;
+    else if (a.depletion !== null && b.depletion !== null && a.depletion !== b.depletion) {
+      const n = b.depletion - a.depletion;
+      headline = `資金が尽きる年齢が、前回の${da ?? a.depletion}歳から${db ?? b.depletion}歳へ、${Math.abs(n)}年${n > 0 ? "遅く" : "早く"}なりました。`;
+    } else if (a.target !== null && b.target !== null) {
+      const d = b.target.amount - a.target.amount;
+      const what = sn !== undefined ? `${sn.label}${ageInYear(sn.member, b.target.year)}歳の時の金融資産の見通し` : "金融資産の見通し";
+      const v = Math.round(Math.abs(d) / 10000);
+      headline = v === 0 ? `${what}は、前回とほぼ変わりません（${manRound(b.target.amount)}）。` : `${what}が、前回より${group(v)}万円${d > 0 ? "増えました" : "減りました"}（${manRound(a.target.amount)} → ${manRound(b.target.amount)}）。`;
+    }
+  }
+  const title = rv.title?.trim() ?? "";
+  return {
+    title: title === "" ? DEFAULT_REVIEW_TITLE : title,
+    previousOn: rv.previousOn,
+    previousBaseMonthLabel: monthLabel(prev.request.input.baseMonth),
+    headline,
+    metrics,
+    years,
+    assets: { previous: years.map((y) => fa.get(y) ?? 0), now: years.map((y) => fb.get(y) ?? 0) },
+    changes: rv.changes.map((c) => ({ group: c.group, label: c.label, before: c.before, after: c.after, comment: c.comment === null || c.comment.trim() === "" ? null : c.comment.trim() })),
+    message: rv.message === null || rv.message.trim() === "" ? null : rv.message.trim(),
+  };
+}
+
 /** 表に載る年が1つも無い（表の最後の年が計算基準の年で、計算基準月が年の途中）ときの符号。帳票は年の並びが空でないことを前提にしている */
 export const E_REPORT_NO_YEARS = "E_REPORT_NO_YEARS";
 
@@ -1762,6 +1940,7 @@ export function buildProposalInput(bundle: ProposalBundle): ProposalInput {
     extensions: extensionsOf(ctx),
     realEstate: realEstate(ctx),
     rental: rental(ctx),
+    review: review(ctx),
     layout: { ...DEFAULT_LAYOUT, ...bundle.layout },
   };
   return bundle.chapters !== undefined ? selectChapters(input, bundle.chapters) : input;

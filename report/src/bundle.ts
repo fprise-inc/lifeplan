@@ -214,6 +214,22 @@ export interface ProposalBundle {
    * 収益不動産のまとめの章を載せるときだけ。無ければ比較を載せない
    */
   rentalSale?: { object: string; variants: { variant: SaleVariant; run: Run }[] }[];
+  /**
+   * 前回からの変化（0286）: 前回の控えの現状の入力を、今の計算の仕組みで計算し直したもの（今回は current）。
+   * protection は必要保障額の計算（前回の控えの現状と今の現状に input.protection を付けたもの。大人がいないときは無い）。
+   * changes は FP が載せると選んだ入力の違い（お客さま向けの言葉）、headline は FP が書いた章の頭の一言（null なら数字の変化から作る）、
+   * title は章の見出し（null なら「前回からの変化」）
+   */
+  review?: {
+    title?: string | null;
+    previous: Run;
+    /** 前回の控えを作った日（YYYY-MM-DD） */
+    previousOn: string;
+    protection?: { previous: Run; now: Run };
+    changes: { group: string; label: string; before: string; after: string; comment: string | null }[];
+    headline: string | null;
+    message: string | null;
+  };
 }
 
 /** 資産運用の計画の材料（画面の作業の層が作る。金額は計算の結果から帳票の側で読む） */

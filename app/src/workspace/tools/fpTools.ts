@@ -225,6 +225,10 @@ export interface InputChange {
   label: string;
   before: string;
   after: string;
+  /** 欄の行（0286。お客さま向けの言い方を作る材料）: 物の呼び方（例: 終身保険 1（被保険者: ご本人））・欄の名前・入力項目ID（例: insurance.premium）。足した物・外した物の行には無い */
+  where?: string;
+  field?: string;
+  item?: string;
 }
 
 /**
@@ -257,10 +261,39 @@ export function inputChanges(prevReq: EngineRequest, wh: WorkingHousehold): Inpu
     if (JSON.stringify(va ?? null) === JSON.stringify(vb ?? null)) continue;
     const card = b?.card ?? a?.card ?? null;
     const where = b?.where ?? a?.where;
-    out.push({ key: k, card, cardLabel: cards.get(card ?? "") ?? "", label: where !== undefined && where !== f.label ? `${where}: ${f.label}` : f.label, before: fieldValueText(a?.field, va, prev), after: fieldValueText(b?.field, vb, wh) });
+    const item = k.slice(k.indexOf("|") + 1).replace(/\|.*$/, "");
+    out.push({ key: k, card, cardLabel: cards.get(card ?? "") ?? "", label: where !== undefined && where !== f.label ? `${where}: ${f.label}` : f.label, before: fieldValueText(a?.field, va, prev), after: fieldValueText(b?.field, vb, wh), ...(where !== undefined ? { where } : {}), field: f.label, item });
+  }
+  // 口座の積立（0286。積立の始まり・やめた・額の変化）: 積立は欄の一覧に無いので、両方にある口座ごとに額と期間の文で比較する（行の ID だけの違いは違いにしない）
+  for (const [id, o] of nObjs) {
+    const p = pObjs.get(id);
+    if (o.collection !== "account" || p === undefined) continue;
+    const a = contributionsText(prev.request.input.household, p.obj);
+    const b = contributionsText(wh.request.input.household, o.obj);
+    if (a === b) continue;
+    // 呼び方は口座の欄と同じ（例: NISA（ご本人））
+    const head = `${JSON.stringify({ object: id })}|`;
+    const where = [...inow.fields].find(([k, v]) => k.startsWith(head) && v.where !== undefined)?.[1].where ?? o.label;
+    out.push({ key: `contributions:${id}`, card: o.card, cardLabel: cards.get(o.card ?? "") ?? "", label: `${where}: 積立`, before: a, after: b, where, field: "積立", item: "account.contributions" });
   }
   const order = new Map(inputItems(wh).map((i, n) => [i.id, n]));
   return out.sort((x, y) => (order.get(x.card ?? "") ?? 99) - (order.get(y.card ?? "") ?? 99));
+}
+
+/** 口座の積立の文（「月1万円（2026年10月〜2041年6月）」。積立が無ければ「なし」。終わりの無い積立は「〜」まで） */
+function contributionsText(h: Pick<EngineRequest["input"]["household"], "members" | "events">, o: Obj): string {
+  const list = Array.isArray(o.contributions) ? o.contributions.filter(isObj) : [];
+  if (list.length === 0) return "なし";
+  const when = (t: unknown) => {
+    const m = isObj(t) ? resolveTimepoint(h, t as Timepoint) : null;
+    return m === null ? "" : formatYearMonth(m);
+  };
+  return list
+    .map((c) => {
+      const amount = typeof c.monthly === "number" ? yenText(c.monthly, "month") : typeof c.annual === "number" ? yenText(c.annual, "year") : "";
+      return `${amount}（${when(c.from)}〜${when(c.to)}）`;
+    })
+    .join("、");
 }
 
 /** 結果の違いの主な数（資産が尽きる年・ある年齢の金融資産） */
