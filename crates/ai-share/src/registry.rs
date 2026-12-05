@@ -195,6 +195,7 @@ pub struct ShareRegistry {
     clock: Arc<dyn Clock>,
     office: Mutex<Option<OfficeEstimatesSource>>,
     office_display: Mutex<Option<OfficeDisplaySource>>,
+    office_read: Mutex<Option<OfficeReadSource>>,
     household_check: Mutex<Option<HouseholdCheck>>,
     hearing_issuer: Mutex<Option<HearingIssuer>>,
     office_hearing: Mutex<Option<OfficeHearingSource>>,
@@ -239,6 +240,10 @@ pub type OfficeEstimatesSource = Arc<dyn Fn() -> Option<Value> + Send + Sync>;
 /// 事務所の既定値のうち見せ方だけの欄（`display::office_display_of` で切り出した物。読めなければ None）を読む所。アプリ本体が入れる（0213）
 pub type OfficeDisplaySource = Arc<dyn Fn() -> Option<Value> + Send + Sync>;
 
+/// 事務所の既定値のうち、前提条件の既定値と推定の値（`office_read::office_read_of` で切り出した物。読めなければ None）を読む所。
+/// アプリ本体が入れる（0289）。計算に添える事務所の推定の値（`OfficeEstimatesSource`。AI には見せない）とは別の道
+pub type OfficeReadSource = Arc<dyn Fn() -> Option<Value> + Send + Sync>;
+
 /// 接続口からの依頼の失敗（コードと、FPに見せてよい説明）
 pub type Refusal = (ErrorCode, String);
 
@@ -259,6 +264,7 @@ impl ShareRegistry {
             clock,
             office: Mutex::new(None),
             office_display: Mutex::new(None),
+            office_read: Mutex::new(None),
             household_check: Mutex::new(None),
             hearing_issuer: Mutex::new(None),
             office_hearing: Mutex::new(None),
@@ -1498,6 +1504,24 @@ impl ShareRegistry {
             "message": "書類から読んだ値の候補を、アプリの「書類の読み取り」に承認待ちで入れました。FPがアプリの書類の読み取りの確認画面で値ごとに承認するまで、世帯のデータは変わりません。登録簿に無い入力項目・形の違う候補・個人番号などの番号らしい候補は、アプリが読まずに落とします。",
         })
         .to_string())
+    }
+
+    /// 事務所の既定値のうち、前提条件の既定値と推定の値を読む所を入れる（アプリ本体が起動したときに入れる。0289）。読む依頼
+    /// （`handle_office_read`）の返事に、そのときの値を入れる（事務所の既定値を変えると、次の読み取りから今の値になる）
+    pub fn set_office_read(&self, source: Option<OfficeReadSource>) {
+        *self.office_read.lock().unwrap_or_else(|p| p.into_inner()) = source;
+    }
+
+    /// 事務所の既定値のうち、前提条件の既定値と推定の値（読むだけ。0289）。読む所が無い・読めないときは `office` が null。世帯を渡していなくてよく、
+    /// 世帯の中身ではないので AIに渡した記録には残さない（表示の設定の `handle_office_display` と同じ）
+    pub fn handle_office_read(&self) -> Result<String, Refusal> {
+        let source = self
+            .office_read
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
+        let office = source.and_then(|f| f()).unwrap_or(Value::Null);
+        Ok(json!({ "office": office }).to_string())
     }
 
     /// 事務所の既定値のうち見せ方だけの設定（読むだけ。0213）。読む所が無い・読めないときは `office` が null。世帯を渡していなくてよく、

@@ -186,6 +186,7 @@ async fn standalone_tools_work_without_the_app() {
         "get_app_guide",
         "list_custom_texts",
         "get_display_settings",
+        "get_office_estimates",
         "list_plan_items",
         "compare",
         "chart",
@@ -2980,6 +2981,240 @@ async fn display_settings_list_the_catalog_and_current_values() {
     )
     .await;
     assert!(err && msg.contains("REVOKED"), "{msg}");
+    ep.shutdown();
+    c.cancel().await.unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 事務所の前提条件の既定値と推定の値（get_office_estimates。0289）: アプリが起動していなくても一覧（提供元の既定の値・公式の値と出典）を返し、
+/// 起動していれば事務所の今の値を、アプリ本体の切り出し（数・率の文字・表の段だけ）から画面と同じ読み方で添える。FP が書いた推定の根拠の文・
+/// FP顧問料の料金表・ほかの既定値は返さず、渡された世帯の答えと「AIと共有した記録」は変わらない。読むだけ
+#[tokio::test(flavor = "multi_thread")]
+async fn office_estimates_list_the_tables_and_current_values() {
+    let dir = temp_dir("office-estimates");
+    let (c, _) = connect(&dir).await;
+    let tools = c.list_all_tools().await.unwrap();
+    check_schema_snapshot(&tools, "get_office_estimates");
+    let t = tools
+        .iter()
+        .find(|t| t.name == "get_office_estimates")
+        .unwrap();
+    assert_eq!(t.annotations.as_ref().unwrap().read_only_hint, Some(true));
+    let d = t.description.as_deref().unwrap_or("");
+    assert!(
+        d.contains("読むだけ")
+            && d.contains("変える案を出す道具もない")
+            && d.contains("FP が書いた推定の根拠の文は返さない")
+            && d.contains("FP顧問料の料金表"),
+        "{d}"
+    );
+    let ins = c
+        .peer_info()
+        .unwrap()
+        .instructions
+        .clone()
+        .unwrap_or_default();
+    assert!(
+        ins.contains("get_office_estimates") && ins.contains("推測で答えず"),
+        "{ins}"
+    );
+    // 値を変える道具・案を出す道具は無い
+    assert!(tools
+        .iter()
+        .all(|t| !t.name.contains("propose_office") && !t.name.contains("set_office")));
+
+    // アプリが起動していない: 一覧と公式の値だけ（今の値は無い）
+    let v = call_ok(&c, "get_office_estimates", json!({})).await;
+    assert_eq!(v["app"]["status"], "notRunning");
+    assert!(v["app"]["message"].as_str().unwrap().contains("一覧"));
+    assert!(v.get("counts").is_none());
+    let premises = v["premises"].as_array().unwrap();
+    assert!(premises.len() >= 20, "{}", premises.len());
+    assert!(premises.iter().all(|p| p.get("current").is_none()));
+    let inflation = premises.iter().find(|p| p["id"] == "inflation").unwrap();
+    assert_eq!(inflation["label"], "物価上昇率（年）");
+    assert_eq!(inflation["section"], "経済の前提");
+    assert_eq!(
+        inflation["standard"],
+        json!({ "value": "0.01", "text": "1%" })
+    );
+    assert_eq!(v["estimates"]["count"], 0);
+    let groups = v["estimateGroups"].as_array().unwrap();
+    assert!(groups
+        .iter()
+        .any(|g| g["group"] == "介護" && g["count"].as_u64().unwrap() >= 5));
+    assert!(v["noFill"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|t| t["id"] == "engine.care" && t.get("on").is_none()));
+    assert!(v["howToChange"].as_str().unwrap().contains("読むだけ"));
+    // 公式の値と出典は、起動していなくても選んで読める
+    let care = call_ok(&c, "get_office_estimates", json!({ "group": "介護" })).await;
+    let months = care["estimates"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == "care.statistics.months")
+        .unwrap()
+        .clone();
+    assert_eq!(months["name"], "介護の期間");
+    assert_eq!(months["kind"], "statistic");
+    let official = months["official"]["value"].as_i64().unwrap();
+    assert!(official > 0);
+    assert!(!months["official"]["source"].as_str().unwrap().is_empty());
+    assert!(months.get("office").is_none());
+    let found = call_ok(
+        &c,
+        "get_office_estimates",
+        json!({ "query": "住宅ローン 金利", "limit": 3 }),
+    )
+    .await;
+    assert_eq!(found["estimates"]["count"], 3);
+    assert!(found["estimates"]["total"].as_u64().unwrap() >= 3);
+    // 知らない id・まとまり・引数
+    let (err, msg) = call(
+        &c,
+        "get_office_estimates",
+        json!({ "ids": ["care.statistics.month"] }),
+    )
+    .await;
+    assert!(
+        err && msg.contains("care.statistics.month") && msg.contains("介護"),
+        "{msg}"
+    );
+    let (err, msg) = call(&c, "get_office_estimates", json!({ "group": "年金" })).await;
+    assert!(err && msg.contains("生活費"), "{msg}");
+    let (err, msg) = call(&c, "get_office_estimates", json!({ "changedOnly": true })).await;
+    assert!(err && msg.contains("changed_only"), "{msg}");
+
+    // アプリが起動している: 事務所の今の値（アプリ本体の切り出しを通った物だけ）
+    let reg = Arc::new(ShareRegistry::new());
+    let defaults = json!({
+        "assumptions": { "inflation": "0.02", "investmentReturn": "0.5" },
+        "realEstateValuation": { "usefulLife": { "wood": 30 } },
+        "estimates": {
+            "values": {
+                "care.statistics.months": { "value": 60, "text": "当事務所のお客さまの平均（2026年調べ）", "changedOn": "2026-11-02", "officialRev": 1, "officialValue": official },
+                "preset.realEstate.landShare": { "value": "0.4", "changedOn": "2026-11-20", "officialRev": 1, "officialValue": "0.3" },
+            },
+            "noFill": ["engine.care"],
+        },
+        "fee": { "oneTime": 123456, "per": "month", "amount": 9876 },
+        "endAge": 95,
+        "branding": { "name": "見本の事務所" },
+        "levers": { "shown": ["lever:nisaMonthly"] },
+    });
+    let office = ai_share::office_read::office_read_of(&defaults);
+    reg.set_office_read(Some(Arc::new(move || Some(office.clone()))));
+    // 計算に添える事務所の推定の値（別の道。0184）は、根拠の文も持つ
+    let for_calc = defaults["estimates"].clone();
+    reg.set_office_estimates(Some(Arc::new(move || Some(for_calc.clone()))));
+    let ep = AppEndpoint::start(reg.clone(), VERSION, &dir).unwrap();
+    let v = call_ok(&c, "get_office_estimates", json!({})).await;
+    assert_eq!(v["app"]["status"], "running", "{v}");
+    let premise = |id: &str| -> Value {
+        v["premises"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["id"] == id)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(
+        premise("inflation")["current"],
+        json!({ "value": "0.02", "text": "2%", "decided": true })
+    );
+    // 範囲の外の値は、画面と同じく読まない（提供元の既定の値のまま）
+    assert_eq!(premise("investmentReturn")["current"]["decided"], false);
+    assert_eq!(
+        premise("realEstateValuation.usefulLife.wood")["current"],
+        json!({ "value": "30", "text": "30年", "decided": true })
+    );
+    // 置き場所が事務所の推定の値の前提条件
+    assert_eq!(
+        premise("realEstateValuation.landShare")["current"],
+        json!({ "value": "0.4", "text": "40%", "decided": true })
+    );
+    assert_eq!(v["counts"]["estimatesChanged"], 2);
+    assert_eq!(v["counts"]["noFill"], 1);
+    let items = v["estimates"]["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    let months = items
+        .iter()
+        .find(|i| i["id"] == "care.statistics.months")
+        .unwrap();
+    assert_eq!(months["office"]["value"], 60);
+    assert_eq!(months["office"]["text"], "60か月");
+    assert_eq!(months["office"]["changedOn"], "2026-11-02");
+    assert_eq!(months["office"]["basis"], "written");
+    assert_eq!(months["office"]["inUse"], true);
+    let land = items
+        .iter()
+        .find(|i| i["id"] == "preset.realEstate.landShare")
+        .unwrap();
+    assert_eq!(land["office"]["basis"], "auto");
+    assert_eq!(land["office"]["basisText"], "事務所の目安（2026年11月）");
+    assert!(v["noFill"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|t| t["id"] == "engine.care" && t["on"] == true));
+    let text = v.to_string();
+    for leaked in [
+        "当事務所",
+        "123456",
+        "9876",
+        "見本の事務所",
+        "lever:nisaMonthly",
+    ] {
+        assert!(!text.contains(leaked), "{leaked}: {text}");
+    }
+    assert!(v.get("endAge").is_none() && v.get("fee").is_none());
+    let only = call_ok(
+        &c,
+        "get_office_estimates",
+        json!({ "changed_only": true, "group": "介護" }),
+    )
+    .await;
+    assert_eq!(only["estimates"]["count"], 1);
+
+    // 渡された世帯の答え・記録は変わらない: 事務所の値は get_shared_household に入らず、読んでも「AIと共有した記録」に残らない
+    let g = reg
+        .grant(source("salariedCoupleTwoKids", false), grant_opts())
+        .unwrap();
+    let before = call_ok(
+        &c,
+        "get_shared_household",
+        json!({ "share_id": g.share_id }),
+    )
+    .await;
+    call_ok(&c, "get_office_estimates", json!({ "group": "介護" })).await;
+    let after = call_ok(
+        &c,
+        "get_shared_household",
+        json!({ "share_id": g.share_id }),
+    )
+    .await;
+    assert_eq!(before, after);
+    assert!(!after.to_string().contains("officeEstimates"));
+    let rec = reg.records(HOUSEHOLD_ID);
+    assert!(!rec[0].reads.is_empty());
+    assert!(rec[0]
+        .reads
+        .iter()
+        .all(|r| r.tool == "get_shared_household"));
+
+    // アプリが事務所データを読めなかった: 起動はしているので、提供元の既定の値のまま見せる
+    reg.set_office_read(None);
+    let v = call_ok(&c, "get_office_estimates", json!({})).await;
+    assert_eq!(v["app"]["status"], "running");
+    assert!(v["app"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("読めませんでした"));
+    assert_eq!(v["counts"]["estimatesChanged"], 0);
     ep.shutdown();
     c.cancel().await.unwrap();
     let _ = std::fs::remove_dir_all(&dir);

@@ -331,6 +331,14 @@ pub(crate) fn office_display_of(store: &Store, active: &[String]) -> Option<serd
     Some(ai_share::display::office_display_of(&defaults, active))
 }
 
+/// 事務所の既定値のうち、前提条件の既定値と推定の値（AI接続口の get_office_estimates。0289。読むだけ）。切り出し方（どの欄を写すか・値の形）は
+/// ai-share の `office_read::office_read_of` の1か所で、FP が書いた推定の根拠の文・FP顧問料の料金表・ほかの既定値・見せ方・名前やロゴ・
+/// ヒアリングのひな形は写さない。事務所データを読めなければ None
+pub(crate) fn office_read_of(store: &Store) -> Option<serde_json::Value> {
+    let defaults = store.office_defaults().ok()?;
+    Some(ai_share::office_read::office_read_of(&defaults))
+}
+
 pub fn init<R: Runtime>(app: &AppHandle<R>) -> Result<AiState, Box<dyn std::error::Error>> {
     let registry = Arc::new(ShareRegistry::new());
     registry.require_consent(true);
@@ -350,6 +358,11 @@ pub fn init<R: Runtime>(app: &AppHandle<R>) -> Result<AiState, Box<dyn std::erro
             .map(|rs| crate::features::active_features(store, &rs))
             .unwrap_or_default();
         office_display_of(store, &active)
+    })));
+    // AI接続口の事務所の前提条件の既定値と推定の値（get_office_estimates。0289）に、その時の値を返す（読むだけ）
+    let handle = app.clone();
+    registry.set_office_read(Some(Arc::new(move || {
+        office_read_of(&handle.try_state::<StoreState>()?.store)
     })));
     // Web のヒアリングの事務所のひな形（get_hearing_options・issue_hearing_url。0222。読むだけ）
     let handle = app.clone();
@@ -2932,6 +2945,45 @@ mod tests {
             .set_office_defaults(serde_json::json!({ "endAge": 95 }))
             .unwrap();
         assert_eq!(office_estimates_of(&p.store), None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// AI接続口の get_office_estimates に返す事務所の値は、前提条件の既定値と推定の値だけ（0289）。FP が書いた根拠の文・料金表・
+    /// ほかの既定値・見せ方・名前やロゴ・ヒアリングのひな形は返さない
+    #[test]
+    fn office_read_is_cut_from_the_office_defaults() {
+        let root = root("office-read");
+        let secrets = Arc::new(MemorySecretStore::default());
+        let p = pc(&root, &secrets);
+        p.store
+            .set_office_defaults(serde_json::json!({
+                "assumptions": { "inflation": "0.02" },
+                "realEstateValuation": { "usefulLife": { "wood": 30 } },
+                "assetReturns": { "equity.global": "0.06" },
+                "estimates": {
+                    "values": { "care.statistics.months": { "value": 60, "text": "当事務所の平均", "changedOn": "2026-11-02", "officialRev": 2, "officialValue": 55 } },
+                    "noFill": ["engine.care"],
+                },
+                "fee": { "oneTime": 123456 },
+                "levers": { "shown": ["lever:nisaMonthly"] },
+                "branding": { "name": "事務所" },
+                "hearingTemplates": [],
+                "endAge": 95,
+            }))
+            .unwrap();
+        let v = office_read_of(&p.store).unwrap();
+        assert_eq!(v["assumptions"]["inflation"], "0.02");
+        assert_eq!(v["realEstateValuation"]["usefulLife"]["wood"], 30);
+        assert_eq!(v["assetReturns"]["equity.global"], "0.06");
+        assert_eq!(
+            v["estimates"]["values"]["care.statistics.months"],
+            serde_json::json!({ "value": 60, "changedOn": "2026-11-02", "officialRev": 2, "officialValue": 55, "hasText": true })
+        );
+        assert_eq!(v["estimates"]["noFill"], serde_json::json!(["engine.care"]));
+        for k in ["fee", "levers", "branding", "hearingTemplates", "endAge"] {
+            assert!(v.get(k).is_none(), "{k} は返さない");
+        }
+        assert!(!v.to_string().contains("当事務所"));
         let _ = std::fs::remove_dir_all(&root);
     }
 
