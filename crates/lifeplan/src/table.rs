@@ -8,6 +8,7 @@
 use crate::calc::Change;
 use crate::compare::VariantArgs;
 use crate::engine;
+use crate::hypothetical::HypotheticalArg;
 use crate::plan::PlanChange;
 use rmcp::schemars;
 use serde::Deserialize;
@@ -55,6 +56,8 @@ pub struct TableArgs {
     /// 基本に重ねる「相場が下がった場合」の型（compare と同じ）
     #[schemars(extend("enum" = ["drop", "low", "minus1", null]))]
     pub market_stress: Option<String>,
+    /// 基本の仮の制度の値（compare と同じ。通りごとに変えるときは通りに書く）。仮の値で計算した通りは、注に「仮の制度の値」と値の名前が入る
+    pub hypothetical_regulation: Option<Vec<HypotheticalArg>>,
     /// 並べる通り（compare の variants と同じ。8通りまで。省くと基本だけの表）。通りの label は列・見出しに出るので、お客さまの名前を書かない
     #[schemars(with = "Option<Vec<VariantArgs>>")]
     pub variants: Option<Vec<Value>>,
@@ -224,6 +227,10 @@ pub fn variant(r: &Value, request: &Value, out: &Value) -> Value {
     }
     if let Some(s) = stress {
         v["stress"] = json!(s);
+    }
+    // 仮の制度の値で計算した通り（表の下の注に「仮の制度の値」と値の名前を書く。0291）
+    if let Some(h) = crate::hypothetical::short_text(&r["hypotheticalRegulation"]) {
+        v["hypothetical"] = json!(h);
     }
     v
 }

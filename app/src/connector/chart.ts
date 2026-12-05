@@ -104,6 +104,8 @@ export interface ChartVariant {
   assumptions?: { inflation?: { default: string; byYear?: Record<string, string> }; investmentReturn?: { default: string; byYear?: Record<string, string> } };
   /** 重ねた相場の想定・ストレステストの文 */
   stress?: string;
+  /** 仮の制度の値で計算した通りの、置き換えた値の名前と効き始める時期の文（接続口が作る。0291） */
+  hypothetical?: string;
 }
 
 export interface ChartArgs {
@@ -250,6 +252,9 @@ export function chartNotes(a: ChartArgs): string[] {
   const stress = a.variants.map((v, i) => (v.stress !== undefined && v.stress !== "" ? `${letterOf(i)}: ${v.stress}` : null)).filter((x) => x !== null);
   // 相場の想定はいつも書く（重ねていなければ、その旨。0207）
   notes.push(stress.length > 0 ? `相場などの想定\u3000${stress.join("／")}` : "相場などの想定\u3000相場の下落などは重ねていない（運用利回りのとおりに計算）");
+  // 仮の制度の値で計算した通りがあれば必ず書く（法令で決まった値ではない。0291）
+  const hypothetical = a.variants.map((v, i) => (v.hypothetical !== undefined && v.hypothetical !== "" ? `${letterOf(i)}: ${v.hypothetical}` : null)).filter((x) => x !== null);
+  if (hypothetical.length > 0) notes.push(`仮の制度の値\u3000${hypothetical.join("／")}（法令で決まった値ではない、仮の値による試算）`);
   const field = fieldOf(a);
   notes.push(
     a.kind === "keyFigures"

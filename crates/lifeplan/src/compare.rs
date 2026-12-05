@@ -6,6 +6,7 @@
 //! 渡された世帯は calculate と同じくアプリ本体に頼む（同意・期限・縮約・記録はアプリ本体だけ。server.rs の base_input）。
 
 use crate::calc::Change;
+use crate::hypothetical::HypotheticalArg;
 use crate::plan::PlanChange;
 use rmcp::schemars;
 use serde::Deserialize;
@@ -49,6 +50,9 @@ pub struct VariantArgs {
     /// プランの変更を当てた後に重ねる（下がる幅・年数は画面と同じ既定）。stress_test とは一緒に使えない
     #[schemars(extend("enum" = ["drop", "low", "minus1", null]))]
     pub market_stress: Option<String>,
+    /// この通りの仮の制度の値（calculate の hypothetical_regulation と同じ。「今の制度」と「仮の値」を並べるときは、基本に書かず通りに書く）。
+    /// 基本に重ねる通りで省くと基本と同じ、[] と書くと仮の値なし（今の制度）で計算する
+    pub hypothetical_regulation: Option<Vec<HypotheticalArg>>,
 }
 
 /// 通りの入力の形（知らない名前を、引数の一番上と同じく照らす。args.rs の unknown_in）
@@ -104,6 +108,8 @@ pub struct CompareArgs {
     /// 基本に重ねる、アプリの画面の「相場が下がった場合」の型（通りの market_stress と同じ。stress_test とは一緒に使えない）
     #[schemars(extend("enum" = ["drop", "low", "minus1", null]))]
     pub market_stress: Option<String>,
+    /// 基本の仮の制度の値（calculate の hypothetical_regulation と同じ。基本に重ねる通りにも効く。通りごとに変えるときは通りに書く）
+    pub hypothetical_regulation: Option<Vec<HypotheticalArg>>,
     /// 並べる通り（8通りまで。9通り目から後は計算せず理由を返す）。通りごとに、世帯を書かなければ基本に重ね、書けばその世帯で計算する
     #[schemars(with = "Vec<VariantArgs>")]
     pub variants: Vec<Value>,

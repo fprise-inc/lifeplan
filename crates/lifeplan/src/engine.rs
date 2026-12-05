@@ -13,6 +13,21 @@ struct Ready {
     preview_options: String,
     /// 根拠の記録「全部」の計算の options（表示の形にしない。アプリ本体の根拠の計算と同じ）
     full_options: String,
+    /// 検査済みのパックの指紋（仮の制度の値で計算するときに、options を組み立て直す。0291）
+    checked: Value,
+}
+
+/// 計算の options に、仮の制度の値（hypothetical.rs の options。無ければ null）を足す。無ければ決まった options をそのまま使う（0291）
+fn options_with(fixed: &str, preview: bool, checked: &Value, hypothetical: &Value) -> String {
+    if hypothetical.is_null() {
+        return fixed.to_owned();
+    }
+    let mut o =
+        serde_json::json!({ "packsChecked": checked, "hypotheticalRegulation": hypothetical });
+    if preview {
+        o["preview"] = Value::Bool(true);
+    }
+    o.to_string()
 }
 
 static PACKS_JSON: OnceLock<String> = OnceLock::new();
@@ -33,21 +48,20 @@ fn init() -> Result<Ready, String> {
         bytecode,
         preview_options,
         full_options,
+        checked,
     })
 }
 
 /// 表示の形（見出し・表・要約）で計算する（重いので、呼ぶ側は spawn_blocking の中で）。
+/// hypothetical は仮の制度の値（計算の呼び出しの選択肢。無ければ null。0291）。
 /// 戻り値はエンジンの出力1件か、エンジン・ホストのエラー（`{"error": {"code", "ids"}}`）
-pub fn run_preview(request: &Value) -> Result<Value, String> {
+pub fn run_preview(request: &Value, hypothetical: &Value) -> Result<Value, String> {
     let ready = READY.get_or_init(init).as_ref().map_err(Clone::clone)?;
+    let options = options_with(&ready.preview_options, true, &ready.checked, hypothetical);
     let run = || -> Result<String, engine_host::HostError> {
         let sandbox = Sandbox::new(&Limits::DEFAULT)?;
         sandbox.load_engine_bytecode(&ready.bytecode)?;
-        sandbox.run_batch(
-            &format!("[{request}]"),
-            packs_json(),
-            &ready.preview_options,
-        )
+        sandbox.run_batch(&format!("[{request}]"), packs_json(), &options)
     };
     let out = match run() {
         Ok(s) => s,
@@ -61,13 +75,15 @@ pub fn run_preview(request: &Value) -> Result<Value, String> {
 }
 
 /// 根拠の記録「全部」（要求の trace は full）で計算し、エンジンの出力全体を文字のまま返す（アプリ本体の根拠の計算と同じ上限と options。0006 の7）。
-/// 重いので、呼ぶ側は spawn_blocking の中で。エンジン・ホストのエラーは `{"error": {"code", "ids"}}`
-pub fn run_full(request: &Value) -> Result<String, String> {
+/// 重いので、呼ぶ側は spawn_blocking の中で。hypothetical は仮の制度の値（無ければ null。0291）。
+/// エンジン・ホストのエラーは `{"error": {"code", "ids"}}`
+pub fn run_full(request: &Value, hypothetical: &Value) -> Result<String, String> {
     let ready = READY.get_or_init(init).as_ref().map_err(Clone::clone)?;
+    let options = options_with(&ready.full_options, false, &ready.checked, hypothetical);
     let run = || -> Result<String, engine_host::HostError> {
         let sandbox = Sandbox::new(&Limits::FULL_TRACE)?;
         sandbox.load_engine_bytecode(&ready.bytecode)?;
-        sandbox.run(&request.to_string(), packs_json(), &ready.full_options)
+        sandbox.run(&request.to_string(), packs_json(), &options)
     };
     Ok(run().unwrap_or_else(|e| {
         serde_json::json!({ "error": { "code": e.code(), "ids": [] } }).to_string()

@@ -41,6 +41,7 @@
 
 use crate::calc::{self, Change, OutputMode, TableFilter, STRESS_TESTS};
 use crate::compare::{self, CompareArgs, VariantArgs};
+use crate::hypothetical::{self, Hypothetical, HypotheticalArg};
 use crate::plan::{self, Applied, PlanChange, PlanItemsArgs};
 use crate::sweep::{self, SweepArgs, ThresholdArgs};
 use crate::{
@@ -77,6 +78,7 @@ pub const INSTRUCTIONS: &str = "ファイナンシア（FP向けのライフプ�
 - 数字を受け取って自分でグラフや図を描くとき（チャットの画面の部品・コードの実行など）は、数字を table（か compare の series）から取り、次を守ってください: ①数字を足し引き・丸め直し・なめらかにする・間を埋める・先へ延ばすなどで変えない（表に無い年は描かない）②単位（万円）と、年・年齢の軸を書く ③table の表の下の注（前提・相場などの想定・試算の時点と、将来の結果を約束するものではない旨）を必ず図に添える ④「ファイナンシアで試算」の出典は、FP が望んだときだけ入れる（既定は入れない。chart・table の credit と同じ）⑤画面と同じ見た目のグラフが要るとき・資料にそのまま使うグラフは、自分で描かず chart を使う。
 - 住宅ローンの利息の合計（返済のうち利息に充てた額。住宅ローンの返済の合計と同じ年で数える）は、calculate・compare の keyFigures.loanInterest に入り、compare の diff.loanInterest が基本との差です（「利息の合計は今のままで X 万円、+2% で Y 万円」のように答えるときに使う）。年ごとの利息とその年の金利（その年の最後の返済に当てた金利。変動金利の5年ルール・125%ルール・繰上返済・借り換え・返し終えた年まで、エンジンの計算のまま）は、calculate の fields・compare の series に loanInterest・loanRate を入れると年ごとに返ります。金利の違う住宅ローンを2本以上返している年の loanRate は null で、ローンごとの数字は calculate の output: table の summary.loans（ローンの ID ごと）にあります。chart の interest（利息の推移）・rate（金利の推移）でグラフにもできます。
 - 「何歳まで働けば足りる？」「生活費は月いくらまでなら使える？」「最後まで足りる最低の運用の利回りは？」のような境目は、calculate を何度も呼んで探さず、find_threshold で接続口の中で探してください（vary に list_plan_items の target・item〔一覧が at か lever を添えた項目は、それもそのまま。資産運用の毎月の積立額・積立をやめる年齢・退職後の生活費の割合など〕、範囲・刻み、条件〔資産が尽きない・○歳の時点で○円以上・いちばん少ない年でも○円以上〕と、いちばん大きい値か小さい値か）。「退職を60〜70歳で1歳ずつ変えたら？」「生活費を25万〜35万円で振ったら？」のように1つの項目を範囲で振って表にするときは sweep（21個まで）を使います。どちらも答えは主な数字の小さな表で、値ごとの計算は calculate の plan_changes と同じです。
+- 「基礎控除が○万円になったら」「厚生年金の料率が○%になったら」のように、制度の値が変わった場合の試算を頼まれたら、入力を書き換えたり自分で計算したりせず、calculate・compare・explain_value・chart・table の hypothetical_regulation（仮の制度の値）を使ってください。get_regulation_value で値ID と今の値・書き方（答えの hypothetical。replaceable が false の値は置き換えられません）を確認し、id・from（効き始める日。前の時期は公式の値のまま）・value（公式の値と同じ形）を書きます。今の制度と並べるときは、compare の通りに書きます。仮の値で計算した答えには hypotheticalRegulation（どの値を・公式の値と仮の値・いつから）が付きます。法令で決まった値ではない、仮の値による試算であることを、FP とお客さまに必ず伝えてください（決まった改正のように言わない。資料・ブログに使うときも、仮の値であることと置き換えた値を添える）。from から先はずっと仮の値で計算します（その後の改正は入りません）。仮の値は、アプリの画面・提案書・保存する世帯には入らず、プランの候補・新しい世帯の候補にも入れられません。感度（sweep）・境目探し（find_threshold）では使えません。
 - 計算の入力（input）を組み立てるときは、get_input_guide で形の決まりと区分ごとの欄・必須・選べる値・例を引き、よくある場面（家を買う・子が生まれる・退職・繰上返済・NISA と iDeCo を始める・万一の想定）は get_input_recipe の手本（その世帯に合わせた changes）を使ってください。書かなかった物（家の頭金・諸費用、子の教育費・生活費など）は計算に入りません。計算できなかったときは、答えの「直し方」に足りない欄・選べる値・正しい形が出ます。
 - FP に「この数字はどんな計算？」と聞かれたら、推測で答えず、explain_value でその数字（キャッシュフロー表の行と年）の根拠を取り出して答えてください。アプリの画面で表の数字を押すと出る「数字の根拠」（内訳・式・使った制度の値と出典）と同じ中身です。制度の値をもっと詳しく見るときは、返ってきた制度の値ID を get_regulation_value に渡します。
 - FP に「退職を62歳にしたら？」「生活費を月25万円にしたら？」のように、アプリの画面のプランで動かす項目（働く最後の年齢・年金の受け取り開始・NISA の積立・生活費・配偶者の働き方と年収・繰上返済・金利の上昇・資産運用の配分など）を動かして試すときは、まず list_plan_items で動かせる項目（対象・入力項目ID・今の値・範囲）を確認し、calculate・explain_value の plan_changes に、プランの候補（propose_scenario）と同じ書き方（target・item・value。一覧が at か lever を添えた項目は、それもそのまま）で渡してください。at・lever は、同じ対象・同じ入力項目ID で場所だけが違う項目（資産運用の毎月の積立額と積立をやめる年齢・取り崩し・教育の段階ごとの欄など）を選ぶ印で、FP には place（人が読める区別）と label で伝えてください。画面のプランと同じ関数で当てるので、関係する欄も画面と同じく一緒に動きます（働く最後の年齢なら、生活費の退職の段階・積立の終わりも）。changes（JSON Pointer）で欄を1つだけ動かすと、画面と違う数字になることがあります。試した変更は、そのまま propose_scenario の changes に渡せます（at の中の行の ID〔資産の配分の行・旧NISA の買付の年ごとの内訳・借り換えの欄など〕も、一覧の仮の ID のまま。proposable が false の項目だけはプランの候補に出せません）。
@@ -127,6 +129,10 @@ pub struct CalculateArgs {
     pub plan_changes: Option<Vec<PlanChange>>,
     /// ストレステストの型: marketDropAtRetirement（退職の年〔退職済みなら計算基準年〕の相場の下落）・inflationSpike（物価の上昇）・rateRise（変動金利の上昇）・incomeDrop（収入の減少）
     pub stress_test: Option<String>,
+    /// 仮の制度の値（「基礎控除が○万円になったら」のように、制度の値を from の日から先だけ仮の値に置き換えて計算する。値ID・書き方は
+    /// get_regulation_value の答えの hypothetical で分かる。50件まで）。法令で決まった値ではないので、答えの hypotheticalRegulation（どの値を・
+    /// 公式の値と仮の値・いつから）を FP に必ず伝える。アプリの画面・提案書・保存する世帯には入らない
+    pub hypothetical_regulation: Option<Vec<HypotheticalArg>>,
     /// 出力の形: "summary"（既定。年ごとの合計）か "table"（キャッシュフロー表の行）
     pub output: Option<String>,
     /// output が table のとき、行 ID の接頭辞で絞る（例: ["cf.income.", "cf.balance.financial"]）
@@ -178,6 +184,8 @@ pub struct ExplainArgs {
     pub plan_changes: Option<Vec<PlanChange>>,
     /// ストレステストの型（calculate の stress_test と同じ）
     pub stress_test: Option<String>,
+    /// 仮の制度の値（calculate の hypothetical_regulation と同じ）。使った制度の値のうち仮の値は、出典が「仮の制度の値」と出る
+    pub hypothetical_regulation: Option<Vec<HypotheticalArg>>,
     /// 表の行。画面のキャッシュフロー表の行の鍵（例: taxSi〔税・社会保険料〕、pension:self〔ご本人の年金〕、salary:spouse、education、financial）か、
     /// calculate の table の行ID（cf. で始まる。例 cf.taxSi.incomeTax）。省くと、この世帯で根拠を出せる行の一覧を返す
     pub row: Option<String>,
@@ -997,6 +1005,7 @@ fn followup_row(share_id: &str, v: &mut Value, this_month: &str) -> (Value, Job)
             Value::Null => json!({}),
             p => p,
         },
+        hypothetical: Hypothetical::none(),
     };
     (row, job)
 }
@@ -1101,6 +1110,10 @@ fn with_changes(
         }
         input["stressTest"] = json!({ "template": st });
     }
+    // 仮の制度の値は入力に書けない（道具の引数で渡す。世帯の入力に入れない。0291）
+    if let Some(msg) = hypothetical::in_input(&input) {
+        return Err(msg);
+    }
     Ok(input)
 }
 
@@ -1163,12 +1176,16 @@ struct Computed {
     assumptions: Value,
     /// 計算の前の処理を当てる前の要求（プランの変更と「相場が下がった場合」の型を当てた後。年ごとの表に使う。0209）
     request: Value,
+    /// 仮の制度の値で計算した印（値ごとの並び。仮の値が無ければ null。0291）
+    hypothetical: Value,
 }
 
 /// 計算の入力（changes・stress_test を当てた後）に、プランの変更（画面のプランと同じ関数。0195）→ 計算の前の処理（0184）→ 計算 →
 /// 主な数字と年齢（0194）の順で当てて計算する（重いので、呼ぶ側は spawn_blocking の中で）。calculate と compare が同じ道を通る。
 /// Err は道具の答えの文と記録の結果のコード
 /// market は画面の資産運用のタブの「相場が下がった場合」の型（drop・low・minus1。0199）で、画面と同じくプランの変更を当てた後に重ねる
+/// hypothetical は仮の制度の値（無ければ Hypothetical::none()。世帯の入力には入れず、計算エンジンの呼び出しの選択肢として渡す。0291）
+#[allow(clippy::too_many_arguments)]
 fn compute(
     input: Value,
     plan_changes: &[PlanChange],
@@ -1176,6 +1193,7 @@ fn compute(
     sample: Option<&str>,
     office: &Value,
     post: &Value,
+    hypothetical: &Hypothetical,
     opts: &answer::Options,
 ) -> Result<Computed, (String, String)> {
     let request = json!({ "trace": "none", "input": input });
@@ -1216,13 +1234,20 @@ fn compute(
     let planned = &request["input"];
     let host = || (host_failure(planned), "E_HOST".to_owned());
     let p = prepare(&request, office).map_err(|_| host())?;
-    let out = engine::run_preview(&p.request).map_err(|_| host())?;
+    let mut out = engine::run_preview(&p.request, &hypothetical.options).map_err(|_| host())?;
     if let Some(err) = out.get("error") {
         let code = err["code"].as_str().unwrap_or("E_ENGINE").to_owned();
+        // 仮の制度の値をエンジンが断った（置き換えられない値・形の違う値・日のそろえ方）: 理由を返す（0291）
+        if let Some(msg) = hypothetical::engine_refusal(&code, &err["ids"]) {
+            return Err((msg, "INVALID".to_owned()));
+        }
         return Err((engine_failure(&code, &err["ids"], planned), code));
     }
+    // 仮の制度の値で計算した印は、エンジンの見出しの知らせから作る（知らせは見出しから外し、画面と同じ文の行には混ぜない。0291）
+    let stamp = hypothetical::take_stamp(&mut out, hypothetical).map_err(|_| host())?;
     // 主な数字と年齢は、数字の根拠と同じく計算の前の処理を当てる前の要求（プランの変更を当てた後）で数える（0194）
-    let summary = answer::summary(&out, &request, opts, office).map_err(|_| host())?;
+    let summary =
+        answer::summary(&out, &request, opts, office, &hypothetical.options).map_err(|_| host())?;
     Ok(Computed {
         out,
         applied: p.applied,
@@ -1231,6 +1256,7 @@ fn compute(
         market,
         assumptions: planned["assumptions"].clone(),
         request,
+        hypothetical: stamp,
     })
 }
 
@@ -1246,6 +1272,8 @@ struct Job {
     sample: Option<String>,
     office: Value,
     post: Value,
+    /// 仮の制度の値（無ければ none。0291）
+    hypothetical: Hypothetical,
 }
 
 /// 通りをまとめて計算する（重いので、呼ぶ側は spawn_blocking の中で）。通りごとに新しい固めた実行環境で、CPU の数の半分（アプリ本体の計算の分を空ける）・
@@ -1272,6 +1300,7 @@ fn compute_all(jobs: &[Option<Job>], opts: &answer::Options) -> Vec<Option<Outco
                     j.sample.as_deref(),
                     &j.office,
                     &j.post,
+                    &j.hypothetical,
                     opts,
                 );
                 if let Ok(mut o) = out.lock() {
@@ -1344,6 +1373,7 @@ impl LifeplanMcp {
             plan_changes: a.plan_changes.clone(),
             stress_test: a.stress_test.clone(),
             market_stress: a.market_stress.clone(),
+            hypothetical_regulation: a.hypothetical_regulation.clone(),
         };
         // 通りの形を確かめる（形の違う通り・上限を超えた通りは、その通りだけ理由を返す）
         let variant_schema = compare::variant_schema();
@@ -1363,7 +1393,7 @@ impl LifeplanMcp {
                     return Err(m);
                 }
                 let mut s: VariantArgs = serde_json::from_value(v.clone()).map_err(|e| {
-                    format!("通りの形が違います（{e}）。通りに書けるのは label・sample_household_id・share_id・input・changes・plan_changes・stress_test・market_stress です。")
+                    format!("通りの形が違います（{e}）。通りに書けるのは label・sample_household_id・share_id・input・changes・plan_changes・stress_test・market_stress・hypothetical_regulation です。")
                 })?;
                 if s.households() > 1 {
                     return Err("通りの世帯は sample_household_id・share_id・input のどれか1つにしてください（書かなければ基本に重ねます）。".to_owned());
@@ -1466,9 +1496,16 @@ impl LifeplanMcp {
             let label = json!(s.label);
             let from = compare::source_of(&s, on_base);
             let stress_v = stress.as_ref().map_or(Value::Null, |x| json!(x));
+            // 仮の制度の値（0291）: 通りに書けば通りの物（[] は仮の値なし）、書かなければ基本の物（基本に重ねる通りだけ）
+            let hypo_args = if on_base && s.hypothetical_regulation.is_none() {
+                base_spec.hypothetical_regulation.as_deref()
+            } else {
+                s.hypothetical_regulation.as_deref()
+            };
             let prepared = household.and_then(|(base, office, post)| {
                 plan::check_count(Some(&plan_changes))?;
                 compare::check_stress(stress.as_deref(), ms.as_deref())?;
+                let hypothetical = hypothetical::parse(hypo_args)?;
                 let input = with_changes(&base, Some(&changes), stress.as_ref())?;
                 Ok(Job {
                     input,
@@ -1477,6 +1514,7 @@ impl LifeplanMcp {
                     sample,
                     office,
                     post,
+                    hypothetical,
                 })
             });
             match prepared {
@@ -1580,6 +1618,10 @@ impl LifeplanMcp {
                 }
                 r.insert("preparation".into(), p);
             }
+            // 仮の制度の値で計算した通りの印（説明は答えの hypotheticalNote に1回だけ。0291）
+            if !c.hypothetical.is_null() {
+                r.insert("hypotheticalRegulation".into(), c.hypothetical.clone());
+            }
             let kf = shaped["keyFigures"].take();
             if i == 0 {
                 base_figures = kf.clone();
@@ -1605,6 +1647,12 @@ impl LifeplanMcp {
         });
         if results_have_preparation(&v) {
             v["preparationNote"] = json!(PREPARATION_NOTE);
+        }
+        if v["results"]
+            .as_array()
+            .is_some_and(|l| l.iter().any(|r| r.get("hypotheticalRegulation").is_some()))
+        {
+            v["hypotheticalNote"] = json!(hypothetical::NOTE);
         }
         Ok(Compared {
             answer: v,
@@ -1692,6 +1740,8 @@ async fn swept_base(
             sample: s.sample.cloned(),
             office,
             post,
+            // 感度・境目探しは仮の制度の値を受けない（0291）
+            hypothetical: Hypothetical::none(),
         },
         item,
     })
@@ -1779,7 +1829,7 @@ impl LifeplanMcp {
     }
 
     #[tool(
-        description = "ライフプランを計算する（ファイナンシアの計算エンジン）。見本の世帯（sample_household_id）、FPが渡した世帯（share_id。アプリが起動していて共有が期限内のときだけ）、AIが組み立てた入力（input）のどれか1つに、plan_changes（アプリの画面のプランの動かす項目。list_plan_items で分かる対象・入力項目ID・値。propose_scenario と同じ書き方で、画面のプランと同じ関数で当て、関係する欄も一緒に動く）・changes（JSON Pointer の変更。万一の想定・必要保障額など）や stress_test を当てて計算し、年ごとの収入・税と社会保険料・支出・収支・金融資産・負債（summary）か、キャッシュフロー表の行（table）を返す。どちらにも、年ごとの家族の年齢（members の鍵ごと。アプリの表の年齢の行と同じ）と、主な数字 keyFigures（アプリの「プランを比較」と同じ数え方: at_ages の年齢の時点の金融資産・資産が尽きる年・金融資産がいちばん少ない年と額・生涯の手取りと支出の合計・住宅ローンの返済の合計・住宅ローンの利息の合計〔loanInterest。返済のうち利息に充てた額〕・65歳からの年金の月額〔pension。世帯の合計と人ごと。今の水準で、アプリの比較の表の年金の行と同じ。omit の pension で省ける〕）を添え、入力に /protection（必要保障額）・/inheritanceTax（相続税の目安。points を入れる）があれば、その答えも添える。計算のお知らせ notices は、アプリの結果のタブの「計算のお知らせ」と同じ関数で作った同じ文の行（種類 kind・画面の文 text・対象 subjects・年 years・内訳 parts・入力で直す入力項目 item。同じ知らせは1行）。答えは every_years（何年おき）・fields（どの数字だけ）・omit（計算のお知らせ・その文だけ〔noticeText〕・制度データの版・保険の年ごとの要約などを省く）で小さくできる。比較するだけなら omit に years を入れて主な数字だけを取る。アプリの画面と同じ計算の前の処理（計算に入れない物を外す。渡された世帯ではFPの事務所の推定の値も当てる）を当て、当てた物を preparation に出す。年ごとの数字・表の行・合計（totals）は、アプリの画面の表に出す年から（計算基準月が年の途中なら、数か月分しかない計算の最初の年は入れない。主な数字・数字の根拠と同じ）。世帯のデータそのものは変えない。",
+        description = "ライフプランを計算する（ファイナンシアの計算エンジン）。見本の世帯（sample_household_id）、FPが渡した世帯（share_id。アプリが起動していて共有が期限内のときだけ）、AIが組み立てた入力（input）のどれか1つに、plan_changes（アプリの画面のプランの動かす項目。list_plan_items で分かる対象・入力項目ID・値。propose_scenario と同じ書き方で、画面のプランと同じ関数で当て、関係する欄も一緒に動く）・changes（JSON Pointer の変更。万一の想定・必要保障額など）や stress_test を当てて計算し、年ごとの収入・税と社会保険料・支出・収支・金融資産・負債（summary）か、キャッシュフロー表の行（table）を返す。どちらにも、年ごとの家族の年齢（members の鍵ごと。アプリの表の年齢の行と同じ）と、主な数字 keyFigures（アプリの「プランを比較」と同じ数え方: at_ages の年齢の時点の金融資産・資産が尽きる年・金融資産がいちばん少ない年と額・生涯の手取りと支出の合計・住宅ローンの返済の合計・住宅ローンの利息の合計〔loanInterest。返済のうち利息に充てた額〕・65歳からの年金の月額〔pension。世帯の合計と人ごと。今の水準で、アプリの比較の表の年金の行と同じ。omit の pension で省ける〕）を添え、入力に /protection（必要保障額）・/inheritanceTax（相続税の目安。points を入れる）があれば、その答えも添える。計算のお知らせ notices は、アプリの結果のタブの「計算のお知らせ」と同じ関数で作った同じ文の行（種類 kind・画面の文 text・対象 subjects・年 years・内訳 parts・入力で直す入力項目 item。同じ知らせは1行）。答えは every_years（何年おき）・fields（どの数字だけ）・omit（計算のお知らせ・その文だけ〔noticeText〕・制度データの版・保険の年ごとの要約などを省く）で小さくできる。比較するだけなら omit に years を入れて主な数字だけを取る。アプリの画面と同じ計算の前の処理（計算に入れない物を外す。渡された世帯ではFPの事務所の推定の値も当てる）を当て、当てた物を preparation に出す。年ごとの数字・表の行・合計（totals）は、アプリの画面の表に出す年から（計算基準月が年の途中なら、数か月分しかない計算の最初の年は入れない。主な数字・数字の根拠と同じ）。世帯のデータそのものは変えない。「基礎控除が○万円になったら」のように制度の値が変わった場合の試算は、hypothetical_regulation（仮の制度の値。値ID・書き方は get_regulation_value の答えの hypothetical）に書く。仮の値で計算した答えには hypotheticalRegulation（どの値を・公式の値と仮の値・いつから）が付く。法令で決まった値ではないので、FP に必ずそう伝える。",
         annotations(
             title = "計算",
             read_only_hint = true,
@@ -1846,6 +1896,14 @@ impl LifeplanMcp {
             log("calculate", t, "INVALID");
             return Ok(fail(msg));
         }
+        // 仮の制度の値（世帯の入力には入れず、計算エンジンの呼び出しの選択肢として渡す。0291）
+        let hypo = match hypothetical::parse(a.hypothetical_regulation.as_deref()) {
+            Ok(h) => h,
+            Err(msg) => {
+                log("calculate", t, "INVALID");
+                return Ok(fail(msg));
+            }
+        };
         let checked = input.clone();
         let (plan_changes, sample) = (
             a.plan_changes.clone().unwrap_or_default(),
@@ -1861,6 +1919,7 @@ impl LifeplanMcp {
                 sample.as_deref(),
                 &office,
                 &post,
+                &hypo,
                 &opts_run,
             )
         })
@@ -1870,6 +1929,7 @@ impl LifeplanMcp {
             applied,
             rows: plan_rows,
             summary,
+            hypothetical: hypo_stamp,
             ..
         } = match run {
             Ok(Ok(c)) => c,
@@ -1897,6 +1957,10 @@ impl LifeplanMcp {
         if let Some(p) = preparation(&applied, true) {
             shaped["preparation"] = p;
         }
+        // 仮の制度の値で計算した印（どの値を・公式の値と仮の値・いつから。0291）
+        if !hypo_stamp.is_null() {
+            shaped["hypotheticalRegulation"] = hypothetical::stamp(&hypo_stamp);
+        }
         if !plan_rows.is_null() {
             shaped["planChanges"] = json!({ "note": plan::PLAN_NOTE, "changes": plan_rows });
         }
@@ -1911,7 +1975,7 @@ impl LifeplanMcp {
     }
 
     #[tool(
-        description = "キャッシュフロー表の1つの数字（行と年）が、どんな計算で出たかの根拠を返す。アプリの画面で表の数字を押すと右に出る「数字の根拠」と同じ中身（合計・計算式ごとの内訳・式の説明・使った制度の値と出典と制度データの版・その年の家族の年齢・注記）に、制度の値ID（get_regulation_value に渡せる）を添える。FP に「この数字はどう計算したの？」と聞かれたら、推測で答えずにこれを使う。世帯は calculate と同じく見本の世帯（sample_household_id）・FPが渡した世帯（share_id。アプリが起動していて共有が期限内のときだけ。読むとアプリの「AIと共有した記録」に残る）・AIが組み立てた入力（input）のどれか1つで、plan_changes（画面のプランの動かす項目）・changes（プラン・万一の想定）・stress_test も当てられる。row は画面の表の行の鍵（例 taxSi・pension:self・education・financial）か、calculate の table の行ID（cf. で始まる）。row を省くと根拠を出せる行の一覧を返す。合計の行（収入合計・支出合計・年間収支）は内訳の行ごとに聞く。計算は calculate と同じく画面と同じ計算の前の処理を当てる（当てた物は preparation。世帯の物は数だけ）。答えは depth・max_params・omit（出典の文 sources・使った制度の値 params・読み方の案内 message を省く）で小さくできる。世帯のデータそのものは変えない。",
+        description = "キャッシュフロー表の1つの数字（行と年）が、どんな計算で出たかの根拠を返す。アプリの画面で表の数字を押すと右に出る「数字の根拠」と同じ中身（合計・計算式ごとの内訳・式の説明・使った制度の値と出典と制度データの版・その年の家族の年齢・注記）に、制度の値ID（get_regulation_value に渡せる）を添える。FP に「この数字はどう計算したの？」と聞かれたら、推測で答えずにこれを使う。世帯は calculate と同じく見本の世帯（sample_household_id）・FPが渡した世帯（share_id。アプリが起動していて共有が期限内のときだけ。読むとアプリの「AIと共有した記録」に残る）・AIが組み立てた入力（input）のどれか1つで、plan_changes（画面のプランの動かす項目）・changes（プラン・万一の想定）・stress_test も当てられる。row は画面の表の行の鍵（例 taxSi・pension:self・education・financial）か、calculate の table の行ID（cf. で始まる）。row を省くと根拠を出せる行の一覧を返す。合計の行（収入合計・支出合計・年間収支）は内訳の行ごとに聞く。計算は calculate と同じく画面と同じ計算の前の処理を当てる（当てた物は preparation。世帯の物は数だけ）。答えは depth・max_params・omit（出典の文 sources・使った制度の値 params・読み方の案内 message を省く）で小さくできる。世帯のデータそのものは変えない。hypothetical_regulation（calculate と同じ仮の制度の値）で計算した数字の根拠も出せ、使った制度の値のうち仮の値は出典が「仮の制度の値」と出る。",
         annotations(
             title = "数字の根拠",
             read_only_hint = true,
@@ -1961,6 +2025,15 @@ impl LifeplanMcp {
             log(tool, t, "INVALID");
             return Ok(fail(msg));
         }
+        // 仮の制度の値（calculate と同じ。0291）
+        let hypo = match hypothetical::parse(a.hypothetical_regulation.as_deref()) {
+            Ok(h) => h,
+            Err(msg) => {
+                log(tool, t, "INVALID");
+                return Ok(fail(msg));
+            }
+        };
+        let hypo_run = hypo.clone();
         let checked = input.clone();
         let request = json!({ "trace": "full", "input": input });
         let (plan_changes, sample) = (
@@ -1992,7 +2065,7 @@ impl LifeplanMcp {
                         Applied::Rejected { rows } => return Ok(Ok(Err(rows))),
                     };
                 let p = prepare(&request, &office)?;
-                let full = engine::run_full(&p.request)?;
+                let full = engine::run_full(&p.request, &hypo_run.options)?;
                 if full.trim_start().starts_with("{\"error\"") {
                     // 直し方（0196）は、プランの変更を当てた後の入力で作る
                     return Ok(Err((full, request["input"].clone())));
@@ -2022,6 +2095,10 @@ impl LifeplanMcp {
                     .as_str()
                     .unwrap_or("E_ENGINE")
                     .to_owned();
+                if let Some(msg) = hypothetical::engine_refusal(&code, &err["error"]["ids"]) {
+                    log(tool, t, "INVALID");
+                    return Ok(fail(msg));
+                }
                 log(tool, t, &code);
                 return Ok(fail(engine_failure(&code, &err["error"]["ids"], &planned)));
             }
@@ -2039,6 +2116,10 @@ impl LifeplanMcp {
         };
         if let Some(p) = preparation(&applied, false) {
             v["preparation"] = p;
+        }
+        // 仮の制度の値で計算した印（使った制度の値のうち仮の値は、出典が「仮の制度の値」と出る。0291）
+        if !hypo.is_none() {
+            v["hypotheticalRegulation"] = hypothetical::stamp(&hypothetical::stamp_of(&hypo));
         }
         if !plan_rows.is_null() {
             v["planChanges"] = json!({ "note": plan::PLAN_NOTE, "changes": plan_rows });
@@ -2232,6 +2313,7 @@ impl LifeplanMcp {
                 sample.as_deref(),
                 &office,
                 &post,
+                &Hypothetical::none(),
                 &opts,
             )?;
             let v = check::run(
@@ -2284,7 +2366,7 @@ impl LifeplanMcp {
     }
 
     #[tool(
-        description = "1回の呼び出しで、基本と最大8通りを計算して並べる（比較の道具）。「対策を3つ並べて」「この世帯とこの世帯を比較して」「物価0%・1%・2%で並べて」のときに、calculate を何度も呼ぶ代わりに使う。基本の世帯は calculate と同じく見本の世帯（sample_household_id）・FPが渡した世帯（share_id。アプリが起動していて共有が期限内のときだけ。読むとアプリの「AIと共有した記録」に残る）・AIが組み立てた入力（input）のどれか1つで、changes・plan_changes・stress_test・market_stress も当てられる。variants の通りごとに、世帯を書かなければ基本に重ね（基本の変更の上に、その通りの plan_changes〔list_plan_items の target・item・value〕・changes・stress_test か market_stress を当てる。market_stress はアプリの資産運用のタブの「相場が下がった場合」の型: drop〔退職の直後に株などが下がる〕・low〔しばらく利回りが低いまま〕・minus1〔利回りがずっと1%低い〕で、画面と同じくプランを当てた後に重ねる）、sample_household_id・share_id・input を書けばその世帯で計算する（別の見本の世帯・別の渡された世帯どうしも並べられる）。返すのは通りごとの主な数字 keyFigures（calculate と同じ。アプリの「プランを比較」と同じ数え方: at_ages の年齢の時点の金融資産・資産が尽きる年・金融資産がいちばん少ない年と額・生涯の手取りと支出の合計・住宅ローンの返済の合計・住宅ローンの利息の合計・65歳からの年金の月額）、基本との差 diff、選んだ数字（series。既定は金融資産）の年ごとの系列（every_years。既定5年ごと、家族の年齢つき）、当てたプランの変更だけ。形の違う通り・当てはまらない変更・計算できない通り・9通り目から後は、その通りだけ理由を返し、ほかは計算する。計算は calculate と同じ道（画面と同じ計算の前の処理を含む）。世帯のデータそのものは変えない。",
+        description = "1回の呼び出しで、基本と最大8通りを計算して並べる（比較の道具）。「対策を3つ並べて」「この世帯とこの世帯を比較して」「物価0%・1%・2%で並べて」のときに、calculate を何度も呼ぶ代わりに使う。基本の世帯は calculate と同じく見本の世帯（sample_household_id）・FPが渡した世帯（share_id。アプリが起動していて共有が期限内のときだけ。読むとアプリの「AIと共有した記録」に残る）・AIが組み立てた入力（input）のどれか1つで、changes・plan_changes・stress_test・market_stress も当てられる。variants の通りごとに、世帯を書かなければ基本に重ね（基本の変更の上に、その通りの plan_changes〔list_plan_items の target・item・value〕・changes・stress_test か market_stress を当てる。market_stress はアプリの資産運用のタブの「相場が下がった場合」の型: drop〔退職の直後に株などが下がる〕・low〔しばらく利回りが低いまま〕・minus1〔利回りがずっと1%低い〕で、画面と同じくプランを当てた後に重ねる）、sample_household_id・share_id・input を書けばその世帯で計算する（別の見本の世帯・別の渡された世帯どうしも並べられる）。返すのは通りごとの主な数字 keyFigures（calculate と同じ。アプリの「プランを比較」と同じ数え方: at_ages の年齢の時点の金融資産・資産が尽きる年・金融資産がいちばん少ない年と額・生涯の手取りと支出の合計・住宅ローンの返済の合計・住宅ローンの利息の合計・65歳からの年金の月額）、基本との差 diff、選んだ数字（series。既定は金融資産）の年ごとの系列（every_years。既定5年ごと、家族の年齢つき）、当てたプランの変更だけ。形の違う通り・当てはまらない変更・計算できない通り・9通り目から後は、その通りだけ理由を返し、ほかは計算する。計算は calculate と同じ道（画面と同じ計算の前の処理を含む）。世帯のデータそのものは変えない。「今の制度」と「制度の値が変わった場合」を並べるときは、通りに hypothetical_regulation（仮の制度の値。calculate と同じ）を書く。仮の値で計算した通りには hypotheticalRegulation が付き、答えに hypotheticalNote（法令で決まった値ではない旨）が付く。",
         annotations(
             title = "比較",
             read_only_hint = true,
@@ -2317,7 +2399,7 @@ impl LifeplanMcp {
     }
 
     #[tool(
-        description = "比較した答えをグラフにする（ファイナンシアの画面のグラフと同じ目盛り・色）。「金利の上がり方を3通りにして比較し、グラフにして」「対策を並べてグラフにして」のときに使う。世帯と通りの書き方は compare と同じ（基本の世帯は sample_household_id・share_id・input のどれか1つ。variants の通りごとに plan_changes・changes・stress_test・market_stress を重ねるか、別の世帯）で、compare と同じ道で計算した数字だけを描く（数字は AI から受け取らない）。変動金利の上がり方は、list_plan_items の住宅ローンの「金利の見込み（変動金利）」の項目（kind が rateOutlook。value は {adds: [5年後の上乗せ, 10年後の上乗せ, …]} か型の名前 flat・up1・up2）を通りの plan_changes に入れる（入力の「金利の見込み」の欄と同じ関数で反映される）。子の進路は、list_plan_items の子ごとの「進路の型」（lever が educationCourse・kind が choice。value は型の名前 allPublic・juniorPrivate など）を通りの plan_changes に入れる（注の通りの違いに「第1子の進路の型 中学から私立」のように出る）。series に compare の series と同じ名前（income・takeHome・taxSi・expense・net・financialAssets・debt・shortfall・loanRepayment・loanBalance・loanInterest・loanRate・pension・支出の内訳 expenseLiving・expenseSurplus・expenseHousing・expenseEducation・expenseInsurance・expenseLumpSum・expenseCar・expenseCare・expenseRealEstate・expenseOther）を入れると、1つにつき1枚、通りごとの年ごとの推移の折れ線を作る（例: 退職の年齢を3通りにして [\"financialAssets\", \"net\"]、進路を3通りにして [\"expenseEducation\"]）。charts で作るグラフを選ぶ: assets（通りごとの金融資産の推移。折れ線）・repayment（通りごとの住宅ローンの返済額の推移。年額）・keyFigures（主な数字の比較。棒。figures で数字を選ぶ。住宅ローンの利息の合計は loanInterest）・interest（通りごとの住宅ローンの利息の推移。年額）・rate（通りごとの住宅ローンの金利の推移。その年の最後の返済にかけた金利。縦の目盛りは %。金利の違う住宅ローンを2本以上返している年は描かない）・expenseBreakdown（支出の内訳〔生活費・住居費・教育費・保険料・車・医療・介護など。画面のキャッシュフロー表の支出の行と同じ分け方〕の表の期間の合計を、通りごとの横の棒で並べる）。既定は、series を書かなければ assets・repayment・keyFigures（書けば series の折れ線だけ）。charts と series で合わせて8枚まで。どのグラフにも、題・凡例（通りの文字 A・B… と名前）・単位（万円）・前提の短い注（通りの違い〔金利の見込みなど〕・物価上昇率・運用利回り〔利回りも配分も入れていない運用の口座など、その率を計算に使う物があるときだけ〕・相場の想定）・試算の時点と「将来の結果を約束するものではない」旨が入る。「ファイナンシアで試算」の出典は credit: true のときだけ入る（既定は入れない。FP の名前で資料・ブログに使うときは入れなくてよい）。お客さまの名前・ID は描かない（通りの名前 label・題 title に書いた文字はそのまま入るので、お客さまの名前を書かない）。format は png（既定。MCP の image でそのまま見える）・svg（SVG の文字。資料・ブログに貼れる）・both、theme は light（既定。白地・印刷向け）か dark。線の色は画面と同じで、色の見分けにくい人にも見分けやすい組み合わせ。線の右端と棒の下に通りの文字も入れる。画像は接続口の中で作り、外へは送らない。セミナーの資料・ブログなどに使うときは、実在のお客さまの世帯なら、金額を丸める・珍しい組み合わせ（家族・職業・地域など）を変える・お客さまに一言ことわる、のどれかをしてから使う（見本の世帯はすべて架空）。どれかの通りを計算できないときは、グラフを作らずに compare と同じ理由を返す。",
+        description = "比較した答えをグラフにする（ファイナンシアの画面のグラフと同じ目盛り・色）。「金利の上がり方を3通りにして比較し、グラフにして」「対策を並べてグラフにして」のときに使う。世帯と通りの書き方は compare と同じ（基本の世帯は sample_household_id・share_id・input のどれか1つ。variants の通りごとに plan_changes・changes・stress_test・market_stress を重ねるか、別の世帯）で、compare と同じ道で計算した数字だけを描く（数字は AI から受け取らない）。変動金利の上がり方は、list_plan_items の住宅ローンの「金利の見込み（変動金利）」の項目（kind が rateOutlook。value は {adds: [5年後の上乗せ, 10年後の上乗せ, …]} か型の名前 flat・up1・up2）を通りの plan_changes に入れる（入力の「金利の見込み」の欄と同じ関数で反映される）。子の進路は、list_plan_items の子ごとの「進路の型」（lever が educationCourse・kind が choice。value は型の名前 allPublic・juniorPrivate など）を通りの plan_changes に入れる（注の通りの違いに「第1子の進路の型 中学から私立」のように出る）。series に compare の series と同じ名前（income・takeHome・taxSi・expense・net・financialAssets・debt・shortfall・loanRepayment・loanBalance・loanInterest・loanRate・pension・支出の内訳 expenseLiving・expenseSurplus・expenseHousing・expenseEducation・expenseInsurance・expenseLumpSum・expenseCar・expenseCare・expenseRealEstate・expenseOther）を入れると、1つにつき1枚、通りごとの年ごとの推移の折れ線を作る（例: 退職の年齢を3通りにして [\"financialAssets\", \"net\"]、進路を3通りにして [\"expenseEducation\"]）。charts で作るグラフを選ぶ: assets（通りごとの金融資産の推移。折れ線）・repayment（通りごとの住宅ローンの返済額の推移。年額）・keyFigures（主な数字の比較。棒。figures で数字を選ぶ。住宅ローンの利息の合計は loanInterest）・interest（通りごとの住宅ローンの利息の推移。年額）・rate（通りごとの住宅ローンの金利の推移。その年の最後の返済にかけた金利。縦の目盛りは %。金利の違う住宅ローンを2本以上返している年は描かない）・expenseBreakdown（支出の内訳〔生活費・住居費・教育費・保険料・車・医療・介護など。画面のキャッシュフロー表の支出の行と同じ分け方〕の表の期間の合計を、通りごとの横の棒で並べる）。既定は、series を書かなければ assets・repayment・keyFigures（書けば series の折れ線だけ）。charts と series で合わせて8枚まで。どのグラフにも、題・凡例（通りの文字 A・B… と名前）・単位（万円）・前提の短い注（通りの違い〔金利の見込みなど〕・物価上昇率・運用利回り〔利回りも配分も入れていない運用の口座など、その率を計算に使う物があるときだけ〕・相場の想定）・試算の時点と「将来の結果を約束するものではない」旨が入る。「ファイナンシアで試算」の出典は credit: true のときだけ入る（既定は入れない。FP の名前で資料・ブログに使うときは入れなくてよい）。お客さまの名前・ID は描かない（通りの名前 label・題 title に書いた文字はそのまま入るので、お客さまの名前を書かない）。format は png（既定。MCP の image でそのまま見える）・svg（SVG の文字。資料・ブログに貼れる）・both、theme は light（既定。白地・印刷向け）か dark。線の色は画面と同じで、色の見分けにくい人にも見分けやすい組み合わせ。線の右端と棒の下に通りの文字も入れる。画像は接続口の中で作り、外へは送らない。セミナーの資料・ブログなどに使うときは、実在のお客さまの世帯なら、金額を丸める・珍しい組み合わせ（家族・職業・地域など）を変える・お客さまに一言ことわる、のどれかをしてから使う（見本の世帯はすべて架空）。どれかの通りを計算できないときは、グラフを作らずに compare と同じ理由を返す。hypothetical_regulation（仮の制度の値。compare と同じ）で計算した通りは、注に「仮の制度の値」と置き換えた値の名前が入る（法令で決まった値ではないので、資料に使うときもこの注を消さない）。",
         annotations(
             title = "グラフにする",
             read_only_hint = true,
@@ -2358,6 +2440,7 @@ impl LifeplanMcp {
             plan_changes: a.plan_changes.clone(),
             stress_test: a.stress_test.clone(),
             market_stress: a.market_stress.clone(),
+            hypothetical_regulation: a.hypothetical_regulation.clone(),
             variants: a.variants.clone(),
             series: Some(series),
             every_years: Some(1),
@@ -2512,10 +2595,15 @@ impl LifeplanMcp {
             .iter()
             .enumerate()
             .map(|(i, r)| {
-                json!({ "letter": chart::letter(i), "label": r["label"], "keyFigures": r["keyFigures"], "diff": r["diff"], "planChanges": r["planChanges"] })
+                let mut v = json!({ "letter": chart::letter(i), "label": r["label"], "keyFigures": r["keyFigures"], "diff": r["diff"], "planChanges": r["planChanges"] });
+                // 仮の制度の値で計算した通りの印（グラフの注にも値の名前が入る。0291）
+                if let Some(h) = r.get("hypotheticalRegulation") {
+                    v["hypotheticalRegulation"] = h.clone();
+                }
+                v
             })
             .collect();
-        let head = json!({
+        let mut head = json!({
             "note": chart::NOTE,
             "publishNote": chart::PUBLISH_NOTE,
             "theme": theme,
@@ -2526,6 +2614,9 @@ impl LifeplanMcp {
             "unit": "円（keyFigures・diff）",
             "results": summary,
         });
+        if let Some(n) = got.answer.get("hypotheticalNote") {
+            head["hypotheticalNote"] = n.clone();
+        }
         let mut content = vec![ContentBlock::text(head.to_string())];
         content.extend(blocks);
         log(tool, t, "ok");
@@ -2533,7 +2624,7 @@ impl LifeplanMcp {
     }
 
     #[tool(
-        description = "計算の答えを年ごとの表にして、CSV か Markdown の文で返す（表にする）。「キャッシュフロー表を5年ごと・家族の年齢つきで CSV にして」「退職60・65・70歳の金融資産と年間収支を表にして」「数字を受け取って自分でグラフにしたい」のときに使う。世帯と通りの書き方は compare と同じ（基本の世帯は sample_household_id・share_id〔アプリが起動していて共有が期限内のときだけ。読むとアプリの「AIと共有した記録」に残る〕・input のどれか1つで、changes・plan_changes・stress_test・market_stress も当てられる。variants の通りは8通りまでで、省くと基本だけ）で、compare と同じ道で計算した数字だけを並べる（数字は AI から受け取らない。画面の表と同じ年〔計算基準月が年の途中なら翌年から〕・同じ年齢・同じ数え方）。rows で行を選ぶ（既定は income・taxSi・expense・net・financialAssets。名前は compare の series と同じ: income・takeHome〔手取り〕・taxSi・expense・net・financialAssets・debt・shortfall・loanRepayment・loanBalance・loanInterest・loanRate〔%〕・pension〔公的年金の世帯の合計〕・支出の内訳 expenseLiving・expenseSurplus・expenseHousing・expenseEducation・expenseInsurance・expenseLumpSum・expenseCar・expenseCare・expenseRealEstate・expenseOther〔全部足すと expense〕・収入の内訳 incomeSalary〔給与〕・incomeBusiness〔事業所得〕・incomePension〔公的年金〕・incomeCorporatePension〔企業年金・個人年金〕・incomeRetirement〔退職金〕・incomeBenefit〔給付・手当〕・incomeRealEstate〔家賃収入・不動産の売却〕・incomeOther〔その他の収入〕〔全部足すと income〕・nisaContribution〔NISAへの積立。年額〕・nisaBalance〔NISA の残高。年末〕。expenseBreakdown・incomeBreakdown は支出・収入の内訳のうち値のある物をまとめて選ぶ）、members で年齢の列にする家族（self・spouse・child1…。既定は全員、[] で無し）、from_year・to_year（年）か from_age・to_age（本人の年齢。例「60〜90歳」は from_age 60・to_age 90。両方は書けない）と every_years（既定5。最初と最後の年はいつも入る）で年を選ぶ。orientation は yearsDown（年を行に。既定）か yearsAcross（年を列に。画面のキャッシュフロー表と同じ向き）。unit は man（万円。画面と同じ四捨五入。既定）か yen（円）、format は csv（既定。負の数は -）か markdown（画面と同じく3桁の区切りと ▲）。通りが2つ以上なら layout で並べ方を選ぶ: byRow（行ごとに通りを列に並べる。既定）・byVariant（通りごとに分ける。CSV は「通り」の列で縦に積む。別の世帯の通りがあるときの既定）。表の下に必ず注（当てたプランの変更があれば通りの違い〔例「第1子の進路の型 中学から私立」〕・前提の物価上昇率と運用利回り・相場などの想定・単位・計算基準月と、将来の結果を約束するものではない旨）が入り、これも表の一部として添えること。「ファイナンシアで試算」の出典は credit: true のときだけ（既定は入らない。chart と同じ）。bom: true で CSV の頭に BOM を付ける（日本語の Windows の Excel でファイルにして開くとき）。答えは、短い説明の JSON と、表の文（そのままファイルにできる）の2つ。数字を足し引き・丸め直し・なめらかに・先へ延ばさずに使うこと。お客さまの名前・ID は入れない（通りの名前 label に書いた文字はそのまま入るので、お客さまの名前を書かない）。どれかの通りを計算できないときは、表を作らずに compare と同じ理由を返す。世帯のデータそのものは変えない。",
+        description = "計算の答えを年ごとの表にして、CSV か Markdown の文で返す（表にする）。「キャッシュフロー表を5年ごと・家族の年齢つきで CSV にして」「退職60・65・70歳の金融資産と年間収支を表にして」「数字を受け取って自分でグラフにしたい」のときに使う。世帯と通りの書き方は compare と同じ（基本の世帯は sample_household_id・share_id〔アプリが起動していて共有が期限内のときだけ。読むとアプリの「AIと共有した記録」に残る〕・input のどれか1つで、changes・plan_changes・stress_test・market_stress も当てられる。variants の通りは8通りまでで、省くと基本だけ）で、compare と同じ道で計算した数字だけを並べる（数字は AI から受け取らない。画面の表と同じ年〔計算基準月が年の途中なら翌年から〕・同じ年齢・同じ数え方）。rows で行を選ぶ（既定は income・taxSi・expense・net・financialAssets。名前は compare の series と同じ: income・takeHome〔手取り〕・taxSi・expense・net・financialAssets・debt・shortfall・loanRepayment・loanBalance・loanInterest・loanRate〔%〕・pension〔公的年金の世帯の合計〕・支出の内訳 expenseLiving・expenseSurplus・expenseHousing・expenseEducation・expenseInsurance・expenseLumpSum・expenseCar・expenseCare・expenseRealEstate・expenseOther〔全部足すと expense〕・収入の内訳 incomeSalary〔給与〕・incomeBusiness〔事業所得〕・incomePension〔公的年金〕・incomeCorporatePension〔企業年金・個人年金〕・incomeRetirement〔退職金〕・incomeBenefit〔給付・手当〕・incomeRealEstate〔家賃収入・不動産の売却〕・incomeOther〔その他の収入〕〔全部足すと income〕・nisaContribution〔NISAへの積立。年額〕・nisaBalance〔NISA の残高。年末〕。expenseBreakdown・incomeBreakdown は支出・収入の内訳のうち値のある物をまとめて選ぶ）、members で年齢の列にする家族（self・spouse・child1…。既定は全員、[] で無し）、from_year・to_year（年）か from_age・to_age（本人の年齢。例「60〜90歳」は from_age 60・to_age 90。両方は書けない）と every_years（既定5。最初と最後の年はいつも入る）で年を選ぶ。orientation は yearsDown（年を行に。既定）か yearsAcross（年を列に。画面のキャッシュフロー表と同じ向き）。unit は man（万円。画面と同じ四捨五入。既定）か yen（円）、format は csv（既定。負の数は -）か markdown（画面と同じく3桁の区切りと ▲）。通りが2つ以上なら layout で並べ方を選ぶ: byRow（行ごとに通りを列に並べる。既定）・byVariant（通りごとに分ける。CSV は「通り」の列で縦に積む。別の世帯の通りがあるときの既定）。表の下に必ず注（当てたプランの変更があれば通りの違い〔例「第1子の進路の型 中学から私立」〕・前提の物価上昇率と運用利回り・相場などの想定・単位・計算基準月と、将来の結果を約束するものではない旨）が入り、これも表の一部として添えること。「ファイナンシアで試算」の出典は credit: true のときだけ（既定は入らない。chart と同じ）。bom: true で CSV の頭に BOM を付ける（日本語の Windows の Excel でファイルにして開くとき）。答えは、短い説明の JSON と、表の文（そのままファイルにできる）の2つ。数字を足し引き・丸め直し・なめらかに・先へ延ばさずに使うこと。お客さまの名前・ID は入れない（通りの名前 label に書いた文字はそのまま入るので、お客さまの名前を書かない）。どれかの通りを計算できないときは、表を作らずに compare と同じ理由を返す。世帯のデータそのものは変えない。hypothetical_regulation（仮の制度の値。compare と同じ）で計算した通りは、表の下の注に「仮の制度の値」と置き換えた値の名前が入る。",
         annotations(
             title = "表にする",
             read_only_hint = true,
@@ -2566,6 +2657,7 @@ impl LifeplanMcp {
             plan_changes: a.plan_changes.clone(),
             stress_test: a.stress_test.clone(),
             market_stress: a.market_stress.clone(),
+            hypothetical_regulation: a.hypothetical_regulation.clone(),
             variants: a.variants.clone().unwrap_or_default(),
             series: None,
             every_years: Some(chosen.every),
@@ -2678,6 +2770,15 @@ impl LifeplanMcp {
             "variants": results.iter().map(|r| r["label"].clone()).collect::<Vec<_>>(),
             "bytes": body.len(),
         });
+        // 仮の制度の値で計算した通りがあれば、印（通りごとの値）と説明を添える（表の下の注にも値の名前が入る。0291）
+        let mut head = head;
+        if let Some(n) = got.answer.get("hypotheticalNote") {
+            head["hypotheticalNote"] = n.clone();
+            head["hypotheticalRegulation"] = results
+                .iter()
+                .map(|r| json!({ "label": r["label"], "values": r.get("hypotheticalRegulation") }))
+                .collect();
+        }
         log(tool, t, "ok");
         Ok(CallToolResult::success(vec![
             ContentBlock::text(head.to_string()),
@@ -3624,7 +3725,7 @@ impl LifeplanMcp {
     }
 
     #[tool(
-        description = "制度の値（税率・控除額・保険料率・年金額など）を ID で引き、その日に当たる値・適用期間・出典（法令・公表資料の場所と引用）を返す。ID が分からなければ query で探す。投資信託については区分などの事実だけで、銘柄の選択や順位付けはしない。アプリが起動していなくても使える。",
+        description = "制度の値（税率・控除額・保険料率・年金額など）を ID で引き、その日に当たる値・適用期間・出典（法令・公表資料の場所と引用）を返す。ID が分からなければ query で探す。投資信託については区分などの事実だけで、銘柄の選択や順位付けはしない。アプリが起動していなくても使える。答えの hypothetical に、仮の制度の値（calculate・compare・explain_value・chart・table の hypothetical_regulation）で置き換えられる値か（replaceable）と、from・value の書き方が出る。",
         annotations(
             title = "制度の値",
             read_only_hint = true,
@@ -3945,7 +4046,16 @@ impl LifeplanMcp {
         };
         // 現状のプラン（プランの変更なし）を、calculate の share_id と同じ道（計算の前の処理 → 計算）で計算し、画面の資産と負債のタブと同じ関数で合算する
         let got = tokio::task::spawn_blocking(move || {
-            let c = compute(input, &[], None, None, &office, &post, &opts)?;
+            let c = compute(
+                input,
+                &[],
+                None,
+                None,
+                &office,
+                &post,
+                &Hypothetical::none(),
+                &opts,
+            )?;
             let host = || {
                 (
                     "合算BS を作れませんでした（接続口の中の誤り）。".to_owned(),
@@ -4492,7 +4602,16 @@ impl LifeplanMcp {
         .unwrap_or_default();
         let input = a.input.clone();
         let run = tokio::task::spawn_blocking(move || {
-            compute(input, &[], None, None, &Value::Null, &Value::Null, &opts)
+            compute(
+                input,
+                &[],
+                None,
+                None,
+                &Value::Null,
+                &Value::Null,
+                &Hypothetical::none(),
+                &opts,
+            )
         })
         .await;
         let key_figures = match run {

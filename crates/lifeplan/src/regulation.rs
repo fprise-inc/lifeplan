@@ -118,8 +118,102 @@ pub fn lookup(id: &str, as_of: &str) -> Option<Value> {
         "asOf": as_of,
         "pack": { "packId": e.pack_id, "version": e.pack_version },
         "entries": entries_on(d, as_of),
-        "note": "entries はその日に当たる行（条件・管轄ごと）。checked が reviewed なら原本で確認した値、それ以外は確認待ち。値の単位は unit、率は10進の文字列。",
+        "hypothetical": hypothetical_hint(&e.pack_id, d),
+        "note": "entries はその日に当たる行（条件・管轄ごと）。checked が reviewed なら原本で確認した値、それ以外は確認待ち。値の単位は unit、率は10進の文字列。hypothetical は、calculate・compare・explain_value の hypothetical_regulation（仮の制度の値）でこの値を置き換えられるかと、from の書き方。",
     }))
+}
+
+/// 値の定義（題名・単位・基準・行）。無ければ None（仮の制度の値の印と、断る理由の文に使う。0291）
+pub fn definition(id: &str) -> Option<&'static Value> {
+    values().iter().find(|e| e.def["id"] == id).map(|e| &e.def)
+}
+
+/// その日に当たる、条件なし・全国の行の値と適用期間（仮の制度の値の印に添える公式の値。0291）。無ければ None
+pub fn official_on(id: &str, date: &str) -> Option<Value> {
+    let rows = entries_on(definition(id)?, date);
+    let r = rows.first()?;
+    Some(
+        json!({ "value": r["value"], "appliesFrom": r["appliesFrom"], "appliesTo": r["appliesTo"] }),
+    )
+}
+
+/// 今の版で知っている決定済みの行
+fn known(def: &Value) -> impl Iterator<Item = &Value> {
+    def["entries"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|e| e["status"] == "enacted" && e["supersededIn"].is_null())
+}
+
+/// 仮の制度の値（0291）で置き換えられない理由（エンジンの誤りの理由と同じ鍵。置き換えられるなら None）。
+/// 決まりはエンジン（engine/src/regulation/reader.ts の hypotheticalOf）と同じで、計算するときはエンジンがもう一度確認する
+pub fn hypothetical_refusal(pack_id: &str, def: &Value) -> Option<&'static str> {
+    if !pack_id.starts_with("regulation.") {
+        return Some("notRegulation");
+    }
+    if def["kind"] != "constant" && def["kind"] != "bracketTable" {
+        return Some("kind");
+    }
+    if def["linkage"] != "none" {
+        return Some("linkage");
+    }
+    if known(def).any(|e| e["conditions"].as_array().is_some_and(|c| !c.is_empty())) {
+        return Some("conditions");
+    }
+    if known(def).any(|e| e["jurisdiction"] != "national") {
+        return Some("jurisdiction");
+    }
+    None
+}
+
+/// 仮の制度の値の効き始める日（from）の書き方（値を引く日の決まり basis にそろえる）
+pub fn hypothetical_from(def: &Value) -> String {
+    let b = &def["basis"];
+    let month = |k: &str, dflt: u64| b[k].as_u64().unwrap_or(dflt);
+    match b["type"].as_str().unwrap_or("") {
+        "incomeYear" => "YYYY-01-01（その年分から。所得の年ごとに引く値）".to_owned(),
+        "priorYearIncome" => {
+            let m = month("switchMonth", 6);
+            format!("YYYY-{m:02}-01（その年度から。{m}月に切り替わる、前の年の所得で決まる値）")
+        }
+        "fiscalYear" => {
+            let m = month("startMonth", 4);
+            format!("YYYY-{m:02}-01（その年度から。{m}月に始まる年度ごとに引く値）")
+        }
+        _ => "YYYY-MM-01（その月から。月ごとに引く値）".to_owned(),
+    }
+}
+
+/// 仮の制度の値で置き換えられない理由の文
+pub fn hypothetical_refusal_text(why: &str) -> &'static str {
+    match why {
+        "unknown" => "その ID の制度の値はありません（get_regulation_value の query で探せます）",
+        "notRegulation" => "制度データ（法令で決まる値）ではありません（統計の目安は、FP の事務所が既定値の画面の「事務所の推定の値」で変えます）",
+        "kind" => "定数・段階表でない値（等級表・端数処理・期間の表）は、まだ置き換えられません",
+        "linkage" => "賃金・物価の前提で先の年の値を延ばす値（年金額・国民年金保険料など）は、まだ置き換えられません（前提条件の賃金上昇率・物価上昇率を changes で変えて試算してください）",
+        "conditions" => "生年月日・性別などの条件ごとに行のある値は、まだ置き換えられません",
+        "jurisdiction" => "都道府県・支部ごとの値は、まだ置き換えられません",
+        _ => "置き換えられません",
+    }
+}
+
+/// get_regulation_value の答えに添える、仮の制度の値の案内
+fn hypothetical_hint(pack_id: &str, def: &Value) -> Value {
+    match hypothetical_refusal(pack_id, def) {
+        Some(why) => json!({ "replaceable": false, "reason": hypothetical_refusal_text(why) }),
+        None => json!({
+            "replaceable": true,
+            "from": hypothetical_from(def),
+            "value": if def["kind"] == "bracketTable" {
+                "entries の value と同じ形（段の数・upTo・段ごとの欄は、公式の行のどれかと同じ。変えるのは amount〔円の整数〕・rate〔10進の文字〕だけ）"
+            } else if def["unit"] == "rate" {
+                "10進の文字（例 \"0.2\"）"
+            } else {
+                "0以上の整数（円・年数・月数・回数）"
+            },
+        }),
+    }
 }
 
 /// 名前か ID に語を含む値の一覧（名前の短いものから。最大 limit 件）

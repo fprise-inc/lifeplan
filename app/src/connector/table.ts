@@ -65,6 +65,8 @@ export interface TableVariant {
   planChanges?: { label: string; to: string }[];
   /** 重ねた相場の想定・ストレステストの文 */
   stress?: string;
+  /** 仮の制度の値で計算した通りの、置き換えた値の名前と効き始める時期の文（接続口が作る。0291） */
+  hypothetical?: string;
 }
 
 export interface TableArgs {
@@ -301,6 +303,12 @@ export function tableNotes(a: TableArgs, cols: readonly Column[]): string[] {
   if (stress.every((s) => s === null)) notes.push(`相場などの想定\u3000${none}`);
   else if (!many) notes.push(`相場などの想定\u3000${stress[0] ?? none}`);
   else notes.push(`相場などの想定\u3000${a.variants.map((v, i) => `${v.label}: ${stress[i] ?? "なし"}`).join("／")}`);
+  // 仮の制度の値で計算した通りがあれば必ず書く（法令で決まった値ではない。0291）
+  const hypothetical = a.variants.map((v) => (v.hypothetical !== undefined && v.hypothetical !== "" ? v.hypothetical : null));
+  if (hypothetical.some((h) => h !== null)) {
+    const which = many ? a.variants.map((v, i) => `${v.label}: ${hypothetical[i] ?? "なし"}`).join("／") : (hypothetical[0] ?? "");
+    notes.push(`仮の制度の値\u3000${which}（法令で決まった値ではない、仮の値による試算）`);
+  }
   const unit = a.unit ?? "man";
   notes.push(`単位は${unitText(unit)}（年額・年末の残高${unit === "man" ? "。万円未満は四捨五入" : ""}）。年齢はその年に迎える年齢。`);
   // 行の意味（その行を選んだときだけ）
