@@ -6637,6 +6637,436 @@ async fn table_by_age_with_income_breakdown() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// 仮の制度の値（hypothetical_regulation。0291）: 「厚生年金の料率が 20% になったら」「基礎控除が増えたら」を、世帯の入力を変えずに計算する。
+/// 効き始める日から先の数字が手計算と合い、前の年は変わらないこと、公式の値そのままを渡すと1円も変わらないこと、答えに必ず印
+/// （どの値を・公式の値と仮の値・いつから・法令で決まった値ではない旨）が付くこと、置き換えられない値・形の違う値・日のそろえ方の誤りは
+/// 計算せず理由を返すこと、入力（input・changes）には書けず、新しい世帯の候補にも入れられないこと、比較・数字の根拠・グラフ・表でも
+/// 仮の値で計算したことが出ること、感度・境目探しでは受けないこと
+#[tokio::test(flavor = "multi_thread")]
+async fn hypothetical_regulation_is_calculated_and_always_marked() {
+    let dir = temp_dir("hypothetical");
+    let (c, _) = connect(&dir).await;
+    let tools = c.list_all_tools().await.unwrap();
+    for name in ["calculate", "compare", "explain_value", "chart", "table"] {
+        check_schema_snapshot(&tools, name);
+    }
+    let ins = c
+        .peer_info()
+        .unwrap()
+        .instructions
+        .clone()
+        .unwrap_or_default();
+    for must in [
+        "hypothetical_regulation",
+        "法令で決まった値ではない",
+        "決まった改正のように言わない",
+        "アプリの画面・提案書・保存する世帯には入らず",
+    ] {
+        assert!(ins.contains(must), "{must}");
+    }
+    for name in ["calculate", "compare", "explain_value", "chart", "table"] {
+        let d = tools
+            .iter()
+            .find(|t| t.name == name)
+            .unwrap()
+            .description
+            .as_deref()
+            .unwrap_or("")
+            .to_owned();
+        assert!(d.contains("hypothetical_regulation"), "{name}");
+    }
+
+    // 値ID と書き方は get_regulation_value で分かる
+    const RATE: &str = "socialInsurance.pension.rate";
+    const BASIC: &str = "incomeTax.basicDeduction";
+    let reg = call_ok(
+        &c,
+        "get_regulation_value",
+        json!({ "id": BASIC, "as_of": "2027-01-01" }),
+    )
+    .await;
+    assert_eq!(reg["hypothetical"]["replaceable"], true);
+    assert!(reg["hypothetical"]["from"]
+        .as_str()
+        .unwrap()
+        .starts_with("YYYY-01-01"));
+    let basic_2027 = reg["entries"][0]["value"].clone();
+    assert_eq!(
+        basic_2027[0],
+        json!({ "upTo": 4_890_000, "amount": 1_040_000 })
+    );
+    let reg = call_ok(
+        &c,
+        "get_regulation_value",
+        json!({ "id": "residentTax.basicDeduction" }),
+    )
+    .await;
+    assert!(reg["hypothetical"]["from"]
+        .as_str()
+        .unwrap()
+        .starts_with("YYYY-06-01"));
+    for (id, why) in [
+        (
+            "socialInsurance.nationalPension.premium",
+            "賃金・物価の前提",
+        ),
+        ("pension.deferral.maxMonths", "条件ごと"),
+        ("socialInsurance.health.kyokaikenpo.rate", "支部ごと"),
+        (
+            "care.statistics.months",
+            "制度データ（法令で決まる値）ではありません",
+        ),
+    ] {
+        let r = call_ok(&c, "get_regulation_value", json!({ "id": id })).await;
+        assert_eq!(r["hypothetical"]["replaceable"], false, "{id}");
+        assert!(
+            r["hypothetical"]["reason"].as_str().unwrap().contains(why),
+            "{id}: {r}"
+        );
+    }
+
+    // 単身・会社員（標準報酬月額 30万円・賞与 30.3万円が年2回）。厚生年金の料率を 2027年6月から 20% にする
+    let id = "single25";
+    let rows = |v: &Value, row: &str, year: i64| -> i64 {
+        v["table"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r["row"] == row && r["year"] == year)
+            .map(|r| r["amount"].as_i64().unwrap())
+            .sum()
+    };
+    let table = json!({ "sample_household_id": id, "output": "table", "rows": ["cf.taxSi."] });
+    let base = call_ok(&c, "calculate", table.clone()).await;
+    assert!(base.get("hypotheticalRegulation").is_none());
+    assert_eq!(rows(&base, "cf.taxSi.pension", 2027), 384_848);
+    assert_eq!(rows(&base, "cf.taxSi.incomeTax", 2027), 66_000);
+    let rate = json!([{ "id": RATE, "from": "2027-06-01", "value": "0.2" }]);
+    let mut args = table.clone();
+    args["hypothetical_regulation"] = rate.clone();
+    let hyp = call_ok(&c, "calculate", args.clone()).await;
+    // 5月分まで（6月に引く分まで）は 27,450円、6月分から 300,000 × 20% ÷ 2 ＝ 30,000円（6か月）、賞与は 303,000 × 20% ÷ 2 ＝ 30,300円（2回）:
+    // 27,450 × 6 ＋ 30,000 × 6 ＋ 30,300 × 2 ＝ 405,300円。社会保険料控除が 20,452円 増えて、所得税は 66,000 → 64,900円
+    assert_eq!(rows(&hyp, "cf.taxSi.pension", 2027), 405_300);
+    assert_eq!(rows(&hyp, "cf.taxSi.incomeTax", 2027), 64_900);
+    for row in [
+        "cf.taxSi.health",
+        "cf.taxSi.employment",
+        "cf.taxSi.residentTax",
+    ] {
+        assert_eq!(rows(&hyp, row, 2027), rows(&base, row, 2027), "{row}");
+    }
+    // 答えの印: どの値を・公式の値と仮の値・いつから・法令で決まった値ではない旨
+    let stamp = &hyp["hypotheticalRegulation"];
+    assert!(stamp["note"]
+        .as_str()
+        .unwrap()
+        .contains("法令で決まった値ではありません"));
+    assert_eq!(
+        stamp["values"],
+        json!([{
+            "id": RATE, "title": "厚生年金保険料率（一般の被保険者。労使の合計）", "unit": "rate", "from": "2027-06-01", "value": "0.2",
+            "official": { "value": "0.183", "appliesFrom": "2025-01-01", "appliesTo": null }
+        }])
+    );
+    // 計算のお知らせ（画面と同じ文の行）には、画面に無い知らせを混ぜない
+    let with_notices = call_ok(
+        &c,
+        "calculate",
+        json!({ "sample_household_id": id, "hypothetical_regulation": rate }),
+    )
+    .await;
+    let plain_notices = call_ok(&c, "calculate", json!({ "sample_household_id": id })).await;
+    assert_eq!(with_notices["notices"], plain_notices["notices"]);
+    assert!(with_notices["hypotheticalRegulation"]["values"].is_array());
+    // 主な数字（年金の見込みの計算も同じ仮の値で）が返る
+    assert!(with_notices["keyFigures"]["pension"].is_object());
+
+    // 所得税の基礎控除（2027年分）を 50万円 増やす: 課税所得 1,293,000 → 793,000、所得税は 66,000 → 40,400円
+    let mut bigger = basic_2027.clone();
+    bigger[0]["amount"] = json!(1_540_000);
+    let mut args = table.clone();
+    args["hypothetical_regulation"] =
+        json!([{ "id": BASIC, "from": "2027-01-01", "value": bigger }]);
+    let hyp = call_ok(&c, "calculate", args).await;
+    assert_eq!(rows(&hyp, "cf.taxSi.incomeTax", 2027), 40_400);
+    assert_eq!(rows(&hyp, "cf.taxSi.pension", 2027), 384_848);
+    assert_eq!(
+        hyp["hypotheticalRegulation"]["values"][0]["official"]["value"],
+        basic_2027
+    );
+
+    // 公式の値そのままを仮の値にしても、1円も変わらない（会社員の夫婦と子2人・全部の年）
+    let family = "salariedCoupleTwoKids";
+    let same = json!([
+        { "id": RATE, "from": "2029-01-01", "value": "0.183" },
+        { "id": BASIC, "from": "2029-01-01", "value": call_ok(&c, "get_regulation_value", json!({ "id": BASIC, "as_of": "2029-01-01" })).await["entries"][0]["value"] },
+    ]);
+    let a = call_ok(
+        &c,
+        "calculate",
+        json!({ "sample_household_id": family, "output": "table" }),
+    )
+    .await;
+    let b = call_ok(
+        &c,
+        "calculate",
+        json!({ "sample_household_id": family, "output": "table", "hypothetical_regulation": same }),
+    )
+    .await;
+    assert!(a["table"].as_array().unwrap().len() > 500);
+    assert_eq!(a["table"], b["table"]);
+    assert_eq!(a["keyFigures"], b["keyFigures"]);
+    assert_eq!(a["notices"], b["notices"]);
+    assert_eq!(
+        b["hypotheticalRegulation"]["values"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+
+    // 置き換えられない値・形の違う値・日のそろえ方の誤りは、計算せず理由を返す
+    for (h, why) in [
+        (
+            json!([{ "id": "care.statistics.months", "from": "2030-01-01", "value": 72 }]),
+            "制度データ（法令で決まる値）ではありません",
+        ),
+        (
+            json!([{ "id": "incomeTax.noSuchValue", "from": "2030-01-01", "value": 1 }]),
+            "その ID の制度の値はありません",
+        ),
+        (
+            json!([{ "id": "socialInsurance.nationalPension.premium", "from": "2030-04-01", "value": 20000 }]),
+            "賃金・物価の前提",
+        ),
+        (
+            json!([{ "id": "pension.deferral.maxMonths", "from": "2030-01-01", "value": 120 }]),
+            "条件ごと",
+        ),
+        (
+            json!([{ "id": BASIC, "from": "2029-04-01", "value": basic_2027 }]),
+            "YYYY-01-01",
+        ),
+        (
+            json!([{ "id": RATE, "from": "2027-06-15", "value": "0.2" }]),
+            "YYYY-MM-01",
+        ),
+        (
+            json!([{ "id": RATE, "from": "2027-06-01", "value": 0.2 }]),
+            "value の形が公式の値と違います",
+        ),
+        (
+            json!([{ "id": RATE, "from": "2027-06-01", "value": "0.2" }, { "id": RATE, "from": "2028-06-01", "value": "0.21" }]),
+            "同じ値ID",
+        ),
+    ] {
+        let (err, msg) = call(
+            &c,
+            "calculate",
+            json!({ "sample_household_id": id, "hypothetical_regulation": h }),
+        )
+        .await;
+        assert!(err && msg.contains(why), "{why}: {msg}");
+        assert!(!msg.contains("keyFigures"), "{msg}");
+    }
+    // 引数の名前の書き間違いは、ほかの引数と同じく断る
+    let (err, msg) = call(
+        &c,
+        "calculate",
+        json!({ "sample_household_id": id, "hypotheticalRegulation": rate }),
+    )
+    .await;
+    assert!(
+        err && msg.contains("hypothetical_regulation のことですか"),
+        "{msg}"
+    );
+    // 入力（input・changes）には書けない（世帯の入力に入れない）
+    let sample = call_ok(&c, "get_sample_household", json!({ "id": id })).await;
+    let mut input = sample["input"].clone();
+    input["hypotheticalRegulation"] = json!({ RATE: { "from": "2027-06-01", "value": "0.2" } });
+    let (err, msg) = call(&c, "calculate", json!({ "input": input })).await;
+    assert!(err && msg.contains("引数 hypothetical_regulation"), "{msg}");
+    let (err, msg) = call(
+        &c,
+        "calculate",
+        json!({ "sample_household_id": id, "changes": [{ "op": "add", "path": "/hypotheticalRegulation", "value": { RATE: { "from": "2027-06-01", "value": "0.2" } } }] }),
+    )
+    .await;
+    assert!(err && msg.contains("引数 hypothetical_regulation"), "{msg}");
+    // 新しい世帯の候補にも入れられない（アプリに出さない。アプリが起動していなくても断る）
+    let (err, msg) = call(
+        &c,
+        "propose_household",
+        json!({ "kind": "fictional", "title": "仮の値つき", "input": input }),
+    )
+    .await;
+    assert!(err && msg.contains("アプリに出しませんでした"), "{msg}");
+
+    // 比較: 今の制度（基本）と仮の値（通り）を並べる。基本に書いた仮の値は基本に重ねる通りにも効き、[] と書いた通りは今の制度
+    let cmp = call_ok(
+        &c,
+        "compare",
+        json!({ "sample_household_id": id, "label": "今の制度", "series": ["taxSi"], "every_years": 1,
+            "variants": [{ "label": "料率20%", "hypothetical_regulation": rate }] }),
+    )
+    .await;
+    let r = cmp["results"].as_array().unwrap();
+    assert!(r[0].get("hypotheticalRegulation").is_none());
+    assert_eq!(r[1]["hypotheticalRegulation"][0]["id"], RATE);
+    assert!(cmp["hypotheticalNote"]
+        .as_str()
+        .unwrap()
+        .contains("法令で決まった値ではありません"));
+    let tax = |x: &Value, year: i64| -> i64 {
+        x["series"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|y| y["year"] == year)
+            .unwrap()["taxSi"]
+            .as_i64()
+            .unwrap()
+    };
+    // 2027年の税・社会保険料: 厚生年金 ＋20,452円、所得税 −1,100円
+    assert_eq!(tax(&r[1], 2027) - tax(&r[0], 2027), 20_452 - 1_100);
+    let cmp = call_ok(
+        &c,
+        "compare",
+        json!({ "sample_household_id": id, "label": "料率20%", "hypothetical_regulation": rate, "series": ["taxSi"], "every_years": 1,
+            "variants": [{ "label": "同じ" }, { "label": "今の制度", "hypothetical_regulation": [] }] }),
+    )
+    .await;
+    let r = cmp["results"].as_array().unwrap();
+    assert_eq!(r[0]["hypotheticalRegulation"][0]["value"], "0.2");
+    assert_eq!(
+        r[1]["hypotheticalRegulation"],
+        r[0]["hypotheticalRegulation"]
+    );
+    assert_eq!(tax(&r[1], 2027), tax(&r[0], 2027));
+    assert!(r[2].get("hypotheticalRegulation").is_none());
+    assert_eq!(tax(&r[0], 2027) - tax(&r[2], 2027), 20_452 - 1_100);
+    // 仮の値の無い比較には、印も説明も付かない
+    let plain = call_ok(
+        &c,
+        "compare",
+        json!({ "sample_household_id": id, "variants": [{ "label": "同じ" }] }),
+    )
+    .await;
+    assert!(plain.get("hypotheticalNote").is_none());
+    // 形の違う仮の値の通りは、その通りだけ理由を返す
+    let cmp = call_ok(
+        &c,
+        "compare",
+        json!({ "sample_household_id": id, "variants": [{ "label": "誤り", "hypothetical_regulation": [{ "id": RATE, "from": "2027-06-15", "value": "0.2" }] }] }),
+    )
+    .await;
+    assert_eq!(cmp["results"][1]["status"], "error");
+    assert!(cmp["results"][1]["reason"]
+        .as_str()
+        .unwrap()
+        .contains("YYYY-MM-01"));
+
+    // 数字の根拠: 仮の値は、出典が「仮の制度の値」と出る
+    let ev = call_ok(
+        &c,
+        "explain_value",
+        json!({ "sample_household_id": id, "row": "cf.taxSi.pension", "year": 2027, "depth": 0, "hypothetical_regulation": rate }),
+    )
+    .await;
+    // 行ID は画面の表の行（税・社会保険料）にまとまる: 公式の 857,840円 ＋ 厚生年金 20,452円 − 所得税 1,100円
+    assert_eq!(ev["evidence"]["total"], 877_192);
+    let params = ev["evidence"]["params"].as_array().unwrap();
+    // 5月分までは公式の料率（出典は公式の資料）、6月分からは仮の料率（出典は「仮の制度の値」）
+    let of = |value: &str| {
+        params
+            .iter()
+            .find(|p| {
+                p["label"].as_str().unwrap().starts_with("厚生年金保険料率") && p["value"] == value
+            })
+            .unwrap_or_else(|| panic!("{value}: {params:?}"))
+    };
+    assert_eq!(
+        of("0.2")["source"],
+        "仮の制度の値（法令で決まった値ではありません）"
+    );
+    assert_eq!(of("0.2")["appliesFrom"], "2027-06-01");
+    assert!(!of("0.183")["source"]
+        .as_str()
+        .unwrap()
+        .contains("仮の制度の値"));
+    assert_eq!(ev["hypotheticalRegulation"]["values"][0]["id"], RATE);
+    let ev = call_ok(
+        &c,
+        "explain_value",
+        json!({ "sample_household_id": id, "row": "cf.taxSi.pension", "year": 2027 }),
+    )
+    .await;
+    assert_eq!(ev["evidence"]["total"], 857_840);
+    assert!(ev.get("hypotheticalRegulation").is_none());
+    assert!(!ev.to_string().contains("仮の制度の値"));
+    let (err, msg) = call(
+        &c,
+        "explain_value",
+        json!({ "sample_household_id": id, "row": "cf.taxSi.pension", "year": 2027,
+            "hypothetical_regulation": [{ "id": RATE, "from": "2027-06-15", "value": "0.2" }] }),
+    )
+    .await;
+    assert!(err && msg.contains("YYYY-MM-01"), "{msg}");
+
+    // グラフ・表: 仮の値で計算した通りは、注に「仮の制度の値」と値の名前が入る
+    let later = json!([{ "id": RATE, "from": "2030-04-01", "value": "0.2" }]);
+    let args = json!({ "sample_household_id": family, "label": "今の制度", "variants": [{ "label": "料率20%", "hypothetical_regulation": later }] });
+    let mut chart_args = args.clone();
+    chart_args["series"] = json!(["taxSi"]);
+    chart_args["format"] = json!("svg");
+    let (err, text, _, svgs, _) = call_blocks(&c, "chart", chart_args).await;
+    assert!(!err, "{text}");
+    let head: Value = serde_json::from_str(&text).unwrap();
+    assert!(head["hypotheticalNote"].is_string());
+    assert_eq!(head["results"][1]["hypotheticalRegulation"][0]["id"], RATE);
+    let texts = svg_texts(&svgs[0]).join("");
+    assert!(
+        texts.contains("仮の制度の値")
+            && texts.contains("厚生年金保険料率（2030年4月から）")
+            && texts.contains("法令で決まった値ではない"),
+        "{texts}"
+    );
+    let mut table_args = args.clone();
+    table_args["rows"] = json!(["taxSi"]);
+    table_args["every_years"] = json!(1);
+    let (err, texts) = call_table(&c, table_args).await;
+    assert!(!err, "{texts:?}");
+    let head: Value = serde_json::from_str(&texts[0]).unwrap();
+    assert!(head["hypotheticalNote"].is_string());
+    assert_eq!(head["hypotheticalRegulation"][0]["values"], Value::Null);
+    assert_eq!(head["hypotheticalRegulation"][1]["values"][0]["id"], RATE);
+    let (_, _, notes) = csv_parts(&texts[1]);
+    assert!(
+        notes.iter().any(|n| n
+            == "※ 仮の制度の値　今の制度: なし／料率20%: 厚生年金保険料率（2030年4月から）（法令で決まった値ではない、仮の値による試算）"),
+        "{notes:?}"
+    );
+    // 仮の値の無いグラフ・表の注には出ない
+    let (_, texts) = call_table(
+        &c,
+        json!({ "sample_household_id": family, "rows": ["taxSi"] }),
+    )
+    .await;
+    assert!(!texts.join("").contains("仮の制度の値"));
+
+    // 感度・境目探しでは受けない（知らない引数として断る）
+    let (err, msg) = call(
+        &c,
+        "sweep",
+        json!({ "sample_household_id": id, "hypothetical_regulation": rate, "vary": { "target": "assumptions", "item": "assumptions.inflation", "values": ["0.01"] } }),
+    )
+    .await;
+    assert!(err && msg.contains("知らない引数の名前"), "{msg}");
+    c.cancel().await.unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// 独立した点検で見つかった不具合の再現（引数の名前・表の範囲の外の年齢・逆の年の範囲・金額の上の端・感度の文字の値・全角の検索）。
 /// どれも、前は誤りにならず黙って基本の数字・端の年の残高・空の年ごとの数字を返していた
 #[tokio::test(flavor = "multi_thread")]

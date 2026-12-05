@@ -203,12 +203,14 @@ impl Options {
 
 /// 年齢と主な数字（同梱した画面の関数で数える。重いので、呼ぶ側は spawn_blocking の中で）。
 /// out は表示の形の計算の出力、request は計算の前の処理を当てる前の要求、office は計算の前の処理に渡す事務所の推定の値。
+/// hypothetical は仮の制度の値（計算と同じ選択肢。無ければ null。年金の見込みの計算にも同じ値を渡す。0291）。
 /// 要らないとき・エンジンの誤りのときは Null
 pub fn summary(
     out: &Value,
     request: &Value,
     opts: &Options,
     office: &Value,
+    hypothetical: &Value,
 ) -> Result<Value, String> {
     if out.get("error").is_some() || !opts.needs_summary(out) {
         return Ok(Value::Null);
@@ -218,7 +220,10 @@ pub fn summary(
         args.insert("atAges".into(), json!(opts.at_ages));
     }
     if opts.wants_pension() {
-        args.insert("pension".into(), pension_results(request, office)?);
+        args.insert(
+            "pension".into(),
+            pension_results(request, office, hypothetical)?,
+        );
     }
     // 計算のお知らせ（画面の結果のタブと同じ関数・同じ文。0210）。noticeText を省くと文の代わりに鍵だけ
     if opts.wants_notices() {
@@ -236,7 +241,7 @@ pub fn summary(
 
 /// 年金の見込みの写しの要求（画面の比較の表の年金の行と同じ。0075・0199）を、画面と同じく計算の前の処理を当てて計算した結果
 /// （`{ std, claimed }`。写しが無い・計算できないときは null）
-fn pension_results(request: &Value, office: &Value) -> Result<Value, String> {
+fn pension_results(request: &Value, office: &Value, hypothetical: &Value) -> Result<Value, String> {
     let reqs: Value = serde_json::from_str(&engine::pension_requests(&request.to_string())?)
         .map_err(|e| e.to_string())?;
     let run = |r: &Value| -> Result<Value, String> {
@@ -245,7 +250,7 @@ fn pension_results(request: &Value, office: &Value) -> Result<Value, String> {
         }
         let p: Value = serde_json::from_str(&engine::prepare(&r.to_string(), &office.to_string())?)
             .map_err(|e| e.to_string())?;
-        let out = engine::run_preview(&p["request"])?;
+        let out = engine::run_preview(&p["request"], hypothetical)?;
         Ok(if out.get("error").is_some() {
             Value::Null
         } else {

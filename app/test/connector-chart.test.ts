@@ -131,6 +131,14 @@ describe("比較した答えのグラフ", () => {
     expect(n.find((x) => x.startsWith("通りの違い"))).toContain("A: 金利の見込み（変動金利） 今の金利のまま");
   });
 
+  it("仮の制度の値で計算した通りがあれば、注に必ず書く（法令で決まった値ではない。0291）。無ければ書かない", () => {
+    expect(chartNotes(args("assets")).some((x) => x.startsWith("仮の制度の値"))).toBe(false);
+    const a = { ...args("assets"), variants: [three[0]!, { ...three[1]!, hypothetical: "基礎控除（2029年1月から）" }] };
+    expect(chartNotes(a)).toContain("仮の制度の値\u3000B: 基礎控除（2029年1月から）（法令で決まった値ではない、仮の値による試算）");
+    // 図の中にも入る（折り返しても、頭の「仮の制度の値」は必ず出る）
+    expect(texts(draw(a).svg).some((x) => x.startsWith("仮の制度の値"))).toBe(true);
+  });
+
   it("credit を true にしたときだけ「ファイナンシアで試算」の出典を入れる（0207）", () => {
     const on = texts(draw(args("assets", { credit: true })).svg);
     expect(on.some((x) => x.startsWith("ファイナンシアで試算（2026年10月時点の入力による試算で、将来の結果を約束するものではありません）"))).toBe(true);

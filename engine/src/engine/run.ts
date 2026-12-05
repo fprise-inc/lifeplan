@@ -44,6 +44,13 @@ export interface RunOptions {
   readonly preview?: boolean;
   /** 本体が形を確かめたパックの指紋（checkPacksJson の結果）。このパックは計算ごとには確かめない（0005・0017 の追記） */
   readonly packsChecked?: readonly string[];
+  /**
+   * 0291: 仮の制度の値（値ID → { from: 効き始める日, value: 公式の値と同じ形の値 }）。「この制度の値がこうなったら」の試算のために、
+   * 制度データ（regulation.*）の値を、その日から先だけ仮の値に置き換えて計算する。計算の要求（世帯の入力）の欄ではなく呼び出しの選択肢なので、
+   * 世帯ファイル・画面が作る要求には入らない（画面のセッション〔createSession〕は受けない）。見出しの notices に N_REGULATION_HYPOTHETICAL、
+   * 根拠の記録の出典に「仮の制度の値」と出る
+   */
+  readonly hypotheticalRegulation?: Readonly<Record<string, unknown>>;
 }
 
 /** 複数の要求をまとめて計算するときに1回だけ用意するもの */
@@ -432,11 +439,15 @@ function runCore(req: EngineRequest, packs: readonly unknown[], options: RunOpti
 
   // パックの版の組と事務所の推定の値（0111）が同じ要求どうしで、同じ値の読み取りを使い回す
   // （推定で埋めない目安〔0111 の2回目〕も同じ）
-  const dataSetKey =
+  const officialKey =
     given.estimateValues === undefined && given.estimateNoFill === undefined ? JSON.stringify(given.dataSet ?? {}) : JSON.stringify([given.dataSet ?? {}, given.estimateValues ?? {}, [...(given.estimateNoFill ?? [])].sort()]);
+  // 0291: 仮の制度の値で計算するときは、その値の組も鍵に入れる（無ければ鍵はこれまでと同じ）
+  const hypothetical = options.hypotheticalRegulation;
+  const hasHypothetical = hypothetical !== undefined && Object.keys(hypothetical).length > 0;
+  const dataSetKey = hasHypothetical ? JSON.stringify([officialKey, Object.entries(hypothetical).sort((a, b) => cmp(a[0], b[0]))]) : officialKey;
   let store = batch?.stores.get(dataSetKey);
   if (store === undefined) {
-    store = new RegulationStore(packs as readonly PackJson[], given.dataSet ?? {}, (given.estimateValues ?? {}) as Readonly<Record<string, Json>>, given.estimateNoFill ?? []);
+    store = new RegulationStore(packs as readonly PackJson[], given.dataSet ?? {}, (given.estimateValues ?? {}) as Readonly<Record<string, Json>>, given.estimateNoFill ?? [], hasHypothetical ? hypothetical : {});
     batch?.stores.set(dataSetKey, store);
   }
   const assembled = batch?.assembly ?? assembleWith(options);
@@ -738,6 +749,8 @@ function runCore(req: EngineRequest, packs: readonly unknown[], options: RunOpti
       ...mergeProjected([...state.notices.values()]),
       ...invested.notices,
       ...refNotices,
+      // 0291: 仮の制度の値で計算した（値ID と効き始める日）
+      ...store.hypotheticalNotices(),
       ...[...state.extended.entries()].map(([key, r]) =>
         key.startsWith(BACKFILLED)
           ? { code: "N_PARAM_BACKFILLED", ids: [key.slice(BACKFILLED.length), String(r.first), String(r.last)] }
@@ -858,7 +871,9 @@ export function createSession(packsJson: string, optionsJson = "{}"): Session {
   let failure: string | null = null;
   let checkInternal = false;
   try {
-    const opts = JSON.parse(optionsJson) as { checkInternal?: boolean; packsChecked?: string[] };
+    const opts = JSON.parse(optionsJson) as { checkInternal?: boolean; packsChecked?: string[]; hypotheticalRegulation?: unknown };
+    // 0291: 画面のセッションは仮の制度の値を受けない（画面の計算に入れない）
+    if (opts.hypotheticalRegulation !== undefined) throw new EngineError("E_ARGUMENT", ["hypotheticalRegulation", "", "session"]);
     checkInternal = opts.checkInternal === true;
     packs = JSON.parse(packsJson) as unknown[];
     batch = createBatchContext(packs, { checkInternal, ...packsCheckedOf(opts) });
@@ -1055,6 +1070,14 @@ function packsCheckedOf(opts: { packsChecked?: unknown }): { packsChecked?: read
   return Array.isArray(c) && c.every((x) => typeof x === "string") ? { packsChecked: c as string[] } : {};
 }
 
+/** 入口の options の hypotheticalRegulation（0291。値ID ごとの物でなければ E_ARGUMENT。無ければ何も足さない） */
+function hypotheticalOf(opts: { hypotheticalRegulation?: unknown }): { hypotheticalRegulation?: Readonly<Record<string, unknown>> } {
+  const h = opts.hypotheticalRegulation;
+  if (h === undefined) return {};
+  if (typeof h !== "object" || h === null || Array.isArray(h)) throw new EngineError("E_ARGUMENT", ["hypotheticalRegulation", "", "shape"]);
+  return { hypotheticalRegulation: h as Readonly<Record<string, unknown>> };
+}
+
 /**
  * 表から作る要約（0008 の追記）。案どうしの比較（受け取り方の比較など）のための、表の期間の合計（収入・税と社会保険料・支出・年間収支）と、
  * FP顧問料（cf.expense.advisoryFee）の年ごとの額・累計・契約ごとの合計。顧問料の行は契約の物の ID（object）で分かるので、
@@ -1109,9 +1132,14 @@ function summaryOf(table: readonly { row: string; year: number; amount: number; 
 }
 
 /** 1件を計算し、出力を検査した形（先出しは見出しと表だけ）。エンジンのエラーは {error} */
-function runChecked(request: unknown, packs: readonly unknown[], opts: { checkInternal: boolean; preview: boolean; batch: BatchContext }): unknown {
+function runChecked(request: unknown, packs: readonly unknown[], opts: { checkInternal: boolean; preview: boolean; batch: BatchContext; hypotheticalRegulation?: Readonly<Record<string, unknown>> }): unknown {
   try {
-    const r = runEngine(request, packs, { checkInternal: opts.checkInternal, preview: opts.preview, batch: opts.batch });
+    const r = runEngine(request, packs, {
+      checkInternal: opts.checkInternal,
+      preview: opts.preview,
+      batch: opts.batch,
+      ...(opts.hypotheticalRegulation !== undefined ? { hypotheticalRegulation: opts.hypotheticalRegulation } : {}),
+    });
     if (!opts.preview) {
       checkOutput(r, "E_OUTPUT_SCHEMA");
       return r;
@@ -1135,15 +1163,18 @@ function runChecked(request: unknown, packs: readonly unknown[], opts: { checkIn
 /** runBatch の文字列の入口。requestsJson は要求の配列。結果も配列（1件ずつ結果か {error}） */
 export function runBatchJson(requestsJson: string, packsJson: string | readonly unknown[], optionsJson = "{}", context?: BatchContext): string {
   try {
-    const opts = JSON.parse(optionsJson) as { checkInternal?: boolean; preview?: boolean; packsChecked?: string[] };
+    const opts = JSON.parse(optionsJson) as { checkInternal?: boolean; preview?: boolean; packsChecked?: string[]; hypotheticalRegulation?: unknown };
     const requests = JSON.parse(requestsJson) as unknown;
     if (!Array.isArray(requests)) throw new EngineError("E_INPUT_SCHEMA", ["/:type"]);
     const preview = opts.preview === true;
     const checkInternal = opts.checkInternal === true;
+    // 0291: 仮の制度の値は、呼び出しごとの新しい組でだけ受ける（画面のセッションの組〔context〕では受けない）
+    const hypothetical = hypotheticalOf(opts);
+    if (context !== undefined && hypothetical.hypotheticalRegulation !== undefined) throw new EngineError("E_ARGUMENT", ["hypotheticalRegulation", "", "session"]);
     const packs = typeof packsJson === "string" ? (JSON.parse(packsJson) as unknown[]) : packsJson;
     const batch = context ?? createBatchContext(packs, { checkInternal, ...packsCheckedOf(opts) });
     return JSON.stringify(
-      requests.map((r) => runChecked(r, packs, { checkInternal, preview, batch })),
+      requests.map((r) => runChecked(r, packs, { checkInternal, preview, batch, ...hypothetical })),
     );
   } catch (e) {
     if (e instanceof EngineError) return JSON.stringify({ error: { code: e.code, ids: e.ids } });
@@ -1155,8 +1186,8 @@ export function runBatchJson(requestsJson: string, packsJson: string | readonly 
 /** 文字列で受けて文字列で返す入口（Rust のホストと Node の両方がこれを呼ぶ） */
 export function runJson(requestJson: string, packsJson: string, optionsJson = "{}"): string {
   try {
-    const opts = JSON.parse(optionsJson) as { checkInternal?: boolean; packsChecked?: string[] };
-    const result = runEngine(JSON.parse(requestJson), JSON.parse(packsJson) as unknown[], { checkInternal: opts.checkInternal === true, ...packsCheckedOf(opts) });
+    const opts = JSON.parse(optionsJson) as { checkInternal?: boolean; packsChecked?: string[]; hypotheticalRegulation?: unknown };
+    const result = runEngine(JSON.parse(requestJson), JSON.parse(packsJson) as unknown[], { checkInternal: opts.checkInternal === true, ...packsCheckedOf(opts), ...hypotheticalOf(opts) });
     checkOutput(result, "E_OUTPUT_SCHEMA");
     return JSON.stringify(result);
   } catch (e) {

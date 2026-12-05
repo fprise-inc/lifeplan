@@ -218,6 +218,12 @@ describe("AI接続口の年ごとの表（0209）", () => {
     expect(r.header).toEqual(["年", "ご本人（歳）", "金融資産残高・基本（万円）", "金融資産残高・物価2%（万円）", "年間収支・基本（万円）", "年間収支・物価2%（万円）"]);
     expect(r.notes.some((n) => n.startsWith("※ 前提　基本: 物価上昇率 年1%") && n.includes("物価2%: 物価上昇率 年2%"))).toBe(true);
     expect(r.notes).toContain("※ 相場などの想定　基本: なし／物価2%: 退職の直後に株などが下がる");
+    // 仮の制度の値で計算した通りがあれば、注に必ず書く（0291）。無ければ書かない
+    expect(r.notes.some((n) => n.startsWith("※ 仮の制度の値"))).toBe(false);
+    const hyp = make({ variants: [base, { ...variantOf(hi, "物価2%", "退職の直後に株などが下がる"), hypothetical: "基礎控除（2029年1月から）" }], baseMonth: "2026-10", rows: ["financialAssets"], members: ["self"] });
+    expect(parseCsv(hyp.text as string).notes).toContain("※ 仮の制度の値　基本: なし／物価2%: 基礎控除（2029年1月から）（法令で決まった値ではない、仮の値による試算）");
+    const one = make({ variants: [{ ...base, hypothetical: "厚生年金保険料率（2030年4月から）" }], baseMonth: "2026-10", rows: ["financialAssets"], members: ["self"] });
+    expect(parseCsv(one.text as string).notes).toContain("※ 仮の制度の値　厚生年金保険料率（2030年4月から）（法令で決まった値ではない、仮の値による試算）");
     const byVariant = make({
       variants: vs,
       baseMonth: "2026-10",

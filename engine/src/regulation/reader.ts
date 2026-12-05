@@ -5,7 +5,7 @@ import { rate, type Rate } from "../money/rate.ts";
 import type { RoundingRule } from "../money/rounding.ts";
 import { yen, type Yen } from "../money/yen.ts";
 import type { Birth } from "../time/ageSwitch.ts";
-import type { Basis } from "../time/basis.ts";
+import { normalizeBasis, type Basis } from "../time/basis.ts";
 import { numTable, type NumTable } from "../engine/numTable.ts";
 import { dateKey, daysInMonth, formatDate, parseDate, previousDay, type CivilDate } from "../time/civil.ts";
 import { parseYm, type MonthIndex } from "../time/month.ts";
@@ -161,8 +161,19 @@ export class RegulationStore {
   private readonly presets = new Map<string, number | string>();
   /** 0111 の2回目: 推定で埋めない、エンジンが引く統計の目安 */
   private readonly noFill: ReadonlySet<EngineNoFill>;
+  /**
+   * 0291: 仮の制度の値（値ID → 効き始める日の鍵と、その日から先に選ぶ行）。無ければ null（値を引く道はこれまでと同じ）。
+   * 計算の呼び出しの選択肢（RunOptions.hypotheticalRegulation）からだけ入り、計算の要求・世帯ファイルには持たない
+   */
+  private readonly hypotheticals: Map<string, Hypothetical> | null;
 
-  constructor(packs: readonly PackJson[], dataSet: Readonly<Record<string, string>> = {}, estimateValues: Readonly<Record<string, Json>> = {}, estimateNoFill: readonly string[] = []) {
+  constructor(
+    packs: readonly PackJson[],
+    dataSet: Readonly<Record<string, string>> = {},
+    estimateValues: Readonly<Record<string, Json>> = {},
+    estimateNoFill: readonly string[] = [],
+    hypotheticalRegulation: Readonly<Record<string, unknown>> = {},
+  ) {
     for (const p of packs) {
       const h = p.pack;
       if (!isReadableFormat(h.formatVersion)) throw new EngineError("E_PACK_FORMAT_VERSION", [h.packId]);
@@ -193,6 +204,63 @@ export class RegulationStore {
     for (const [key, value] of Object.entries(estimateValues)) this.addOverride(key, value);
     for (const k of estimateNoFill) if (!(ENGINE_NO_FILL as readonly string[]).includes(k)) throw new EngineError("E_ARGUMENT", ["estimateNoFill", k]);
     this.noFill = new Set(estimateNoFill as readonly EngineNoFill[]);
+    const hypothetical = Object.entries(hypotheticalRegulation);
+    if (hypothetical.length > HYPOTHETICAL_MAX) throw new EngineError("E_ARGUMENT", [HYPOTHETICAL, "", "tooMany"]);
+    this.hypotheticals = hypothetical.length === 0 ? null : new Map(hypothetical.map(([id, raw]) => [id, this.hypotheticalOf(id, raw)]));
+  }
+
+  /**
+   * 0291: 仮の制度の値を1つ読む。置き換えられるのは、制度データ（regulation.* のパック）の定数・段階表で、条件ごとの行・全国以外の管轄の行・
+   * 前提で延ばす値（連動の種類が none でない値）でないものだけ。値は公式の行のどれかと同じ形。効き始める日は、その値を引く日の決まり（basis）に
+   * そろえる（所得の年は1月1日、年度は年度の始まりの月の1日、月は月の1日）。どれかに外れたら E_ARGUMENT（ids は欄の名前・値ID・理由）
+   */
+  private hypotheticalOf(id: string, raw: unknown): Hypothetical {
+    const bad = (why: string) => new EngineError("E_ARGUMENT", [HYPOTHETICAL, id, why]);
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw bad("shape");
+    const { from, value: given, ...rest } = raw as { from?: unknown; value?: unknown };
+    if (typeof from !== "string" || given === undefined || Object.keys(rest).length > 0) throw bad("shape");
+    const d = this.defs.get(id);
+    if (d === undefined) throw bad("unknown");
+    if (!isRegulation(d.pack)) throw bad("notRegulation");
+    if (d.def.kind !== "constant" && d.def.kind !== "bracketTable") throw bad("kind");
+    if (d.def.linkage !== "none") throw bad("linkage");
+    const rows = this.visibleOf(id);
+    if (rows.some((v) => v.entry.conditions.length > 0)) throw bad("conditions");
+    if (rows.some((v) => v.jurisdiction !== "national")) throw bad("jurisdiction");
+    let date: CivilDate;
+    try {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(from)) throw new EngineError("E_ARGUMENT");
+      date = parseDate(from);
+    } catch {
+      throw bad("from");
+    }
+    const basis = normalizeBasis(d.def.basis);
+    const startMonth = basis.type === "incomeYear" ? 1 : basis.type === "priorYearIncome" ? basis.switchMonth : basis.type === "fiscalYear" ? basis.startMonth : null;
+    if (date.year < 1900 || date.year > 2200 || date.day !== 1 || (startMonth !== null && date.month !== startMonth)) throw bad("from");
+    // 値は写して凍結する（呼び出した側の物を凍結しない）
+    const value = JSON.parse(JSON.stringify(given)) as Json;
+    if (!rows.some((v) => hypotheticalShape(d.def.unit, v.entry.value, value))) throw bad("value");
+    const entry: Entry = deepFreeze({
+      rev: 0,
+      appliesFrom: from,
+      appliesTo: null,
+      enforcedOn: null,
+      status: "proposed" as const,
+      scenarioId: HYPOTHETICAL,
+      jurisdiction: "national",
+      conditions: [],
+      value,
+      sources: [HYPOTHETICAL_SOURCE],
+      recordedIn: d.pack.version,
+      supersededIn: null,
+    });
+    return { fromKey: dateKey(date), from, sel: Object.freeze({ def: d.def, entry, ref: `${id}@0`, packVersion: d.pack.version, effectiveTo: null }) };
+  }
+
+  /** 0291: 仮の制度の値で計算したときの見出しの知らせ（値ID と効き始める日。値ID の順） */
+  hypotheticalNotices(): readonly { readonly code: string; readonly ids: readonly string[] }[] {
+    if (this.hypotheticals === null) return [];
+    return [...this.hypotheticals.entries()].map(([id, h]) => ({ code: "N_REGULATION_HYPOTHETICAL", ids: [id, h.from] }));
   }
 
   /** 0111 の2回目: エンジンが引く目安の値（事務所の推定の値があればその値。知らない値ID は E_PARAM_UNKNOWN） */
@@ -305,6 +373,9 @@ export class RegulationStore {
       if (cur === null) continue;
       lastOf.set(g, v.toKey === null ? null : cur === undefined || v.toKey > cur ? v.toKey : cur);
     }
+    // 0291: 仮の制度の値が効き始める日でも行が変わる
+    const hypothetical = this.hypotheticals?.get(id);
+    if (hypothetical !== undefined) keys.add(hypothetical.fromKey);
     let extendFrom: number | null = null;
     for (const last of lastOf.values()) if (last !== null && (extendFrom === null || last + 1 < extendFrom)) extendFrom = last + 1;
     const out = { keys: [...keys].sort((a, b) => a - b), extendFrom };
@@ -324,6 +395,11 @@ export class RegulationStore {
     const key = dateKey(date);
     const j = mc.jurisdiction;
     const want = j === undefined || j === "national" ? "national" : jurisdictionKey(j);
+    // 0291: 仮の制度の値が効き始める日から先は、その値の行（公式の行は見ない）。前の日は、下の公式の行の選び方のまま
+    if (this.hypotheticals !== null && want === "national") {
+      const h = this.hypotheticals.get(id);
+      if (h !== undefined && key >= h.fromKey) return h.sel;
+    }
     // 鍵: 値ID と条件（管轄・生年月・性別・延長の有無）→ 引く日
     const memo =
       want === "national" && mc.birth === undefined && mc.sex === undefined && mc.noExtension !== true
@@ -443,6 +519,23 @@ export class RegulationStore {
 /** 事務所の推定の値を置けないパック（マスタデータでない。架空のパックは代わりをする製品のパックで見る） */
 const notMaster = (h: PackHeader): boolean => !(h.fictional === true && h.fictionalOf !== undefined ? h.fictionalOf : h.packId).startsWith("master.");
 
+/** 仮の制度の値を置けるパック（制度データ。架空のパックは代わりをする製品のパックで見る） */
+const isRegulation = (h: PackHeader): boolean => (h.fictional === true && h.fictionalOf !== undefined ? h.fictionalOf : h.packId).startsWith("regulation.");
+
+/** 0291: 仮の制度の値の欄の名前（計算の呼び出しの選択肢・誤りの ids・行の scenarioId） */
+const HYPOTHETICAL = "hypotheticalRegulation";
+/** 0291: 1回の計算で置き換えられる値の数 */
+export const HYPOTHETICAL_MAX = 50;
+/** 0291: 仮の制度の値の出どころ（根拠の記録の出典に出る） */
+export const HYPOTHETICAL_SOURCE = Object.freeze({ type: "hypothetical", locator: "仮の制度の値（法令で決まった値ではありません）" });
+
+/** 0291: 仮の制度の値1つ（効き始める日の鍵と日・その日から先に選ぶ行） */
+interface Hypothetical {
+  readonly fromKey: number;
+  readonly from: string;
+  readonly sel: Selected;
+}
+
 const DECIMAL = /^-?\d+(\.\d+)?$/;
 const isRecord = (v: Json): v is { readonly [k: string]: Json } => typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -464,6 +557,33 @@ function sameShape(official: Json, v: Json): boolean {
     const val = x[kind];
     if (val === undefined) return true;
     return kind === "amount" ? typeof val === "number" && Number.isInteger(val) && val >= 0 : typeof val === "string" && DECIMAL.test(val);
+  });
+}
+
+/**
+ * 0291: 仮の制度の値が、公式の行の値（official）と同じ形か。定数は単位ごと（円・回数・年数・月数は0以上の整数、率は読める10進の文字）。
+ * 段階表は段の数・upTo・段ごとの欄（amount・rate）が同じで、額は0以上の整数、率は読める10進の文字。制度が無い行（notApplicable）とは比較しない
+ */
+function hypotheticalShape(unit: string, official: Json, v: Json): boolean {
+  const amountOk = (x: Json | undefined): boolean => typeof x === "number" && Number.isSafeInteger(x) && x >= 0;
+  const rateOk = (x: Json | undefined): boolean => {
+    if (typeof x !== "string" || !DECIMAL.test(x)) return false;
+    try {
+      rate(x);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  if (typeof official === "number") return unit !== "rate" && amountOk(v);
+  if (typeof official === "string") return official !== "notApplicable" && unit === "rate" && rateOk(v);
+  if (!Array.isArray(official) || !Array.isArray(v) || official.length !== v.length) return false;
+  return (official as readonly Json[]).every((r, i) => {
+    const x = (v as readonly Json[])[i] as Json;
+    if (!isRecord(r) || !isRecord(x) || r.upTo !== x.upTo) return false;
+    const keys = Object.keys(r).sort();
+    if (keys.join() !== Object.keys(x).sort().join()) return false;
+    return keys.every((k) => (k === "upTo" ? true : k === "amount" ? amountOk(x.amount) : k === "rate" ? rateOk(x.rate) : false));
   });
 }
 
