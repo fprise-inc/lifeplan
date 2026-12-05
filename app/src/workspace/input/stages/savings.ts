@@ -10,11 +10,11 @@ import { accountHolderRule, ACCOUNT_KINDS, accountLabelOf, accountLabelProblem, 
 import { addMonths } from "../../levers.ts";
 import { dropHeldCostRows, heldCostRow, heldEstateCostEstimate, heldEstateTaxInputs, newHeldCostRow, startsHeldEstateCost } from "../heldEstateTax.ts";
 import { isRentalProperty, UNENTERED_RENT } from "./rental.ts";
-import { accountName, canMoveFromDeposit, MOVE_HELP, UNENTERED_BALANCE, defaultPayoutAge, editPayout, INVEST_KINDS, methodOf, payoutAgeBasis, payoutAgeOf, rateBasisOf, rateOf, rateSourceOf, reservePreset, setSettlement, settlementOf, setStopAge, stopAgeOf, stopEstimateOf, withdrawableCount } from "../savings/model.ts";
+import { accountName, canMoveFromDeposit, MOVE_HELP, UNENTERED_BALANCE, defaultPayoutAge, editPayout, ENROLLED_ESTIMATE_BASIS, enrolledEstimate, INVEST_KINDS, methodOf, payoutAgeBasis, payoutAgeOf, rateBasisOf, rateOf, rateSourceOf, reservePreset, setSettlement, settlementOf, setStopAge, stopAgeOf, stopEstimateOf, withdrawableCount } from "../savings/model.ts";
 import { allocationStageGroups, returnStageGroups } from "../staged.ts";
 import { FEE_RANGE, RETURN_RANGE } from "../rateRanges.ts";
 import { addRate, cmpRate, divRate, subRate } from "../../plans/decimal.ts";
-import { pctFromRate } from "../units.ts";
+import { formatYearMonth, pctFromRate } from "../units.ts";
 import { ASSET_SUBTYPES, executiveMembers } from "../officer.ts";
 
 const accounts = (h: Household) => h.accounts;
@@ -739,7 +739,7 @@ function payoutFields(wh: WorkingHousehold, a: Account, k: string): FieldDef[] {
       set: (w, v) => mutate(w, (h) => editPayout(h, find(h, w) as Account, { destination: v === "invest" ? "invest" : "deposit" })),
     }),
     ...payoutDetailFields(a, k, { years: "年金で受け取る年数", share: "一時金で受け取る割合", min: 5, max: 20 }),
-    enrolledField(a, k, "加入した年月", "受け取りを始められる年齢の判定に使います（加入者等期間が10年に満たないと、60歳からは受け取れません）。入れなければ残高の時点から"),
+    enrolledField(a, k, "加入した年月", "受け取りを始められる年齢の判定と、一時金で受け取るときの退職所得控除の年数に使います（加入者等期間が10年に満たないと、60歳からは受け取れません）。入れなければ、残高がある器は20歳と働き始めの遅い方（制度の始まりより前にはしません）から加入していたものとして計算し、知らせを出します。実際の加入がそれより後なら、受け取りが遅くなり、税が増えます"),
   ];
 }
 
@@ -783,7 +783,19 @@ function payoutDetailFields(a: Account, k: string, o: { years: string; share: st
 
 /** 加入の始まり（年月。iDeCo・企業型DC は受け取りを始められる年齢、小規模企業共済は一括の退職所得の勤続期間に使う） */
 function enrolledField(a: Account, k: string, label: string, help: string): FieldDef {
-  return withAddress(plain({ key: `${k}/enrolled`, item: "account.enrolledSince", label, level: "detail", kind: "ym", find: byId(accounts, a.id), path: ["enrolledSince"], optional: true, help }), onAccount(a.id, "account.enrolledSince"));
+  const find = byId(accounts, a.id);
+  const f = withAddress(plain({ key: `${k}/enrolled`, item: "account.enrolledSince", label, level: "detail", kind: "ym", find, path: ["enrolledSince"], optional: true, help }), onAccount(a.id, "account.enrolledSince"));
+  // 空欄で残高がある器は、エンジンが加入の始まりを推定する（20歳と働き始めの遅い方）: 推定の年月と「推定」の印を出す。推定は長めに出る（税が少なく出る）ので、
+  // 推定の値を書く確定はしない（blankEstimate を持たない。「この値にする」と「推定の値をまとめて使う」の数に入らない）
+  return {
+    ...f,
+    get: (w) => {
+      const st = f.get(w);
+      const x = find(w.request.input.household, w) as Account | undefined;
+      const est = st.value !== null || x === undefined ? null : enrolledEstimate(w.request.input.household, w.request.input.baseMonth, x);
+      return est === null ? st : { ...st, estimated: ENROLLED_ESTIMATE_BASIS, hint: `${formatYearMonth(est)}（推定）` };
+    },
+  };
 }
 
 /**
@@ -840,7 +852,7 @@ function mutualAidFields(wh: WorkingHousehold, a: Account, k: string): FieldDef[
       ),
       ...payoutDetailFields(a, k, { years: "分割で受け取る年数", share: "一括で受け取る割合", min: 10, max: 15, options: [{ value: "10", label: "10年" }, { value: "15", label: "15年" }] }),
     );
-  fields.push(enrolledField(a, k, "加入した年月", "一括で受け取るときの退職所得の勤続期間（掛金を納めた期間の近似）に使います。入れなければ残高の時点から"));
+  fields.push(enrolledField(a, k, "加入した年月", "一括で受け取るときの退職所得の勤続期間（掛金を納めた期間の近似）に使います。入れなければ、残高がある器は20歳と働き始めの遅い方から加入していたものとして計算し、知らせを出します。実際の加入がそれより後なら、税が増えます"));
   return fields;
 }
 

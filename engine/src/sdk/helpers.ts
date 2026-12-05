@@ -1,7 +1,7 @@
 // 部品が共通に使う小さな関数（公式SDK）。年齢の値（unit: years）の切り替えの月・年度・働き方の種類
 import { EngineError } from "../errors.ts";
 import type { Ctx } from "../registry/ctx.ts";
-import type { BuildingStructure, Flow, MemberInput, RealEstatePropertyInput, RealEstateValuationSetting, ReturnStageInput } from "../engine/types.ts";
+import type { BuildingStructure, EmploymentPeriodInput, Flow, MemberInput, RealEstatePropertyInput, RealEstateValuationSetting, ReturnStageInput } from "../engine/types.ts";
 import { numTable } from "../engine/numTable.ts";
 import { RATE_ONE, RATE_ZERO, type Rate } from "../money/rate.ts";
 import { addYen, yen, type Yen } from "../money/yen.ts";
@@ -1035,4 +1035,28 @@ export function sameHousehold<M extends { readonly id: string; readonly outside?
     at === undefined ? relations.flatMap((r) => (r.type === "spouse" && (r.a === member || r.b === member) ? [(r.a === member ? r.b : r.a) as string] : [])) : spousesAt(ctx, relations, member, at),
   );
   return members.filter((x) => x.id === member || (spouses.has(x.id) && isOutside(x)));
+}
+
+/** 加入の始まりの推定（estimatedEnrollmentStart）で読む入力項目（使う部品は reads に書き、memberScope に employment を書く） */
+export const ENROLLMENT_ESTIMATE_READS = ["employment.from", "employment.type"] as const;
+/** 確定拠出年金の制度の始まり（確定拠出年金法の施行: 企業型は2001年10月、個人型〔iDeCo〕は2002年1月）。加入の始まりの推定はこれより前にしない */
+export const DC_SCHEME_START = { corporateDc: monthIndex(2001, 10), ideco: monthIndex(2002, 1) } as const;
+
+/**
+ * 加入の始まりが空で残高がある器（iDeCo・企業型DC・小規模企業共済）の、加入の始まりの推定: 20歳に達した月と、働き始め（その人の最初の働き方の
+ * 期間の始まり。働いていない・休業中の期間は除く。無ければ20歳に達した月）の遅い方。制度の始まり（floor）より前にはしない。
+ * before（計算基準月・残高の時点）より前にならなければ null（推定しない）。
+ * 残高も掛金も読まない: プランで掛金・残高を動かしても過去の加入の始まりの推定が変わらないようにする（現状とプランの比較に、推定の違いを混ぜない）
+ */
+export function estimatedEnrollmentStart(ctx: Ctx, member: string, before: MonthIndex, floor: MonthIndex | null): MonthIndex | null {
+  let since = ctx.time.ageSwitch(member, { years: 20 }, "reachMonth");
+  let first: MonthIndex | null = null;
+  for (const p of ctx.list<EmploymentPeriodInput>("employment")) {
+    if (p.type === "unemployed" || p.type === "leave") continue;
+    const f = ctx.time.resolve(p.from);
+    if (first === null || f < first) first = f;
+  }
+  if (first !== null && first > since) since = first;
+  if (floor !== null && floor > since) since = floor;
+  return since < before ? since : null;
 }

@@ -118,7 +118,7 @@ import type { HouseholdProposableDisplayId } from "../connector/displayCatalog.t
 import { checkDisplayValue } from "../connector/displayProposal.ts";
 import { readItemChoice, setItemChoice } from "./input/itemChoice.ts";
 import type { OfficeMarks } from "../presentation/OfficeMark.tsx";
-import { Autosaver, saveBeforeLeave, type SaveState } from "./store/autosave.ts";
+import { Autosaver, saveBeforeLeave, saveNow as saveBodyNow, type SaveState } from "./store/autosave.ts";
 import { LeaveDialog, type LeaveDialogChoice } from "./store/LeaveDialog.tsx";
 import { ClosedHousehold } from "./store/ClosedHousehold.tsx";
 import { CLOSED_TITLE, closedText, startPick } from "./store/closing.ts";
@@ -1994,15 +1994,16 @@ export function App() {
   };
   /** 入力の画面で世帯（現状）を変えた */
   const edit = useCallback((next: WorkingHousehold) => replaceCurrent(next), [replaceCurrent]);
-  /** 今の世帯をすぐ保存する（Web のヒアリングの受け取り・発行の後。保存した世帯でなければ false。0125） */
+  /**
+   * 今の世帯をすぐ保存する（Web のヒアリングの受け取り・発行の後。0125）。世帯ファイルに書けたときだけ true（保存した世帯でない・保存に失敗した・
+   * 自動保存を止めている間は false。store/autosave.ts の saveNow。前は保存に失敗しても true を返し、呼ぶ側がサーバーの回答を消す処理に進んだ）
+   */
   const saveNow = useCallback(async (): Promise<boolean> => {
     const n = openedRef.current;
     const sr = storedRef.current;
     if (n === null || sr === null || sr.readOnly || autosaver.current === null) return false;
     try {
-      autosaver.current.change(bodyFor(n, workRef.current, shownRef.current, dispRef.current, sr.carry));
-      await autosaver.current.flush();
-      return true;
+      return await saveBodyNow(autosaver.current, bodyFor(n, workRef.current, shownRef.current, dispRef.current, sr.carry));
     } catch {
       return false;
     }

@@ -41,6 +41,10 @@
 //   paidMonths〕＋計算基準月から受給の始まりの前の月までに納める月〔SDK の additionalPremiumMonths〕）の年額。改定率はかけない。繰上げの減額・
 //   繰下げの増額は老齢基礎年金と同じ率（46条2項・附則9条の2第6項）。老齢基礎年金に含めるので、障害年金を選んで老齢基礎年金が止まる月は一緒に止まる（47条）。
 //   受給中の記録（年金額改定通知書）は通知書の額に付加年金が含まれるとみなして足さない（知らせ N_ASSUMED pension.additional.receiving）
+// 改訂11: 老齢基礎年金の額をそのまま使う記録（50歳以上の定期便・見込額だけ。記録の老齢基礎年金の額がある）は、その額にこれまでの付加年金が
+//   入っている（日本年金機構「ねんきん定期便の見方〔50歳以上〕」: 老齢基礎年金の見込額には付加年金の金額も含まれる）ので、計算基準月より前の
+//   納付月数（paidMonths）の分を足さない（知らせ N_ASSUMED pension.additional.inStatement）。これから納める月の分は足す。
+//   月数から老齢基礎年金を計算する記録（50歳未満の定期便・加入歴・記録なし）は改訂10のまま
 import {
   ADDITIONAL_PENSION_READS,
   additionalPremiumMonths,
@@ -177,7 +181,7 @@ export default defineComponent<{ member: string }, Out>({
   id: "pension.oldAgeBase",
   title: "老齢年金の月ごとの額（障害年金と選ぶ前）",
   contract: "1.1",
-  revision: 10,
+  revision: 11,
   requires: {
     "pension.record": ">=1 <2",
     "pension.revision": ">=1 <2",
@@ -308,6 +312,11 @@ export default defineComponent<{ member: string }, Out>({
       const add = additionalPremiumMonths(ctx, member, base);
       if (receiving) {
         if (add.paidMonths > 0 || add.months.length > 0) ctx.notice("N_ASSUMED", ["pension.additional.receiving", member]);
+      } else if (rec.amounts.basic !== null) {
+        // 老齢基礎年金の額をそのまま使う記録（50歳以上の定期便・見込額だけ）: 見込額に付加年金が入っているので、これまでの納付月数の分は足さない
+        // （足すと二重。改訂11）。これから納める月の分は足す
+        if (add.paidMonths > 0) ctx.notice("N_ASSUMED", ["pension.additional.inStatement", member]);
+        additionalMonths = countBelow(add.months, CB);
       } else additionalMonths = add.paidMonths + countBelow(add.months, CB);
     }
     const fe = receiving ? RATE_ONE : claimFactor(ctx, base, member, CE - N);

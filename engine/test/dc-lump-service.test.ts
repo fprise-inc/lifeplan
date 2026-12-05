@@ -113,11 +113,17 @@ describe("確定拠出年金の一時金の勤続期間は、掛金を払った�
     expect(a.t.total).toBe(c.t.total);
   });
 
-  it("加入の始まりも計算基準月より前の積立も無いときは、計算基準月から数えて知らせる", () => {
-    const req = mk({ retire: "2030-06", contributions: [{ from: "2026-01", to: "2030-06", monthly: 20000 }] });
+  it("加入の始まりも計算基準月より前の積立も無いときは、残高が無ければ計算基準月から数えて知らせる（残高があれば加入の始まりを推定する）", () => {
+    const req = mk({ retire: "2030-06", balance: 0, contributions: [{ from: "2026-01", to: "2030-06", monthly: 20000 }] });
     const { r, t } = taxOf(req);
     expect([r.serviceFrom, r.serviceTo, t.years]).toEqual(["2026-01", "2030-06", 5]);
     expect(notices(req)).toContain(`N_ASSUMED|retirement.receipts,ideco.lumpSumServiceEstimated,${IDECO}`);
+    // 残高がある器: 20歳に達した月（1990年6月）・働き始め（1993年4月）より制度の始まり（2002年1月）が後なので、2002年1月から（blank-input-readings.test.ts）
+    const held = mk({ retire: "2030-06", contributions: [{ from: "2026-01", to: "2030-06", monthly: 20000 }] });
+    const h = taxOf(held);
+    expect([h.r.serviceFrom, h.r.serviceTo, h.t.years]).toEqual(["2002-01", "2030-06", 29]);
+    expect(notices(held)).toContain(`N_ASSUMED|account.idecoPayout,ideco.enrolledSinceEstimated,${IDECO}`);
+    expect(notices(held).some((n) => n.includes("lumpSumServiceEstimated"))).toBe(false);
     // 加入の始まりを入れれば知らせない
     expect(notices(mk({ retire: "2030-06", enrolledSince: "2010-06", contributions: [{ from: "2026-01", to: "2030-06", monthly: 20000 }] })).some((n) => n.includes("lumpSumServiceEstimated"))).toBe(false);
   });

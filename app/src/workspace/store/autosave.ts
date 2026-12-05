@@ -92,6 +92,15 @@ export class Autosaver {
     return this.failed;
   }
 
+  /**
+   * この本文が世帯ファイルに書けているか: 最後に保存できた本文と同じか、保存の失敗が無く今の本文まで保存できている（この本文より後の本文が先に
+   * 書けたとき。「すぐ保存する」が続けて呼ばれると、後の本文だけが保存される）。保存しない世帯・自動保存を止めている世帯は false
+   */
+  isSaved(body: string): boolean {
+    if (this.saved === null) return false;
+    return this.saved === body || (this.failed === null && this.latest === this.saved);
+  }
+
   /** 失敗の後に、もう一度保存する（直らない失敗で自動保存を止めた後も1回試す）。body を渡せば、それを今の本文にする */
   async retry(body?: string): Promise<void> {
     if (this.saved === null) return;
@@ -151,4 +160,21 @@ export async function saveBeforeLeave(a: Autosaver | null, ask: (code: string) =
     await a.retry(current?.() ?? undefined);
   }
   return true;
+}
+
+/**
+ * 今の本文をすぐ保存する（待たずに。Web のヒアリングの受け取り・発行、AI の書類の候補の取り込みの後。0125）。その本文（か、その後の本文）が世帯ファイルに書けたときだけ true。
+ * 呼ぶ側は「書けてから」サーバーの回答・書類を消す・依頼を事務所データから外す・書類の候補を承認待ちから外すので、書けていないのに true を返さない:
+ * 保存に失敗した（Autosaver は失敗を投げずに覚える）・直らない失敗で自動保存を止めた後（保存し直すまで保存を試さない）・自動保存を止めている世帯
+ * （ほかのメンバーが開いている・保存しない世帯）は false。前は保存の失敗を拾わず、いつも true を返した
+ */
+export async function saveNow(a: Autosaver | null, body: string): Promise<boolean> {
+  if (a === null) return false;
+  try {
+    a.change(body);
+    await a.flush();
+    return a.isSaved(body);
+  } catch {
+    return false;
+  }
 }
