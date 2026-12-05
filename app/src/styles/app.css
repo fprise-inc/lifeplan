@@ -676,13 +676,12 @@ html.big .lever input[type="range"] { height: 36px; }
 .level-switch.mini { border-width: 1.5px; border-radius: 6px; flex: none; }
 .level-switch.mini button { padding: 1px 9px; font-size: 0.78rem; flex: none; }
 .ih-prog-bar i { flex: 1; border-radius: 3px; border: 1.5px solid var(--prop); background: var(--card); }
-/* 入力済みは緑（ほかの画面の「済」と同じ。藍は主の操作・選んでいる状態の色。0242） */
-.ih-prog-bar i.done { background: var(--good); border-color: var(--good); }
+/* 入力済みは緑（ほかの画面の「済」と同じ。藍は主の操作・選んでいる状態の色。0242）。事務所の既定値どおりも入力済みと同じ（0242 の追記 2026-12-04） */
+.ih-prog-bar i.done, .ih-prog-bar i.std { background: var(--good); border-color: var(--good); }
 .ih-prog-bar i.est { background: var(--est-band); border-color: var(--est); }
 .ih-prog-bar i.missing { border: 2px solid var(--short); background: var(--short-bg); }
 .ih-prog-bar i.empty { border: 1.5px solid var(--line); background: var(--card); }
 .ih-prog-bar i.na { border-color: var(--base); background: var(--base-bg); }
-.ih-prog-bar i.std { border-color: var(--line-2); background: var(--line-2); }
 .ih-group + .ih-group { margin-top: 22px; }
 .ih-gh { font-size: 1.02rem; margin: 0 0 10px; display: flex; align-items: center; gap: 10px; color: var(--ink-2); }
 .ih-gh::after { content: ""; flex: 1; border-top: 1px solid var(--card-line); }
@@ -729,13 +728,10 @@ html.big .ih-ill { aspect-ratio: 2 / 1; }
 .ih-est-list { margin: 0; padding-left: 1.1em; }
 .ih-band { position: absolute; left: 0; right: 0; bottom: 0; height: 7px; }
 .fp-tag { display: inline-block; font-size: 0.72rem; font-weight: 700; border: 1.5px solid var(--ink-2); border-radius: 4px; padding: 0 5px; color: var(--ink-2); white-space: nowrap; }
-/* 入力済み: 下の縁に項目の色の帯＋イラストに薄く色 */
-.ih-card.s-done .ih-ill { background: var(--tint); }
-.ih-card.s-done .ih-band { background: var(--c); }
-/* 事務所の既定値どおり（前提条件。std）: 直さなくてよい状態なので、絵の所は入力済みと同じ薄い色（決まりが無いと白い地のまま絵が白く浮く）。
-   帯は項目の色を薄めた色にして、入力済み（濃い帯）・推定（オレンジ）・未入力（帯なし・灰色の絵）と区別する（0242 の追記） */
-.ih-card.s-std .ih-ill { background: var(--tint); }
-.ih-card.s-std .ih-band { background: color-mix(in srgb, var(--c) 40%, var(--card)); }
+/* 入力済み: 下の縁に項目の色の帯＋イラストに薄く色。
+   事務所の既定値どおり（前提条件。std）も、既定の値が入っている状態なので入力済みと同じ見た目（0242 の追記 2026-12-04） */
+.ih-card.s-done .ih-ill, .ih-card.s-std .ih-ill { background: var(--tint); }
+.ih-card.s-done .ih-band, .ih-card.s-std .ih-band { background: var(--c); }
 /* 推定あり: 薄いオレンジの帯（斜線は使わない）＋イラストにごく薄く色 */
 .ih-card.s-est .ih-ill { background: color-mix(in srgb, var(--c) 6%, var(--card)); }
 .ih-card.s-est .ih-band { background: var(--est-band); }
@@ -795,16 +791,14 @@ tr.just-added.still > td, tr.just-added.still > th { background-color: rgba(255,
    入力済みは緑（0242）。押せる所の中の印（進み具合の未入力の数）は、カーソルを合わせると文字に下線 */
 .ih-st { display: inline-flex; align-items: center; gap: 5px; font-weight: 700; font-size: 0.82rem; border: 0; border-radius: 0; background: none; padding: 0; white-space: nowrap; line-height: 1.3; text-underline-offset: 2px; }
 .ih-st::before { display: inline-grid; place-items: center; width: 1.35em; height: 1.35em; border-radius: 50%; font-size: 0.85em; flex: none; box-sizing: border-box; }
-.ih-st.done { color: var(--good); }
-.ih-st.done::before { content: "✓"; background: var(--good); color: var(--on-fill); }
+.ih-st.done, .ih-st.std { color: var(--good); }
+.ih-st.done::before, .ih-st.std::before { content: "✓"; background: var(--good); color: var(--on-fill); }
 .ih-st.est { color: var(--est-ink); }
 .ih-st.est::before { content: "!"; background: var(--est); color: var(--on-fill); }
 .ih-st.missing { color: var(--short-ink); }
 .ih-st.missing::before { content: "0"; background: var(--short); color: var(--on-fill); }
 .ih-st.na { color: var(--base-ink); }
 .ih-st.na::before { content: "−"; background: var(--base); color: var(--on-fill); }
-.ih-st.std { color: var(--ink-2); font-weight: 400; }
-.ih-st.std::before { content: "＝"; background: var(--line-2); color: var(--ink-2); }
 .ih-st.mini { font-size: 0.8rem; padding: 0; }
 button:hover > .ih-st, button:focus-visible > .ih-st { text-decoration: underline; }
 h2 .ih-st { font-size: 0.8rem; }

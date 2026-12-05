@@ -14,9 +14,8 @@ import { MISSING_MARK, STATUS_TEXT } from "../src/workspace/input/StatusBadge.ts
 import { modelHousehold, modelWithGaps } from "./helpers.ts";
 
 const CSS = readFileSync(join(APP_DIR, "src", "styles", "app.css"), "utf8");
-const esc = (s: string) => s.replace(/[.[\]()>:*+]/g, "\\$&");
-/** 行の頭から始まる決まりの中身（@supports の中の決まりは字下げしてあるので入らない） */
-const rule = (sel: string) => new RegExp(`(^|\\n)${esc(sel)} \\{([^}]*)\\}`).exec(CSS)?.[2] ?? "";
+/** 行の頭から始まる決まりの中身（@supports の中の決まりは字下げしてあるので入らない）。「a, b { … }」のようにまとめた決まりも、どちらのセレクタでも引ける */
+const rule = (sel: string) => [...CSS.matchAll(/(?:^|\n)([^\s{}][^{}\n]*) \{([^}]*)\}/g)].find((m) => m[1] === sel || (m[1] ?? "").split(", ").includes(sel))?.[2] ?? "";
 /** セレクタにその文字を含む決まりの中身を全部 */
 const rulesWith = (part: string) => [...CSS.matchAll(/(?:^|\n)\s*([^{}\n]+) \{([^}]*)\}/g)].filter((m) => (m[1] ?? "").includes(part)).map((m) => m[2] ?? "");
 
@@ -91,20 +90,26 @@ describe("入力のホームの状態の色と枠（0242）", () => {
     expect(rule(".ih-prog-miss.on")).toBe(" border: 2px solid var(--short); background: var(--short-bg); ");
   });
 
-  it("事務所の既定値どおり（前提条件）も、絵の所に入力済みと同じ薄い色を敷く（白いままにしない）。下の帯は項目の色を薄めた色で、入力済み・推定・未入力と区別がつく", () => {
+  it("事務所の既定値どおり（前提条件）は入力済みと同じ見た目（絵の所の地・下の帯・状態の印・進み具合の帯の四角）。言葉は「事務所の既定値どおり」のまま", () => {
     // 絵は白い地の webp を乗算で重ねるので、絵の所の地の色が無いと白く見える
     expect(rule(".ih-ill img")).toContain("mix-blend-mode: multiply;");
     expect(rule(".ih-card.s-std .ih-ill")).toBe(" background: var(--tint); ");
-    const band = rule(".ih-card.s-std .ih-band");
-    expect(band).toMatch(/background: color-mix\(in srgb, var\(--c\) \d+%, var\(--card\)\);/);
-    expect(band).not.toContain("--est-band");
-    expect(band).not.toBe(rule(".ih-card.s-done .ih-band"));
-    expect(band).not.toContain("display: none");
-    // 色を抜いたり薄くしたりしない（未入力・該当なしの見せ方と取り違えない）
-    for (const body of rulesWith(".ih-card.s-std")) {
+    expect(rule(".ih-card.s-std .ih-ill")).toBe(rule(".ih-card.s-done .ih-ill"));
+    expect(rule(".ih-card.s-std .ih-band")).toBe(" background: var(--c); ");
+    expect(rule(".ih-card.s-std .ih-band")).toBe(rule(".ih-card.s-done .ih-band"));
+    expect(rule(".ih-st.std")).toBe(rule(".ih-st.done"));
+    expect(rule(".ih-st.std::before")).toBe(rule(".ih-st.done::before"));
+    expect(rule(".ih-prog-bar i.std")).toBe(rule(".ih-prog-bar i.done"));
+    // 色を抜いたり薄くしたり、入力済みと違う指定を重ねたりしない（未入力・該当なしの見せ方と取り違えない）
+    for (const body of rulesWith("s-std")) {
       expect(body).not.toContain("grayscale");
       expect(body).not.toContain("opacity");
     }
+    for (const m of CSS.matchAll(/(?:^|\n)\s*([^{}\n]+) \{[^}]*\}/g)) {
+      const sels = (m[1] ?? "").split(", ");
+      if (sels.some((x) => /s-std|ih-st\.std|i\.std/.test(x))) expect(sels.some((x) => /s-done|ih-st\.done|i\.done/.test(x)), m[1]).toBe(true);
+    }
+    expect(STATUS_TEXT.std).toBe("事務所の既定値どおり");
   });
 
   it("印「未入力」は絵の左上（右上はプランで直した所の数の場所）。薄い赤の地・赤い文字・赤い枠", () => {
