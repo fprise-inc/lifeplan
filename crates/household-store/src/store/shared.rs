@@ -709,6 +709,11 @@ impl Shared {
     }
 
     /// 名簿を書く（読んだ後にほかの PC が書き換えていたら書かない）
+    /// 名簿を読んだ後に、ほかの PC が名簿を書き換えたか（書き換えていれば、名簿を前提にした変更を書かずに止める。0284 の追記 2026-12-05）
+    pub(super) fn roster_changed(&self) -> bool {
+        digest_of(&self.paths.members()).as_deref() != Some(self.members_digest.as_str())
+    }
+
     pub(super) fn write_roster(&mut self, r: Roster, master: &Key) -> Result<(), StoreError> {
         if digest_of(&self.paths.members()).as_deref() != Some(self.members_digest.as_str()) {
             return Err(StoreError::OFFICE_BUSY);
@@ -1370,6 +1375,15 @@ impl Store {
                 .numbering
                 .decided
                 .then(|| s.data.numbering.categories.clone()),
+            // 通し番号の振り方と区分ごとの次の番号も、始めた PC の設定を事務所の設定にする（0284）
+            serial_mode: s
+                .data
+                .numbering
+                .decided
+                .then_some(s.data.numbering.serial_mode),
+            next_by_category: (s.data.numbering.decided
+                && !s.data.numbering.next_by_category.is_empty())
+            .then(|| s.data.numbering.next_by_category.clone()),
             updated_at: at.clone(),
             updated_by: Some(member_id.clone()),
             extra: Default::default(),

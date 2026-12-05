@@ -16,6 +16,7 @@ import "./styles/stageTable.css";
 import "./takeaway/takeaway.css";
 import { render } from "preact";
 import { App } from "./workspace/App.tsx";
+import { ScreenBoundary } from "./workspace/notices/ScreenBoundary.tsx";
 import { isHarmlessRejection, isHarmlessWindowError, messageOf, recordError } from "./workspace/notices/errorLog.ts";
 
 // エラーの記録（0234）: 画面の想定外のエラーを、この PC のエラーの記録に残す（文は本体が削ってから残す。どこにも送らない）。
@@ -28,7 +29,15 @@ window.addEventListener("unhandledrejection", (e) => {
 });
 
 const root = document.getElementById("app");
-if (root !== null) render(<App />, root);
+// 画面全体の最後の受け止め（0234 の追記 2026-12-04）: 描画の途中の例外で画面が消えたまま止まらないよう、文と「画面を読み込み直す」を出し、
+// エラーの記録に「画面の表示」で残す。上のタブの中身は App の中でタブごとに受け止める（上の帯とタブは残る）
+if (root !== null)
+  render(
+    <ScreenBoundary scope="app">
+      <App />
+    </ScreenBoundary>,
+    root,
+  );
 
 // 開発用のサーバーのときだけ: 画面の中のエラーを開発用のサーバーに送る（WebView の中が見えないときの切り分け用）
 if (import.meta.env.DEV) {

@@ -193,7 +193,8 @@ describe("開いた説明はどこでも見切れない（body の直下に出�
 });
 
 describe("状態の印は文字だけ（枠・地の色なし。0077 の追記）", () => {
-  const rule = (sel: string) => new RegExp(`(^|\\n)${sel.replace(/[.[\]()]/g, "\\$&")} \\{([^}]*)\\}`).exec(CSS)?.[2] ?? "";
+  /** 行の頭から始まる決まりの中身。「a, b { … }」のようにまとめた決まりも、どちらのセレクタでも引ける（入力済みと事務所の既定値どおりは同じ決まり。0242 の追記） */
+  const rule = (sel: string) => [...CSS.matchAll(/(?:^|\n)([^\s{}][^{}\n]*) \{([^}]*)\}/g)].find((m) => m[1] === sel || (m[1] ?? "").split(", ").includes(sel))?.[2] ?? "";
 
   it("推定・わからない・該当なし・未入力の印に枠も地の色も無い。色は今の色", () => {
     expect(rule(".badge")).toMatch(/border: 0;/);
@@ -217,6 +218,9 @@ describe("状態の印は文字だけ（枠・地の色なし。0077 の追記�
     expect(rule(".ih-st")).toMatch(/padding: 0;/);
     // 入力済みは緑（藍は主の操作・選んでいる状態の色。0242）
     expect(rule(".ih-st.done")).toBe(" color: var(--good); ");
+    // 事務所の既定値どおりは入力済みと同じ緑の ✓（言葉で分かる。0242 の追記 2026-12-04）
+    expect(rule(".ih-st.std")).toBe(" color: var(--good); ");
+    expect(rule(".ih-st.std::before")).toContain('content: "✓"');
     expect(rule(".ih-st.est")).toBe(" color: var(--est-ink); ");
     expect(rule(".ih-st.missing")).toBe(" color: var(--short-ink); ");
     expect(rule(".ih-st.na")).toBe(" color: var(--base-ink); ");

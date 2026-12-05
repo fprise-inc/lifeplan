@@ -3759,7 +3759,7 @@ mod tests {
 
     // ---------------------------------------------------------------- まとめて渡す（0248）
 
-    /// 区分を使う（A 顧問契約・B 単発相談・C 見込み客）
+    /// 区分を使う（A 顧問契約・B 単発相談・C 新規）
     fn use_categories(p: &Pc) {
         let edit = |code: &str, name: &str| household_store::CategoryEdit {
             from: None,
@@ -3770,7 +3770,7 @@ mod tests {
             .set_categories(&[
                 edit("A", "顧問契約"),
                 edit("B", "単発相談"),
-                edit("C", "見込み客"),
+                edit("C", "新規"),
             ])
             .unwrap();
     }

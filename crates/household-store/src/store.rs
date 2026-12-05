@@ -35,7 +35,8 @@ use crate::crypto::{self, purpose, Key, NONCE_LEN};
 use crate::member::MemberKeys;
 use crate::migrate::{self, Access};
 use crate::numbering::{
-    self, Category, CategoryEdit, CategorySettings, Label, SampleInfo, SampleRequest,
+    self, Category, CategoryEdit, CategoryMove, CategorySettings, Label, MovedNo, SampleInfo,
+    SampleRequest, SerialMode,
 };
 use crate::office::{self, Author, Roster};
 use crate::recovery;
@@ -300,6 +301,21 @@ struct SharingSetting {
 
 /// 顧客番号の区分と次の通し番号（0033）。事務所で共有しているときは、区分は名簿の値を使い、
 /// 通し番号は共有フォルダの世帯の札の番号も見て、事務所全体で重ならないようにする。
+/// 区分を消すときに移す世帯1件（0284 の追記 2026-12-05）
+struct PlannedMove {
+    id: String,
+    old_no: String,
+    old: Label,
+    new_no: String,
+    new: Label,
+}
+
+/// 区分を消すときの移し方（移す世帯と、振った後の次の番号）
+struct MovePlan {
+    num: Numbering,
+    changes: Vec<PlannedMove>,
+}
+
 /// 区分は最初から入れない: 初めて世帯の一覧を使うときに「区分を使いますか？」と聞き、決めたら `decided`（0033 の追記）
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -309,6 +325,13 @@ struct Numbering {
     /// 区分を使うかを決めた。この欄の無い事務所データ（区分を最初から入れていた開発中の版）は、決めたものとして読む（聞き直さない）
     #[serde(default = "decided_by_default")]
     decided: bool,
+    /// 通し番号の振り方（0284。この欄の無い事務所データは区分をまたいで1本）。事務所で共有していて名簿に区分があるときは名簿の値を使う
+    #[serde(default, skip_serializing_if = "SerialMode::is_shared")]
+    serial_mode: SerialMode,
+    /// 区分ごとの次の通し番号（0284。区分の記号 → 次の番号）。区分をまたいで1本の間も振った番号の先へ進めておく（区分ごとに切り替えたときに、
+    /// 消した番号を使い回さないため）。欄の無い事務所データは空
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    next_by_category: BTreeMap<String, u32>,
 }
 
 fn decided_by_default() -> bool {
@@ -322,6 +345,8 @@ impl Default for Numbering {
             categories: vec![],
             next_serial: 1,
             decided: false,
+            serial_mode: SerialMode::Shared,
+            next_by_category: BTreeMap::new(),
         }
     }
 }
@@ -550,7 +575,7 @@ pub struct CreateRequest {
     pub summary: String,
 }
 
-/// 新しい世帯の番号の付け方（0033）。既定は見込み客（C）の区分の次の通し番号（区分を使わないときは通し番号だけ）
+/// 新しい世帯の番号の付け方（0033）。既定は新規（C）の区分の次の通し番号（区分を使わないときは通し番号だけ）
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateOptions {
@@ -1878,6 +1903,10 @@ impl Store {
             }
         }
         d.numbering.next_serial = d.numbering.next_serial.max(theirs.numbering.next_serial);
+        for (code, n) in theirs.numbering.next_by_category {
+            let mine = d.numbering.next_by_category.entry(code).or_insert(n);
+            *mine = (*mine).max(n);
+        }
         d.customer_no_next = d.customer_no_next.max(theirs.customer_no_next);
     }
 
@@ -2058,33 +2087,189 @@ impl Store {
         }
     }
 
-    /// 次の通し番号（0033）。この PC の次の番号と、すべての世帯の通し番号の最大の次の大きい方。
+    /// 通し番号の振り方（0284）。区分を使わないときは区分をまたいで1本。事務所で共有していて名簿に区分があるときは名簿の値
+    /// （名簿に振り方の欄が無ければ区分をまたいで1本）。名簿に区分が無い（古い版のアプリで始めた）ときは、この PC の設定
+    fn serial_mode_of(s: &Session) -> SerialMode {
+        if Self::categories_of(s).is_empty() {
+            return SerialMode::Shared;
+        }
+        match s
+            .shared
+            .as_ref()
+            .filter(|sh| sh.roster.categories.is_some())
+        {
+            Some(sh) => sh.roster.serial_mode.unwrap_or_default(),
+            None => s.data.numbering.serial_mode,
+        }
+    }
+
+    /// 使った通し番号の最大（`code` が Some ならその区分の番号だけ。前の番号も数える。0284）
+    fn max_used(labels: &[(String, String, Label)], code: Option<&str>) -> u32 {
+        labels
+            .iter()
+            .flat_map(|(_, _, l)| {
+                let now = l
+                    .serial
+                    .filter(|_| code.is_none_or(|c| l.category.as_deref() == Some(c)));
+                let former = l.former_nos.iter().filter_map(move |f| {
+                    numbering::split_no(f)
+                        .filter(|(fc, _)| code.is_none_or(|c| fc == c))
+                        .map(|(_, n)| n)
+                });
+                now.into_iter().chain(former)
+            })
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// 次の通し番号（0033）。この PC の次の番号と、すべての世帯の通し番号（前の番号を含む。0284）の最大の次の大きい方。
     /// 同じ表示の番号（自由な番号を含む）がある番号は飛ばす。振った番号は使い回さない（`data` の次の番号を進める）
     fn next_serial(
-        data: &mut OfficeData,
+        num: &mut Numbering,
         labels: &[(String, String, Label)],
         code: &str,
     ) -> Result<u32, StoreError> {
-        let max_used = labels
-            .iter()
-            .filter_map(|(_, _, l)| l.serial)
-            .max()
-            .unwrap_or(0);
-        let mut n = data.numbering.next_serial.max(max_used + 1).max(1);
+        let max_used = Self::max_used(labels, None);
+        let start = num.next_serial.max(max_used + 1).max(1);
+        let n = Self::first_free(labels, code, start)?;
+        num.next_serial = n + 1;
+        Self::advance_category(num, code, n);
+        Ok(n)
+    }
+
+    /// `start` から、同じ表示の番号（自由な番号・前の番号を含む）が無い最初の番号
+    fn first_free(
+        labels: &[(String, String, Label)],
+        code: &str,
+        start: u32,
+    ) -> Result<u32, StoreError> {
+        let mut n = start;
         loop {
             if n > numbering::MAX_SERIAL {
                 return Err(StoreError::CUSTOMER_NO);
             }
             let shown = numbering::format_no(code, n, None);
-            if !labels.iter().any(|(_, c, _)| *c == shown) {
-                data.numbering.next_serial = n + 1;
+            if !labels
+                .iter()
+                .any(|(_, c, l)| *c == shown || l.former_nos.contains(&shown))
+            {
                 return Ok(n);
             }
             n += 1;
         }
     }
 
-    /// 新しい世帯の区分（指定が無ければ見込み客。見込み客の区分を消していれば最初の区分。区分を使わないときは None）
+    /// 区分ごとの次の番号を、振った・入れた番号 `n` の先へ進める（区分が無ければ何もしない。0284）
+    fn advance_category(num: &mut Numbering, code: &str, n: u32) {
+        if code.is_empty() {
+            return;
+        }
+        let next = num.next_by_category.entry(code.to_owned()).or_insert(1);
+        *next = (*next).max(n.saturating_add(1));
+    }
+
+    /// 区分ごとの次の通し番号（0284）。この PC の次の番号・名簿の次の番号（事務所で共有しているとき）・その区分で使った番号
+    /// （前の番号を含む）の最大の次の大きい方。同じ表示の番号は飛ばす。振った番号は使い回さない（`data` の次の番号を進める）。
+    /// 区分をまたいだ1本の次の番号も、振った番号の先へ進める（区分をまたいで1本に戻したときに使い回さないため）
+    fn next_in_category(
+        num: &mut Numbering,
+        roster_next: Option<u32>,
+        labels: &[(String, String, Label)],
+        code: &str,
+    ) -> Result<u32, StoreError> {
+        let mine = num.next_by_category.get(code).copied().unwrap_or(1);
+        let start = mine
+            .max(roster_next.unwrap_or(1))
+            .max(Self::max_used(labels, Some(code)) + 1)
+            .max(1);
+        let n = Self::first_free(labels, code, start)?;
+        Self::advance_category(num, code, n);
+        if n >= num.next_serial {
+            num.next_serial = n.saturating_add(1);
+        }
+        Ok(n)
+    }
+
+    /// 新しい通し番号を振る（振り方に合わせる。区分が無ければ区分をまたいで1本。0033・0284）
+    fn allocate(
+        s: &Session,
+        num: &mut Numbering,
+        labels: &[(String, String, Label)],
+        code: Option<&str>,
+    ) -> Result<u32, StoreError> {
+        Self::allocate_as(s, Self::serial_mode_of(s), num, labels, code)
+    }
+
+    /// 振り方を指定して新しい通し番号を振る（区分を消すときに、同じ保存で振り方も変えるとき。0284 の追記 2026-12-05）
+    fn allocate_as(
+        s: &Session,
+        mode: SerialMode,
+        num: &mut Numbering,
+        labels: &[(String, String, Label)],
+        code: Option<&str>,
+    ) -> Result<u32, StoreError> {
+        match (mode, code) {
+            (SerialMode::PerCategory, Some(c)) => {
+                let roster_next = s
+                    .shared
+                    .as_ref()
+                    .and_then(|sh| sh.roster.next_by_category.as_ref())
+                    .and_then(|m| m.get(c).copied());
+                Self::next_in_category(num, roster_next, labels, c)
+            }
+            _ => Self::next_serial(num, labels, code.unwrap_or("")),
+        }
+    }
+
+    /// 区分ごとの通し番号のとき、事務所で共有していれば、区分ごとの次の番号を名簿に書く（事務所全体で1つ。0284）。
+    /// 名簿をほかの PC が先に書き換えていたら書かない（一覧の欄の番号から次の番号を決めるので、番号はぶつからない。次に振るときにまた書く）
+    fn sync_roster_next(&self, s: &mut Session) {
+        if Self::serial_mode_of(s) != SerialMode::PerCategory {
+            return;
+        }
+        let now = iso_of(self.now());
+        let mine = s.data.numbering.next_by_category.clone();
+        let Some(sh) = s.shared.as_mut() else {
+            return;
+        };
+        let mut merged = sh.roster.next_by_category.clone().unwrap_or_default();
+        let mut changed = false;
+        for (code, n) in mine {
+            let e = merged.entry(code).or_insert(0);
+            if n > *e {
+                *e = n;
+                changed = true;
+            }
+        }
+        if !changed {
+            return;
+        }
+        let mut r = sh.roster.clone();
+        r.next_by_category = Some(merged);
+        r.updated_at = now;
+        r.updated_by = Some(sh.me.member_id.clone());
+        let m = sh.master.clone();
+        let _ = sh.write_roster(r, &m);
+    }
+
+    /// 区分ごとの通し番号のとき、各区分で次に振る番号の表示（確定しない。「区分を変える」の確認に出す。0284）
+    fn next_numbers_of(s: &Session) -> BTreeMap<String, String> {
+        if Self::serial_mode_of(s) != SerialMode::PerCategory {
+            return BTreeMap::new();
+        }
+        let labels = Self::all_labels(s);
+        Self::categories_of(s)
+            .into_iter()
+            .filter_map(|c| {
+                let mut num = s.data.numbering.clone();
+                Self::allocate(s, &mut num, &labels, Some(&c.code))
+                    .ok()
+                    .map(|n| (c.code.clone(), numbering::format_no(&c.code, n, None)))
+            })
+            .collect()
+    }
+
+    /// 新しい世帯の区分（指定が無ければ新規〔C〕。C の区分を消していれば最初の区分。区分を使わないときは None）
     fn pick_category(cats: &[Category], want: Option<&str>) -> Result<Option<String>, StoreError> {
         match want {
             Some(c) if cats.iter().any(|x| x.code == c) => Ok(Some(c.to_owned())),
@@ -2267,7 +2452,7 @@ impl Store {
         serde_json::to_vec(&Value::Object(body)).expect("本文の JSON")
     }
 
-    /// 新しい世帯を作って保存し、開いた状態にする（世帯の内部IDと世帯の鍵はここで作る）。番号は見込み客の区分の次の通し番号
+    /// 新しい世帯を作って保存し、開いた状態にする（世帯の内部IDと世帯の鍵はここで作る）。番号は新規（C）の区分の次の通し番号
     pub fn create(&self, req: CreateRequest) -> Result<Opened, StoreError> {
         self.create_with(req, CreateOptions::default())
     }
@@ -2297,8 +2482,7 @@ impl Store {
                 None => {
                     let code =
                         Self::pick_category(&Self::categories_of(s), opts.category.as_deref())?;
-                    let serial =
-                        Self::next_serial(&mut data, &labels, code.as_deref().unwrap_or(""))?;
+                    let serial = Self::allocate(s, &mut data.numbering, &labels, code.as_deref())?;
                     let label = Label {
                         category: code,
                         serial: Some(serial),
@@ -2394,6 +2578,7 @@ impl Store {
             data.last_opened = Some(id.clone());
             s.data = data;
             let _ = self.write_office(s);
+            self.sync_roster_next(s);
             let others = match &mut s.shared {
                 Some(sh) => sh.enter(&id, now),
                 None => vec![],
@@ -2957,15 +3142,24 @@ impl Store {
         Ok(s)
     }
 
-    /// ほかの顧客の世帯に同じ番号（または同じ通し番号と枝番）があるか
-    fn duplicate_of(labels: &[(String, String, Label)], id: &str, no: &str, label: &Label) -> bool {
+    /// ほかの顧客の世帯に同じ番号（または同じ通し番号と枝番）があるか。区分ごとの通し番号では、同じ区分の同じ通し番号と枝番だけ
+    /// （A0001 と C0001 は別の番号。0284）
+    fn duplicate_of(
+        s: &Session,
+        labels: &[(String, String, Label)],
+        id: &str,
+        no: &str,
+        label: &Label,
+    ) -> bool {
+        let per_category = Self::serial_mode_of(s) == SerialMode::PerCategory;
         labels.iter().any(|(k, c, l)| {
             k != id
                 && !l.is_sample()
                 && (c == no
                     || (label.serial.is_some()
                         && l.serial == label.serial
-                        && l.branch == label.branch))
+                        && l.branch == label.branch
+                        && (!per_category || l.category == label.category)))
         })
     }
 
@@ -2989,7 +3183,7 @@ impl Store {
         // 同じ番号をそのまま入れたときは何も変えない（今までの「PCの接頭辞＋連番」の番号 `A0001` を、
         // 番号を変える欄を開いて閉じただけで区分 A の体系の番号と読み替えない）
         if c == old_no {
-            let duplicate = Self::duplicate_of(&Self::all_labels(s), id, &old_no, &old);
+            let duplicate = Self::duplicate_of(s, &Self::all_labels(s), id, &old_no, &old);
             return Ok(RenameOutcome {
                 customer_no: old_no,
                 duplicate,
@@ -3003,6 +3197,7 @@ impl Store {
                     branch,
                     sample: None,
                     fictional: old.fictional,
+                    former_nos: old.former_nos.clone(),
                 };
                 (l.display().expect("体系の番号"), l)
             }
@@ -3011,19 +3206,26 @@ impl Store {
                 Label {
                     category: old.category.clone(),
                     fictional: old.fictional,
+                    former_nos: old.former_nos.clone(),
                     ..Label::default()
                 },
             ),
         };
         let labels = Self::all_labels(s);
-        let duplicate = Self::duplicate_of(&labels, id, &no, &label);
-        // FP が先の通し番号を入れたら、次に振る番号をその先へ進める（使い回さない）
+        let duplicate = Self::duplicate_of(s, &labels, id, &no, &label);
+        // FP が先の通し番号を入れたら、次に振る番号をその先へ進める（使い回さない。区分ごとの次の番号も同じ。0284）
         if let Some(n) = label.serial {
             if n >= s.data.numbering.next_serial {
                 s.data.numbering.next_serial = n.saturating_add(1);
             }
+            Self::advance_category(
+                &mut s.data.numbering,
+                label.category.as_deref().unwrap_or(""),
+                n,
+            );
         }
         self.put_label(s, id, &no, label)?;
+        self.sync_roster_next(s);
         Ok(RenameOutcome {
             customer_no: no,
             duplicate,
@@ -3045,10 +3247,27 @@ impl Store {
         if label.is_sample() {
             return Err(StoreError::SAMPLE);
         }
+        // 区分ごとの通し番号では、体系の番号の世帯は新しい区分の次の番号を振り直し、前の番号を残す（C0042 → A0015。0284）。
+        // 枝番は外す（枝番は元の通し番号の世帯との関係なので、新しい番号には付けない）。同じ区分を選んだときは何も変えない
+        let renumber = Self::serial_mode_of(s) == SerialMode::PerCategory
+            && label.serial.is_some()
+            && label.category.as_deref() != Some(code);
+        if renumber {
+            let labels = Self::all_labels(s);
+            let mut num = s.data.numbering.clone();
+            let n = Self::allocate(s, &mut num, &labels, Some(code))?;
+            s.data.numbering = num;
+            numbering::push_former(&mut label.former_nos, &old_no);
+            label.serial = Some(n);
+            label.branch = None;
+        }
         label.category = Some(code.to_owned());
         let no = label.display().unwrap_or(old_no);
-        let duplicate = Self::duplicate_of(&Self::all_labels(s), id, &no, &label);
+        let duplicate = Self::duplicate_of(s, &Self::all_labels(s), id, &no, &label);
         self.put_label(s, id, &no, label)?;
+        if renumber {
+            self.sync_roster_next(s);
+        }
         Ok(RenameOutcome {
             customer_no: no,
             duplicate,
@@ -3056,7 +3275,7 @@ impl Store {
     }
 
     /// 自由な番号（今までの「PCの接頭辞＋連番」の番号を含む）の世帯に、区分の記号＋新しい通し番号を付ける（一方向。0033）。
-    /// 区分が無ければ見込み客（区分を使わないときは通し番号だけ）。既に体系の番号なら何もしない
+    /// 区分が無ければ新規〔C〕（区分を使わないときは通し番号だけ）。既に体系の番号なら何もしない
     pub fn assign_serial(&self, id: &str) -> Result<RenameOutcome, StoreError> {
         if !crypto::is_uuid(id) {
             return Err(StoreError::UNKNOWN_HOUSEHOLD);
@@ -3083,18 +3302,20 @@ impl Store {
             None => Self::pick_category(&cats, None)?,
         };
         let labels = Self::all_labels(s);
-        let mut data = s.data.clone();
-        let serial = Self::next_serial(&mut data, &labels, code.as_deref().unwrap_or(""))?;
-        s.data = data;
+        let mut num = s.data.numbering.clone();
+        let serial = Self::allocate(s, &mut num, &labels, code.as_deref())?;
+        s.data.numbering = num;
         label = Label {
             category: code,
             serial: Some(serial),
             branch: None,
             sample: None,
             fictional: label.fictional,
+            former_nos: label.former_nos,
         };
         let no = label.display().expect("体系の番号");
         self.put_label(s, id, &no, label)?;
+        self.sync_roster_next(s);
         Ok(RenameOutcome {
             customer_no: no,
             duplicate: false,
@@ -3335,6 +3556,9 @@ impl Store {
         Ok(CategorySettings {
             categories: Self::categories_of(s),
             decided: Self::decided_of(s),
+            serial_mode: Self::serial_mode_of(s),
+            next_numbers: Self::next_numbers_of(s),
+            moved: vec![],
         })
     }
 
@@ -3342,8 +3566,239 @@ impl Store {
     /// 記号を変えた区分の世帯は、体系の番号の記号も付け替える（通し番号はそのまま）。事務所で共有しているときは名簿に書く。
     /// 空の変更は「区分を使わない」。どちらでも、区分を使うかを決めたことになる（初めの「区分を使いますか？」の答えもこれで書く）
     pub fn set_categories(&self, edits: &[CategoryEdit]) -> Result<CategorySettings, StoreError> {
+        self.set_categories_with(edits, None)
+    }
+
+    /// 区分の設定と通し番号の振り方を変える（0033・0284）。`mode` が None なら振り方は今のまま（区分を使わなくなったら区分をまたいで1本）。
+    /// 区分を使わないときに区分ごとは選べない。振り方を変えても、すでに付いた番号は変えない（付け替えない）:
+    /// 区分ごとにしたときの各区分の次の番号は、その区分で使った一番大きい番号（前の番号・消した番号を含む）の次（使っていなければ 1）、
+    /// 区分をまたいで1本に戻したときは、全体で使った一番大きい番号の次。記号を付け替えた区分は、その区分の次の番号を引き継ぐ
+    pub fn set_categories_with(
+        &self,
+        edits: &[CategoryEdit],
+        mode: Option<SerialMode>,
+    ) -> Result<CategorySettings, StoreError> {
+        self.set_categories_moving(edits, mode, &[], false)
+    }
+
+    /// 区分の設定を変えるときに、世帯が使っている区分も消す（0284 の追記 2026-12-05）。`moves` で、消す区分ごとに世帯の移し先と、
+    /// 確認画面で見せた世帯の数を受け取る。移す世帯の番号は「区分を変える」と同じ決まり（区分ごとに通し番号なら移し先の次の番号に
+    /// 振り直して前の番号を残す。区分をまたいで通し番号なら記号だけが変わる）。区分をすべて消すとき（`to` が無し）は区分なしの番号に戻す
+    /// （区分をまたいで通し番号のときは数字をそのまま〔C0042 → 0042〕、同じ番号があれば新しい番号。区分ごとに通し番号のときは
+    /// 区分なしの新しい通し番号。どちらも前の番号を残す）。振り方も同じ保存で変えるときは、変えた後の振り方で移す。
+    /// - `preview` が true なら何も変えず、移す世帯の番号の変わり方の見込み（`moved`）だけを返す（確認画面に出す）
+    /// - 世帯の数が確認画面と違う・移している世帯をほかの PC が先に変えた・移した後にその区分の世帯が増えたときは
+    ///   `E_STORE_CATEGORY_CHANGED`（区分は消さない）
+    /// - 先に世帯を移し、最後に区分を消す。この PC の中だけのときは事務所データを最後に1回書き、失敗したら全部を前の状態に戻す。
+    ///   事務所で共有しているときは一覧の欄のファイルを1件ずつ書くので、途中で失敗すると移した世帯だけが移った状態になる
+    ///   （どの世帯も、まだある区分の番号のままで、区分は消さない。もう一度保存すれば残りを移す）
+    pub fn set_categories_moving(
+        &self,
+        edits: &[CategoryEdit],
+        mode: Option<SerialMode>,
+        moves: &[CategoryMove],
+        preview: bool,
+    ) -> Result<CategorySettings, StoreError> {
         let mut g = self.lock();
         let s = self.ready_session(&mut g)?;
+        let plan = Self::plan_moves(s, edits, mode, moves)?;
+        let moved: Vec<MovedNo> = plan
+            .changes
+            .iter()
+            .map(|c| MovedNo {
+                category: c.old.category.clone().unwrap_or_default(),
+                from_no: c.old_no.clone(),
+                to_no: c.new_no.clone(),
+            })
+            .collect();
+        if preview {
+            return Ok(CategorySettings {
+                categories: Self::categories_of(s),
+                decided: Self::decided_of(s),
+                serial_mode: Self::serial_mode_of(s),
+                next_numbers: Self::next_numbers_of(s),
+                moved,
+            });
+        }
+        let snapshot = s.shared.is_none().then(|| s.data.clone());
+        let r = self
+            .write_moves(s, &plan)
+            .and_then(|()| self.apply_categories(s, edits, mode, !moves.is_empty()));
+        match r {
+            Ok(mut st) => {
+                st.moved = moved;
+                Ok(st)
+            }
+            Err(e) => {
+                if let Some(d) = snapshot {
+                    s.data = d;
+                }
+                Err(e)
+            }
+        }
+    }
+
+    /// 区分を消すときに移す世帯と、その番号を決める（何も書かない。0284 の追記 2026-12-05）。区分の設定の書式・使っている区分も
+    /// ここで先に確認する（何かを書く前に止める）
+    fn plan_moves(
+        s: &Session,
+        edits: &[CategoryEdit],
+        mode: Option<SerialMode>,
+        moves: &[CategoryMove],
+    ) -> Result<MovePlan, StoreError> {
+        let current = Self::categories_of(s);
+        let labels = Self::all_labels(s);
+        let kept: std::collections::HashSet<&str> =
+            edits.iter().filter_map(|e| e.from.as_deref()).collect();
+        let mut seen = std::collections::HashSet::new();
+        for m in moves {
+            let to_ok = match m.to.as_deref() {
+                Some(t) => !edits.is_empty() && kept.contains(t),
+                None => edits.is_empty(),
+            };
+            if !current.iter().any(|c| c.code == m.from)
+                || kept.contains(m.from.as_str())
+                || !seen.insert(m.from.as_str())
+                || !to_ok
+            {
+                return Err(StoreError::CATEGORY);
+            }
+            let n = labels
+                .iter()
+                .filter(|(_, _, l)| !l.is_sample() && l.category.as_deref() == Some(&m.from))
+                .count();
+            if n != m.count as usize {
+                return Err(StoreError::CATEGORY_CHANGED);
+            }
+        }
+        let in_use: std::collections::HashSet<String> = labels
+            .iter()
+            .filter(|(_, _, l)| !l.is_sample())
+            .filter_map(|(_, _, l)| l.category.clone())
+            .filter(|c| !seen.contains(c.as_str()))
+            .collect();
+        let (cats, _) = numbering::apply_category_edits(&current, edits, &in_use)?;
+        let before = Self::serial_mode_of(s);
+        let after = match mode.unwrap_or(before) {
+            SerialMode::PerCategory if cats.is_empty() => {
+                if mode.is_some() {
+                    return Err(StoreError::CATEGORY);
+                }
+                SerialMode::Shared
+            }
+            m => m,
+        };
+        // 区分をすべて消すときは、今の振り方で区分なしの番号を決める。残る区分へ移すときは、保存した後の振り方
+        let move_mode = if edits.is_empty() { before } else { after };
+        let mut num = s.data.numbering.clone();
+        let mut work = labels.clone();
+        let mut changes = vec![];
+        for m in moves {
+            // 通し番号の順（同じなら枝番・表示の番号・内部ID の順）に移す。どの PC でも同じ順
+            let mut idx: Vec<usize> = (0..work.len())
+                .filter(|&i| {
+                    !work[i].2.is_sample() && work[i].2.category.as_deref() == Some(&m.from)
+                })
+                .collect();
+            idx.sort_by(|&a, &b| {
+                let (ka, na, la) = &work[a];
+                let (kb, nb, lb) = &work[b];
+                (la.serial.unwrap_or(u32::MAX), &la.branch, na, ka).cmp(&(
+                    lb.serial.unwrap_or(u32::MAX),
+                    &lb.branch,
+                    nb,
+                    kb,
+                ))
+            });
+            for i in idx {
+                let (id, old_no, old) = work[i].clone();
+                let mut l = old.clone();
+                match m.to.as_deref() {
+                    Some(t) => {
+                        if l.serial.is_some() && move_mode == SerialMode::PerCategory {
+                            let n = Self::allocate_as(s, move_mode, &mut num, &work, Some(t))?;
+                            numbering::push_former(&mut l.former_nos, &old_no);
+                            l.serial = Some(n);
+                            l.branch = None;
+                        }
+                        l.category = Some(t.to_owned());
+                    }
+                    None => {
+                        l.category = None;
+                        if let Some(n) = l.serial {
+                            let keep = numbering::format_no("", n, l.branch.as_deref());
+                            let taken = work.iter().any(|(k, c, x)| {
+                                *k != id && (*c == keep || x.former_nos.contains(&keep))
+                            });
+                            if move_mode == SerialMode::PerCategory || taken {
+                                l.serial = Some(Self::next_serial(&mut num, &work, "")?);
+                                l.branch = None;
+                            }
+                            numbering::push_former(&mut l.former_nos, &old_no);
+                        }
+                    }
+                }
+                let new_no = l.display().unwrap_or_else(|| old_no.clone());
+                work[i] = (id.clone(), new_no.clone(), l.clone());
+                changes.push(PlannedMove {
+                    id,
+                    old_no,
+                    old,
+                    new_no,
+                    new: l,
+                });
+            }
+        }
+        Ok(MovePlan { num, changes })
+    }
+
+    /// 決めた移し方で世帯を移す（区分はまだ消さない。0284 の追記 2026-12-05）。番号は使い回さないよう、次の番号を先に進める。
+    /// この PC の中だけのときはメモリの中だけを変える（事務所データは区分の設定と一緒に1回書く）。事務所で共有しているときは、
+    /// 名簿を読んだ後にほかの PC が書き換えていれば何も書かずに止め、一覧の欄のファイルを1件ずつ、読み直して決めた時と同じか確認してから書く
+    fn write_moves(&self, s: &mut Session, plan: &MovePlan) -> Result<(), StoreError> {
+        if plan.changes.is_empty() {
+            return Ok(());
+        }
+        match &s.shared {
+            None => {
+                for c in &plan.changes {
+                    let e = s
+                        .data
+                        .households
+                        .get_mut(&c.id)
+                        .ok_or(StoreError::UNKNOWN_HOUSEHOLD)?;
+                    e.customer_no = c.new_no.clone();
+                    e.label = c.new.clone();
+                }
+            }
+            Some(sh) => {
+                if sh.roster_changed() {
+                    return Err(StoreError::OFFICE_BUSY);
+                }
+                for c in &plan.changes {
+                    let mut card = sh.read_card(&c.id)?;
+                    if card.customer_no != c.old_no || card.label != c.old {
+                        return Err(StoreError::CATEGORY_CHANGED);
+                    }
+                    card.customer_no = c.new_no.clone();
+                    card.label = c.new.clone();
+                    self.write_card(sh, &c.id, &card)?;
+                }
+            }
+        }
+        s.data.numbering = plan.num.clone();
+        Ok(())
+    }
+
+    /// 区分の設定と振り方を書く（[`Store::set_categories_with`] の中身。世帯を移した後に呼ぶ。`moving` のときに、移した後で
+    /// まだ消す区分の世帯がある〔ほかの PC が足した〕なら `E_STORE_CATEGORY_CHANGED`）
+    fn apply_categories(
+        &self,
+        s: &mut Session,
+        edits: &[CategoryEdit],
+        mode: Option<SerialMode>,
+        moving: bool,
+    ) -> Result<CategorySettings, StoreError> {
         let current = Self::categories_of(s);
         let labels = Self::all_labels(s);
         let in_use: std::collections::HashSet<String> = labels
@@ -3351,17 +3806,90 @@ impl Store {
             .filter(|(_, _, l)| !l.is_sample())
             .filter_map(|(_, _, l)| l.category.clone())
             .collect();
-        let (cats, renames) = numbering::apply_category_edits(&current, edits, &in_use)?;
+        let (cats, renames) =
+            numbering::apply_category_edits(&current, edits, &in_use).map_err(|e| {
+                if moving && e == StoreError::CATEGORY_IN_USE {
+                    StoreError::CATEGORY_CHANGED
+                } else {
+                    e
+                }
+            })?;
+        let before = Self::serial_mode_of(s);
+        let mode = match mode.unwrap_or(before) {
+            SerialMode::PerCategory if cats.is_empty() => {
+                if mode.is_some() {
+                    return Err(StoreError::CATEGORY);
+                }
+                SerialMode::Shared
+            }
+            m => m,
+        };
+        // 区分ごとの次の番号: 記号を付け替えた区分は引き継ぐ（入れ替えても取り違えないよう、前の値から作る）
+        let mut num = s.data.numbering.clone();
+        if let Some(rn) = s
+            .shared
+            .as_ref()
+            .and_then(|sh| sh.roster.next_by_category.as_ref())
+        {
+            for (code, n) in rn {
+                let e = num.next_by_category.entry(code.clone()).or_insert(*n);
+                *e = (*e).max(*n);
+            }
+        }
+        let old_next = num.next_by_category.clone();
+        for (from, _) in &renames {
+            num.next_by_category.remove(from);
+        }
+        for (from, to) in &renames {
+            if let Some(n) = old_next.get(from) {
+                let e = num.next_by_category.entry(to.clone()).or_insert(*n);
+                *e = (*e).max(*n);
+            }
+        }
+        // 番号の中身は記号を付け替えた後の形で数える
+        let renamed: HashMap<&str, &str> = renames
+            .iter()
+            .map(|(a, b)| (a.as_str(), b.as_str()))
+            .collect();
+        let after: Vec<(String, String, Label)> = labels
+            .iter()
+            .map(|(id, no, l)| {
+                let mut l = l.clone();
+                if let Some(to) = l.category.as_deref().and_then(|c| renamed.get(c)) {
+                    l.category = Some((*to).to_owned());
+                }
+                (id.clone(), no.clone(), l)
+            })
+            .collect();
+        match (before, mode) {
+            (SerialMode::Shared, SerialMode::PerCategory) => {
+                for c in &cats {
+                    let used = Self::max_used(&after, Some(&c.code));
+                    let e = num.next_by_category.entry(c.code.clone()).or_insert(1);
+                    *e = (*e).max(used + 1).max(1);
+                }
+            }
+            (SerialMode::PerCategory, SerialMode::Shared) => {
+                let used = Self::max_used(&after, None);
+                num.next_serial = num.next_serial.max(used + 1).max(1);
+            }
+            _ => {}
+        }
         if let Some(sh) = s.shared.as_mut() {
             let mut r = sh.roster.clone();
             r.categories = Some(cats.clone());
+            r.serial_mode = Some(mode);
+            r.next_by_category =
+                (!num.next_by_category.is_empty()).then(|| num.next_by_category.clone());
             r.updated_at = iso_of(self.now());
             r.updated_by = Some(sh.me.member_id.clone());
             let m = sh.master.clone();
             sh.write_roster(r, &m)?;
         }
-        s.data.numbering.categories = cats.clone();
-        s.data.numbering.decided = true;
+        num.categories = cats.clone();
+        num.decided = true;
+        num.serial_mode = mode;
+        s.data.numbering = num;
         let renamed: HashMap<&str, &str> = renames
             .iter()
             .map(|(a, b)| (a.as_str(), b.as_str()))
@@ -3391,6 +3919,9 @@ impl Store {
         Ok(CategorySettings {
             categories: cats,
             decided: true,
+            serial_mode: Self::serial_mode_of(s),
+            next_numbers: Self::next_numbers_of(s),
+            moved: vec![],
         })
     }
 
@@ -4549,7 +5080,7 @@ mod tests {
         assert!(!valid_customer_no("A0000000000000000"));
         // 次の通し番号: この PC の次の番号と、使われている通し番号の最大の次の大きい方。同じ表示の番号（自由な番号）は飛ばす
         let mut d = OfficeData::new(&crypto::new_uuid());
-        assert_eq!(Store::next_serial(&mut d, &[], "C").unwrap(), 1);
+        assert_eq!(Store::next_serial(&mut d.numbering, &[], "C").unwrap(), 1);
         assert_eq!(d.numbering.next_serial, 2);
         let used = |serial: Option<u32>, no: &str| {
             (
@@ -4562,19 +5093,33 @@ mod tests {
             )
         };
         let labels = [used(Some(7), "A0007"), used(None, "C0008")];
-        assert_eq!(Store::next_serial(&mut d, &labels, "C").unwrap(), 9);
-        assert_eq!(Store::next_serial(&mut d, &labels, "A").unwrap(), 10);
+        assert_eq!(
+            Store::next_serial(&mut d.numbering, &labels, "C").unwrap(),
+            9
+        );
+        assert_eq!(
+            Store::next_serial(&mut d.numbering, &labels, "A").unwrap(),
+            10
+        );
         // 今までの「PCの接頭辞＋連番」の番号（自由な番号）と同じ表示になる番号は飛ばす（区分 A の 1 番が A0001 とぶつからない）
         let mut d = OfficeData::new(&crypto::new_uuid());
         let old_prefix = [used(None, "A0001")];
-        assert_eq!(Store::next_serial(&mut d, &old_prefix, "A").unwrap(), 2);
+        assert_eq!(
+            Store::next_serial(&mut d.numbering, &old_prefix, "A").unwrap(),
+            2
+        );
         // 区分を使わないときは通し番号だけ（0001 は今までの番号と形が違うので、そのまま 1 番から）
         let mut d = OfficeData::new(&crypto::new_uuid());
-        assert_eq!(Store::next_serial(&mut d, &old_prefix, "").unwrap(), 1);
+        assert_eq!(
+            Store::next_serial(&mut d.numbering, &old_prefix, "").unwrap(),
+            1
+        );
         // 古い事務所データ（番号の欄が無い）は区分なし・まだ決めていない・1番から
         let mut v = serde_json::to_value(OfficeData::new(&crypto::new_uuid())).unwrap();
         v.as_object_mut().unwrap().remove("numbering");
         let old: OfficeData = serde_json::from_value(v).unwrap();
+        assert_eq!(old.numbering.serial_mode, SerialMode::Shared);
+        assert!(old.numbering.next_by_category.is_empty());
         assert_eq!(old.numbering.next_serial, 1);
         assert!(old.numbering.categories.is_empty());
         assert!(!old.numbering.decided);
@@ -4586,5 +5131,63 @@ mod tests {
         assert_eq!(dev.numbering.categories.len(), 3);
         assert_eq!(dev.numbering.categories[2].code, "P");
         assert_eq!(dev.numbering.next_serial, 5);
+        assert_eq!(dev.numbering.serial_mode, SerialMode::Shared);
+    }
+
+    #[test]
+    fn per_category_serials_count_former_numbers() {
+        // 区分ごとの次の番号（0284）: この PC の次の番号・名簿の次の番号・その区分で使った番号（前の番号を含む）の最大の次
+        let lab = |category: Option<&str>, serial: Option<u32>, no: &str, former: &[&str]| {
+            (
+                crypto::new_uuid(),
+                no.to_owned(),
+                Label {
+                    category: category.map(str::to_owned),
+                    serial,
+                    former_nos: former.iter().map(|x| (*x).to_owned()).collect(),
+                    ..Label::default()
+                },
+            )
+        };
+        let labels = [
+            lab(Some("A"), Some(15), "A0015", &["C0042"]),
+            lab(Some("C"), Some(3), "C0003", &[]),
+            lab(None, None, "B0001", &[]),
+        ];
+        let mut n = OfficeData::new(&crypto::new_uuid()).numbering;
+        // C は前の番号 C0042 の次（使い回さない）。A は 16。B は自由な番号 B0001 と同じ表示を飛ばして 2
+        assert_eq!(
+            Store::next_in_category(&mut n, None, &labels, "C").unwrap(),
+            43
+        );
+        assert_eq!(
+            Store::next_in_category(&mut n, None, &labels, "A").unwrap(),
+            16
+        );
+        assert_eq!(
+            Store::next_in_category(&mut n, None, &labels, "B").unwrap(),
+            2
+        );
+        assert_eq!(n.next_by_category["C"], 44);
+        // 区分をまたいだ1本の次の番号も、振った番号の先へ進む（1本に戻したときに使い回さない）
+        assert_eq!(n.next_serial, 44);
+        // 名簿の次の番号（ほかの PC が振った）が大きければその先から
+        assert_eq!(
+            Store::next_in_category(&mut n, Some(90), &labels, "A").unwrap(),
+            90
+        );
+        // 区分をまたいで1本: 前の番号も数える（C0042 があるので 43 から）
+        let mut n = OfficeData::new(&crypto::new_uuid()).numbering;
+        assert_eq!(Store::next_serial(&mut n, &labels, "B").unwrap(), 43);
+        // 1本で振った番号も区分ごとの次の番号を進める
+        assert_eq!(n.next_by_category["B"], 44);
+        // 前の番号と同じ表示の番号は飛ばす（区分の記号を付け替えた後の区分など）
+        let renamed = [lab(Some("K"), Some(1), "K0001", &["MI0002"])];
+        let mut n = OfficeData::new(&crypto::new_uuid()).numbering;
+        assert_eq!(Store::first_free(&renamed, "MI", 2).unwrap(), 3);
+        assert_eq!(
+            Store::next_in_category(&mut n, None, &renamed, "MI").unwrap(),
+            3
+        );
     }
 }

@@ -732,12 +732,27 @@ async fn prompts_list_and_expand() {
                 "1件ずつに分けて",
                 "「フォームを開く」",
                 "URL に載せない",
+                // 場面ごとの進め方（0234 の追記 2026-12-04）: AI は FP の画面が見えないので、画面・世帯・プランを聞く。
+                // 画面が壊れた・止まったときはエラーの記録の「画面の表示」、記録に残らない画面だけの不具合は手引きと比較する
+                "AI からは FP の画面が見えません",
+                "どのプラン",
+                "plan_changes",
+                "「画面の表示」",
+                "「この画面でエラーが起きました」",
+                "search_app_guide",
+                "エラーの記録に残らない",
+                "画面の不具合の疑い（表示・操作）",
+                "diagnosis: screen",
             ],
         ),
         (
             "report_issue",
             json!({ "household": "", "what": "" }),
-            vec!["list_shared_households", "最初に FP に聞く"],
+            vec![
+                "list_shared_households",
+                "最初に FP に聞く",
+                "「この世帯をAIと共有する」",
+            ],
         ),
         (
             "read_property_tax_statement",
@@ -807,6 +822,7 @@ async fn prompts_list_and_expand() {
         "to_age",
         "max_items",
         "reproduce_changes",
+        "reproduce_steps",
         "error_log_lines",
     ];
     for (name, args, wants) in cases {
@@ -7709,7 +7725,10 @@ async fn error_log_and_issue_report() {
         json!({ "summary": "x", "diagnosis": "bug", "evidence": ["a"] }),
     )
     .await;
-    assert!(err && msg.contains("input・calculation・unknown"), "{msg}");
+    assert!(
+        err && msg.contains("input・calculation・screen・unknown"),
+        "{msg}"
+    );
 }
 
 /// 報告を送る報告の確認画面に出す（propose_issue_report。0259）: FP が話した要望・不具合を1件ずつに分けた items を、アプリが起動していて

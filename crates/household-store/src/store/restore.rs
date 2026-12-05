@@ -312,6 +312,11 @@ impl Store {
                 (
                     v.pointer("/numbering/categories").cloned(),
                     v.pointer("/numbering/decided").cloned(),
+                    // 通し番号の振り方（0284。欄が無ければ区分をまたいで1本）
+                    v.pointer("/numbering/serialMode")
+                        .and_then(Value::as_str)
+                        .unwrap_or("shared")
+                        .to_owned(),
                 )
             };
             if cats(cur) != cats(body) {
@@ -412,6 +417,26 @@ impl Store {
                 (m.get_mut("numbering").and_then(Value::as_object_mut), next)
             {
                 n.insert("nextSerial".into(), next.into());
+            }
+            // 区分ごとの次の番号も、区分ごとに大きい方（0284）
+            if let Some(theirs) = cur
+                .pointer("/numbering/nextByCategory")
+                .and_then(Value::as_object)
+            {
+                if let Some(n) = m.get_mut("numbering").and_then(Value::as_object_mut) {
+                    let mut merged = n
+                        .get("nextByCategory")
+                        .and_then(Value::as_object)
+                        .cloned()
+                        .unwrap_or_default();
+                    for (code, v) in theirs {
+                        let a = merged.get(code).and_then(Value::as_u64);
+                        if let Some(x) = a.max(v.as_u64()) {
+                            merged.insert(code.clone(), x.into());
+                        }
+                    }
+                    n.insert("nextByCategory".into(), Value::Object(merged));
+                }
             }
             let a = m.get("customerNoNext").and_then(Value::as_u64);
             let b = cur.get("customerNoNext").and_then(Value::as_u64);

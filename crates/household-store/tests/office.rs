@@ -403,6 +403,8 @@ fn forged_roster_is_rejected() {
         events: vec![],
         closed: None,
         usage: None,
+        serial_mode: None,
+        next_by_category: None,
         categories: None,
         updated_at: "x".into(),
         updated_by: None,

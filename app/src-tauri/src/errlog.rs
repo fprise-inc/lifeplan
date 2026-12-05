@@ -202,8 +202,26 @@ pub fn clean_message(raw: &str) -> String {
                 && run
                     .chars()
                     .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
-            if !code && run.chars().any(|c| c.is_ascii_digit()) {
-                w.push(S_NUMBER);
+            let has_digit = |s: &str| s.chars().any(|c| c.is_ascii_digit());
+            let segments: Vec<&str> = run.split('.').collect();
+            if !code && has_digit(run) {
+                // プロパティの並び（本番のビルドで縮めた名前 t1 の後ろの .req.input など）は、数字を含む区切りだけを伏せる。
+                // どの区切りにも数字があれば（金額の小数・版・日付）、今までどおり1つの # に（0234 の追記 2026-12-04）
+                if segments.len() > 1 && segments.iter().any(|s| !s.is_empty() && !has_digit(s)) {
+                    let parts: Vec<String> = segments
+                        .iter()
+                        .map(|s| {
+                            if has_digit(s) {
+                                S_NUMBER.to_string()
+                            } else {
+                                (*s).to_owned()
+                            }
+                        })
+                        .collect();
+                    w.push_str(&parts.join("."));
+                } else {
+                    w.push(S_NUMBER);
+                }
             } else {
                 w.push_str(run);
             }
@@ -668,6 +686,34 @@ mod tests {
         assert_eq!(clean_message("世帯「山田」の保存"), "…");
         assert_eq!(clean_message("   "), "（文なし）");
         assert_eq!(clean_message("a\nb\tc"), "a b c");
+    }
+
+    /// 画面の描画の例外（TypeError など）の文が、調べられる形で残る（0234 の追記 2026-12-04）。本番のビルドは変数の名前を縮めるので、
+    /// 数字の入った短い名前（t1 など）が付く。名前の所だけを # にして、後ろのプロパティの並びは残す
+    #[test]
+    fn screen_type_errors_stay_readable() {
+        // Windows（WebView2。Chromium）の文
+        assert_eq!(
+            clean_message("TypeError: Cannot read properties of undefined (reading 'input')"),
+            "TypeError: Cannot read properties of undefined (reading 'input')"
+        );
+        // Mac（WKWebView。WebKit）の文: 評価した式が引用符の中に入る
+        assert_eq!(
+            clean_message("TypeError: undefined is not an object (evaluating 'e.req.input')"),
+            "TypeError: undefined is not an object (evaluating 'e.req.input')"
+        );
+        assert_eq!(
+            clean_message("TypeError: undefined is not an object (evaluating 't1.req.input')"),
+            "TypeError: undefined is not an object (evaluating '#.req.input')"
+        );
+        assert_eq!(
+            clean_message("TypeError: n2.map is not a function"),
+            "TypeError: #.map is not a function"
+        );
+        // 数だけの語は今までどおり1つの # に（金額・小数・日付・ID）
+        assert_eq!(clean_message("value 1,234.56 at 2035"), "value # at #");
+        assert_eq!(clean_message("born 1985-04-12"), "born #");
+        assert_eq!(clean_message("customer C-0042 locked"), "customer # locked");
     }
 
     #[test]
