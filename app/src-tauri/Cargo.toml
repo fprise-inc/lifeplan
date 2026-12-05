@@ -58,10 +58,13 @@ toml_edit = "0.25"
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 
+# 入力項目の挿絵の差し替え（0285）: 反映する前に画像を最後まで読んで確認する（帳票の部品が使う物と同じ。新しい部品は増えない）
+base64 = "0.22"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+
 [dev-dependencies]
 # テストで、使い捨ての取り下げ用の鍵（決まった種から作る）で取り下げの一覧に署名するため（配布の部品と同じ版）
 ed25519-dalek = { version = "2", default-features = false, features = ["std", "fast"] }
-base64 = "0.22"
 
 [profile.dev.package."*"]
 # 開発用の起動（npx tauri dev）でも、依存の crate（Typst の組版・PDF・画像など）は最適化する。

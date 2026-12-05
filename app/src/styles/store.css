@@ -29,6 +29,20 @@
 .hh-fictional input { width: 16px; height: 16px; }
 .hh-cats { max-width: 40em; }
 .hh-cat-list input { border: 1.5px solid var(--field); border-radius: 6px; padding: 2px 6px; }
+/* 通し番号の振り方（区分ごとに通し番号・区分をまたいで通し番号。0284）: どちらの選択肢の下にも説明を小さい字で出す */
+.hh-serial-mode { border: 0; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; }
+.hh-serial-mode legend { font-weight: 600; padding: 0; margin-bottom: 2px; }
+.hh-serial-opt { display: flex; align-items: flex-start; gap: 6px; }
+.hh-serial-opt input { margin-top: 3px; }
+.hh-serial-opt > span { display: flex; flex-direction: column; gap: 1px; }
+.hh-serial-note { display: block; }
+/* 世帯が使っている区分を消すときの移し先と、区分を消す前の確認画面（0284 の追記 2026-12-05） */
+.hh-cat-moves { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
+.hh-cat-move { margin: 0; }
+.hh-cat-move select { border: 1.5px solid var(--field); border-radius: 6px; padding: 2px 6px; }
+.hh-cat-move-confirm { flex-direction: column; align-items: flex-start; margin-top: 8px; }
+/* 区分を変える前の番号（一覧の番号の下） */
+.hh-former { margin-top: 2px; }
 .hh-shelf-note { margin: 4px 0 8px; }
 /* 見本の棚の種類の見出し（「ファイナンシアの見本」「自分で作った見本」など。出ている種類が2つ以上のときだけ。0247 の2）: 表の列の見出しより控えめに、上を空けて区切る */
 .hh-shelf .hh-group th { background: none; padding: 14px 8px 4px; font-size: 0.86rem; font-weight: 700; color: var(--ink-2); border-bottom: 1.5px solid var(--line); }
@@ -173,4 +187,15 @@ html.big .rk-key { font-size: 1.45rem; }
 .closed-hh { max-width: 560px; margin: 48px auto; padding: 24px 28px; text-align: center; }
 .closed-hh h2 { margin: 0 0 8px; font-size: 1.15rem; }
 .closed-hh p { margin: 8px 0 0; color: var(--ink-2); }
-.closed-hh .closed-hh-actions { justify-content: center; margin-top: 16px; }
+/* 世帯を開いていない画面のボタン（0270 の追記）: 2つのボタンを同じ幅の2列に並べ、区分の選択は作るボタンのすぐ下に見出し付きで小さく置く。
+   作る入口が無いときは1列で「世帯の一覧を開く」だけが真ん中。狭い幅では縦に積む */
+.closed-hh .closed-hh-actions { display: grid; grid-template-columns: minmax(0, 15em); justify-content: center; align-items: start; gap: 10px 16px; margin-top: 16px; }
+.closed-hh .closed-hh-actions.two { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 30em; margin-left: auto; margin-right: auto; }
+.closed-hh .closed-hh-actions .btn { width: 100%; }
+.closed-hh .closed-hh-create { display: flex; flex-direction: column; gap: 6px; }
+.closed-hh .closed-hh-cat { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: var(--type-5); color: var(--ink-2); }
+.closed-hh .closed-hh-cat .hh-sel { font-size: var(--type-5); color: var(--ink); max-width: 100%; }
+@media (max-width: 480px) {
+  .closed-hh { padding: 20px 16px; }
+  .closed-hh .closed-hh-actions.two { grid-template-columns: minmax(0, 1fr); }
+}

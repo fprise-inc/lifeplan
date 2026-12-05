@@ -10,7 +10,7 @@
       ]
     },
     "diagnosis": {
-      "description": "AI の見立て: input＝入力が原因（ここを直せば戻る）・calculation＝計算の仕組みの不具合の疑い・unknown＝まだ分からない",
+      "description": "AI の見立て: input＝入力が原因（ここを直せば戻る）・calculation＝計算の仕組みの不具合の疑い・screen＝画面の不具合の疑い\n（表示が崩れる・ボタンが反応しない・画面が止まる・エラーで画面が出ないなど、計算の数字は合っている）・unknown＝まだ分からない",
       "type": "string"
     },
     "error_log_lines": {

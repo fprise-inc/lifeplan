@@ -1,5 +1,5 @@
 // 世帯を開いていないときの画面（0270）: 世帯を閉じた後・起動したときに世帯を開かない設定のとき。世帯の中身は何も出さず、
-// 世帯の一覧を開く入口と、新しい世帯を作る入口（世帯の一覧の「新規作成」と同じ処理。区分を使う事務所は区分も選ぶ）だけを置く
+// 世帯の一覧を開く入口と、新しい世帯を作る入口（世帯の一覧の「新規作成」と同じ処理。区分を使う事務所は、作るボタンのすぐ下で区分も選ぶ）だけを置く
 import { useEffect, useState } from "preact/hooks";
 import { CategorySelect, defaultCategory } from "./HouseholdPanel.tsx";
 import type { Category } from "./numbering.ts";
@@ -22,19 +22,28 @@ export function ClosedHousehold(p: ClosedHouseholdProps) {
   return (
     <section class="card closed-hh" aria-label={CLOSED_TITLE} data-household-closed>
       <h2>{CLOSED_TITLE}</h2>
-      <p class="hh-new closed-hh-actions">
-        <button type="button" class="btn primary" onClick={p.onOpenList} data-open-household-list>
-          世帯の一覧を開く
-        </button>
+      {/* 2つのボタンを横に同じ幅で並べ、区分の選択は「新しい世帯を作る」のすぐ下に見出し付きで置く（作るボタンと1つのまとまり）。
+          作る入口が無いときは「世帯の一覧を開く」だけが真ん中。狭い幅では縦に積む（store.css） */}
+      <div class={onCreate !== null ? "closed-hh-actions two" : "closed-hh-actions"}>
+        <div class="closed-hh-open">
+          <button type="button" class="btn primary" onClick={p.onOpenList} data-open-household-list>
+            世帯の一覧を開く
+          </button>
+        </div>
         {onCreate !== null ? (
-          <>
-            <CategorySelect categories={p.categories} value={cat} onChange={setCat} label="新しい世帯の区分" />
+          <div class="closed-hh-create">
             <button type="button" class="btn" onClick={() => onCreate(cat)} data-closed-create>
               新しい世帯を作る
             </button>
-          </>
+            {p.categories.length > 0 ? (
+              <label class="closed-hh-cat">
+                <span>区分</span>
+                <CategorySelect categories={p.categories} value={cat} onChange={setCat} label="新しい世帯の区分" />
+              </label>
+            ) : null}
+          </div>
         ) : null}
-      </p>
+      </div>
     </section>
   );
 }

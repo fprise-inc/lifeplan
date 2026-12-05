@@ -19,7 +19,7 @@ import { toggledSet, type GroupOpenState } from "./FieldViews.tsx";
 import type { EngineRequest, PreviewResult } from "../../engine/types.ts";
 import { inSimpleOnlyGroup, type Level } from "./form.ts";
 import type { WorkingHousehold } from "./household.ts";
-import { ILLUSTRATIONS } from "./illustrations.ts";
+import { IllustrationArt } from "./IllustrationArt.tsx";
 import { InputPanel } from "./InputPanel.tsx";
 import { DEFAULT_LAYOUT, estimatedList, fillCard, nothingEnteredYet, groupedItems, inputItems, itemOf, itemStage, notApplicableCard, pinItems, progressOf, shownItems, summarySegments, togglePin, type CardLayout, type InputItem, type ItemStatus, type PinItem, type Summary } from "./items.ts";
 import { InputFind } from "./InputFind.tsx";
@@ -168,7 +168,7 @@ function Card({ item, onOpen, flash, diffs, acts }: { item: InputItem; onOpen: (
     <div class={`ih-card s-${item.status}${flash ? " flash" : ""}`} style={{ "--c": item.color }}>
       <button type="button" class="ih-open" data-card={item.id} aria-label={`${item.label}（${statusText(item)}${diffs !== undefined && diffs.n > 0 ? `・${diffs.label}で${diffs.n}か所` : ""}）を開く`} onClick={() => onOpen(item.id)}>
         <span class="ih-ill" aria-hidden="true">
-          <img src={ILLUSTRATIONS[item.art]} alt="" />
+          <IllustrationArt art={item.art} />
         </span>
         {/* プランで直した所の数: 絵の上に重ねる（カードの高さを変えない） */}
         {diffs !== undefined && diffs.n > 0 ? (

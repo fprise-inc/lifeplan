@@ -1,7 +1,7 @@
 // エラーの記録（0234）。画面と本体で起きたエラーを、この PC のアプリのデータにだけ残す（本体の errlog.rs。どこにも送らない）。
 // - 画面から本体へ渡すのは、種類・画面（タブの名前）・操作（決まった言葉か命令の名前）・エラーの文だけ。本体が文を削ってから残す
 //   （日本語など ASCII の外の文字・引用符の中・ファイルの場所・数字を含む語を伏せる）。世帯の中身を渡す口は作らない
-// - 記録する所: 画面の想定外のエラー（window の error・unhandledrejection。main.tsx）・本体の命令の失敗（engine/host.ts の invoke）・
+// - 記録する所: 画面の想定外のエラー（window の error・unhandledrejection。main.tsx）・画面の表示のエラー（ScreenBoundary.tsx）・本体の命令の失敗（engine/host.ts の invoke）・
 //   計算できなかったとき（App.tsx。エラーの符号だけ）。本体が想定外に止まったときは本体が自分で残す
 // - 本体がまだ用意できていないとき（起動の途中）は、少しだけ覚えておいて、用意できたら渡す
 
@@ -11,8 +11,11 @@ export type ErrorKind = "screen" | "command" | "calc";
 /** 画面（上のタブの名前。起動の途中は「起動」） */
 export type ErrorPlace = "起動" | "入力" | "結果" | "資産と負債" | "収益不動産" | "万一のとき" | "提案書";
 
-/** 操作（決まった言葉。本体の命令の失敗は命令の名前を添える〔commandAction〕） */
-export type ErrorAction = "計算" | "数字の根拠" | "画面の処理" | `${string}（${string}）`;
+/**
+ * 操作（決まった言葉。本体の命令の失敗は命令の名前を添える〔commandAction〕）。画面の処理＝ボタンを押したときなどの処理の例外
+ * （window の error・unhandledrejection）、画面の表示＝描画の途中の例外（ScreenBoundary が受け止めた物。0234 の追記 2026-12-04）
+ */
+export type ErrorAction = "計算" | "数字の根拠" | "画面の処理" | "画面の表示" | `${string}（${string}）`;
 
 export interface ErrorRecord {
   kind: ErrorKind;

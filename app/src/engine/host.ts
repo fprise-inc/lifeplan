@@ -172,7 +172,31 @@ export interface Category {
 export interface CategorySettings {
   categories: Category[];
   decided: boolean;
+  /** 通し番号の振り方（無ければ shared＝区分をまたいで通し番号。欄の無い古いデータもこれ。区分を使わないときも shared。0284） */
+  serialMode?: SerialMode;
+  /** 区分ごとの通し番号のときだけ: 区分の記号 → その区分で次に振る番号（例 A0015。確定しない。「区分を変える」の確認に出す） */
+  nextNumbers?: Record<string, string>;
+  /** 区分を消すときに移した（見込みのときは移す）世帯の番号の変わり方（移したときだけ。0284 の追記 2026-12-05） */
+  moved?: MovedNo[];
 }
+
+/** 世帯が使っている区分を消すときの、その区分の世帯の移し先（to は残す区分の今の記号。区分をすべて消すときは無し＝区分なしの番号に戻す）。
+ * count は確認画面で見せた世帯の数（今の数と違えば E_STORE_CATEGORY_CHANGED で何も変えない。0284 の追記 2026-12-05） */
+export interface CategoryMove {
+  from: string;
+  to?: string;
+  count: number;
+}
+
+/** 区分を消すときに移す世帯の番号の変わり方（category は消す区分の記号。自由な番号は fromNo と toNo が同じ） */
+export interface MovedNo {
+  category: string;
+  fromNo: string;
+  toNo: string;
+}
+
+/** 通し番号の振り方（shared＝区分をまたいで通し番号〔例 A0001・C0002・B0003。欄の無い古いデータもこれ〕・perCategory＝区分ごとに通し番号〔区分ごとに1から。新しく区分を使い始めるときの画面の既定〕。0284） */
+export type SerialMode = "shared" | "perCategory";
 
 /** 区分の設定の変更の1行（from は今の記号。新しく足す区分は無し） */
 export interface CategoryEdit {
@@ -235,6 +259,8 @@ export interface NumberLabel {
   sample?: SampleInfo;
   /** 架空の世帯（AIの候補から「架空」として作った世帯。本体だけが付け、外すのは「お客さまの世帯にする」だけ）。無ければお客さまの世帯 */
   fictional?: boolean;
+  /** 前の番号（区分ごとの通し番号で区分を変えたときに残る、前の表示の番号。古い順。一覧で探すときに出る。0284） */
+  formerNos?: string[];
 }
 
 /** 保存の状態（本体の household-store の Status） */
@@ -525,6 +551,11 @@ export interface OfficeHost {
   putBranding(value: Record<string, unknown>): Promise<unknown>;
   /** ロゴの画像を選ぶ（本体のダイアログ。PNG・JPEG だけ。確かめた画像を返し、保存はしない。選ばなかったら null） */
   pickLogo(): Promise<unknown>;
+  /**
+   * 入力項目の挿絵の差し替え（0285。絵の鍵 → 画像〔base64〕・種類・縦横・差し替えた日時）。形は input/customIllustrations.ts の readIllustrations で確認する。
+   * 差し替えは AI接続口の案を挿絵の差し替えの確認画面で反映したときだけ（ai.applyIllustration）。無い本体は使えない
+   */
+  illustrations?(): Promise<unknown>;
   /** 機能を有効にするコード（0110）の状態。本物か・期限内かは本体が確かめる */
   featureStatus(): Promise<FeatureStatus>;
   /** コードを入れる（本物で期限内のものだけ。断るときは E_FEATURE_CODE_… の符号） */
@@ -556,7 +587,7 @@ export interface StoreHost {
   /** 顧客の世帯の一覧（見本は入れない） */
   list(): Promise<StoredHousehold[]>;
   /**
-   * 新しい世帯（opts.category は区分の記号。無ければ見込み客（区分を使わないときは通し番号だけ）。opts.sample があれば見本として作る。0033）。
+   * 新しい世帯（opts.category は区分の記号。無ければ新規〔C〕（区分を使わないときは通し番号だけ）。opts.sample があれば見本として作る。0033）。
    * opts.reservedNames は見本の名前に使えない名前（アプリのセットの見本の名前。0247 の1）
    */
   create(body: string, summary: string, opts?: { category?: string; sample?: SampleRequest; reservedNames?: string[] }): Promise<StoredOpened>;
@@ -630,8 +661,11 @@ export interface StoreHost {
    */
   sampleSetInitial(id: string): Promise<StoreSaved>;
   categories(): Promise<CategorySettings>;
-  /** 区分の設定を変える（空は「区分を使わない」。初めの「区分を使いますか？」の答えもこれで書く） */
-  setCategories(edits: CategoryEdit[]): Promise<CategorySettings>;
+  /**
+   * 区分の設定を変える（空は「区分を使わない」。初めの「区分を使いますか？」の答えもこれで書く）。moves は世帯が使っている区分を消すときの移し先、
+   * preview が true なら何も変えず、移す世帯の番号の変わり方の見込み（moved）だけを返す（0284 の追記 2026-12-05）
+   */
+  setCategories(edits: CategoryEdit[], serialMode?: SerialMode, moves?: CategoryMove[], preview?: boolean): Promise<CategorySettings>;
 }
 
 // ---- AI接続口（0014・0015）。画面には鍵もパスも渡らない（接続の設定の文面は場所を伏せたもの） ----
@@ -718,6 +752,17 @@ export interface AiStatus {
   hearingTemplateCandidates?: number;
   /** AIから届いた、送る報告の数（承認待ち。中身は issueReportCandidates で読む。無い本体は0。0259） */
   issueReportCandidates?: number;
+  /** AIから届いた、入力項目の挿絵の差し替えの数（承認待ちの入力項目の数。中身は illustrationCandidates で読む。無い本体は0。0285） */
+  illustrationCandidates?: number;
+}
+
+/** AIが出した入力項目の挿絵の差し替えの案（0285。接続口の propose_illustration・propose_illustration_reset。値は信用しない: 画面が形を確認、
+ * 本体が反映する前に画像を最後まで読んで確認する）。image が無い（null）のは、同梱の絵に戻す案 */
+export interface AiIllustrationCandidate {
+  candidateId: string;
+  receivedAt: string;
+  connector?: string | null;
+  changes: { key: string; image?: { mime: string; width: number; height: number; data: string } | null; note?: string | null }[];
 }
 
 /** AIがまとめた要望・不具合の報告（0259。1回に何件か。接続口の propose_issue_report。値は信用しない: 送る報告の確認画面で FP が確かめて直す） */
@@ -1055,6 +1100,12 @@ export interface AiHost {
   issueReportCandidates?(): Promise<AiIssueReportCandidate[]>;
   /** 報告を承認待ちから外す（送った後か「送らずに捨てる」を押したとき。何も送らない） */
   takeIssueReport?(candidate: string): Promise<AiIssueReportCandidate[]>;
+  /** 入力項目の挿絵の差し替えの案（承認待ち。0285。無い本体は使えない） */
+  illustrationCandidates?(): Promise<AiIllustrationCandidate[]>;
+  /** 案の1つの入力項目を反映する（本体が画像を確認して事務所データに書き、承認待ちから外す。反映した後の差し替えの一覧を返す） */
+  applyIllustration?(candidate: string, art: string): Promise<unknown>;
+  /** 案の1つの入力項目を、反映せずに承認待ちから外す（「捨てる」） */
+  takeIllustration?(candidate: string, art: string): Promise<AiIllustrationCandidate[]>;
   /** 表示の設定の案の1つの設定を承認待ちから外す（FP が「反映する」で事務所の既定値に書いた後か、「捨てる」を押したとき。設定は変えない） */
   takeDisplayChange(candidate: string, setting: string): Promise<AiDisplayCandidate[]>;
   /** 世帯ごとの表示の設定の案の1つの設定を承認待ちから外す（FP が「反映する」でその世帯に書いた後か、「捨てる」を押したとき。設定は変えない） */
@@ -1296,7 +1347,7 @@ export function tauriHost(): HostApi {
       sampleReset: (id) => invoke<SampleResetOutcome>("store_sample_reset", { id }),
       sampleSetInitial: (id) => invoke<StoreSaved>("store_sample_set_initial", { id }),
       categories: () => invoke<CategorySettings>("store_categories"),
-      setCategories: (edits) => invoke<CategorySettings>("store_set_categories", { edits }),
+      setCategories: (edits, serialMode, moves, preview) => invoke<CategorySettings>("store_set_categories", { edits, serialMode: serialMode ?? null, moves: moves ?? null, preview: preview ?? null }),
     },
     office: {
       status: () => invoke<OfficeStatus>("office_status"),
@@ -1318,6 +1369,7 @@ export function tauriHost(): HostApi {
       branding: () => invoke<unknown>("office_branding_get"),
       putBranding: (value) => invoke<unknown>("office_branding_put", { value }),
       pickLogo: () => invoke<unknown>("office_logo_pick"),
+      illustrations: () => invoke<unknown>("office_illustrations_get"),
       featureStatus: () => invoke<FeatureStatus>("feature_codes_status"),
       addFeatureCode: (code) => invoke<FeatureStatus>("feature_code_add", { code }),
       removeFeatureCode: (ref) => invoke<FeatureStatus>("feature_code_remove", { codeRef: ref }),
@@ -1373,6 +1425,9 @@ export function tauriHost(): HostApi {
       takeHearingTemplate: (candidate) => invoke<AiHearingTemplateCandidate[]>("ai_hearing_template_take", { candidate }),
       issueReportCandidates: () => invoke<AiIssueReportCandidate[]>("ai_issue_report_candidates"),
       takeIssueReport: (candidate) => invoke<AiIssueReportCandidate[]>("ai_issue_report_take", { candidate }),
+      illustrationCandidates: () => invoke<AiIllustrationCandidate[]>("ai_illustration_candidates"),
+      applyIllustration: (candidate, art) => invoke<unknown>("ai_illustration_apply", { candidate, art }),
+      takeIllustration: (candidate, art) => invoke<AiIllustrationCandidate[]>("ai_illustration_take", { candidate, art }),
       takeDisplayChange: (candidate, setting) => invoke<AiDisplayCandidate[]>("ai_display_change_take", { candidate, setting }),
       takeHouseholdDisplayChange: (id, candidate, setting) => invoke<AiHouseholdView>("ai_household_display_take", { id, candidate, setting }),
       createFromCandidate: (candidate, kind, body, summary, category) => invoke<StoredOpened>("ai_household_candidate_create", { candidate, kind, body, summary, category }),
@@ -1593,7 +1648,8 @@ export function devBrowserHost(engine: WebEngine): HostApi {
       sampleReset: async (id) => devJson<SampleResetOutcome>(await devStore("sampleReset", { id })),
       sampleSetInitial: async (id) => devJson<StoreSaved>(await devStore("sampleSetInitial", { id })),
       categories: async () => devJson<CategorySettings>(await devStore("categories")),
-      setCategories: async (edits) => devJson<CategorySettings>(await devStore("setCategories", { edits: JSON.stringify(edits) })),
+      setCategories: async (edits, serialMode, moves, preview) =>
+        devJson<CategorySettings>(await devStore("setCategories", { edits: JSON.stringify(edits), ...(serialMode !== undefined ? { serialMode } : {}), ...(moves !== undefined ? { moves: JSON.stringify(moves) } : {}), ...(preview === true ? { preview: "1" } : {}) })),
     },
     // 事務所での共有: 開発用のサーバーのメモリの中の代わり（フォルダのダイアログは出さず、架空の共有フォルダを選んだことにする）
     office: {
@@ -1616,6 +1672,7 @@ export function devBrowserHost(engine: WebEngine): HostApi {
       branding: async () => devJson<unknown>(await devOffice("brandingGet")),
       putBranding: async (value) => devJson<unknown>(await devOffice("brandingPut", { value })),
       pickLogo: async () => devJson<unknown>(await devOffice("logoPick")),
+      illustrations: async () => devJson<unknown>(await devAi("illustrationsGet")),
       featureStatus: async () => devJson<FeatureStatus>(await devOffice("featureStatus")),
       addFeatureCode: async (code) => devJson<FeatureStatus>(await devOffice("featureAdd", { code })),
       removeFeatureCode: async (ref) => devJson<FeatureStatus>(await devOffice("featureRemove", { ref })),
@@ -1660,6 +1717,9 @@ export function devBrowserHost(engine: WebEngine): HostApi {
       takeHearingTemplate: async (candidate) => devJson<AiHearingTemplateCandidate[]>(await devAi("takeHearingTemplate", { candidate })),
       issueReportCandidates: async () => devJson<AiIssueReportCandidate[]>(await devAi("issueReports")),
       takeIssueReport: async (candidate) => devJson<AiIssueReportCandidate[]>(await devAi("takeIssueReport", { candidate })),
+      illustrationCandidates: async () => devJson<AiIllustrationCandidate[]>(await devAi("illustrationCandidates")),
+      applyIllustration: async (candidate, art) => devJson<unknown>(await devAi("applyIllustration", { candidate, art })),
+      takeIllustration: async (candidate, art) => devJson<AiIllustrationCandidate[]>(await devAi("takeIllustration", { candidate, art })),
       takeDisplayChange: async (candidate, setting) => devJson<AiDisplayCandidate[]>(await devAi("takeDisplayChange", { candidate, setting })),
       takeHouseholdDisplayChange: async (id, candidate, setting) => devJson<AiHouseholdView>(await devAi("takeHouseholdDisplayChange", { id, candidate, setting })),
       createFromCandidate: async (candidate, kind, body, summary, category) => devJson<StoredOpened>(await devAi("createFromCandidate", { candidate, kind, body, summary, ...(category !== undefined ? { category } : {}) })),

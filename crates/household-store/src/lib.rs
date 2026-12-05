@@ -21,6 +21,7 @@ pub mod atomic;
 pub mod branding;
 pub mod container;
 pub mod crypto;
+pub mod illustrations;
 pub mod member;
 pub mod migrate;
 pub mod numbering;
@@ -33,7 +34,8 @@ mod store;
 pub mod vault;
 
 pub use numbering::{
-    Category, CategoryEdit, CategorySettings, Label, SampleInfo, SampleOrigin, SampleRequest,
+    Category, CategoryEdit, CategoryMove, CategorySettings, Label, MovedNo, SampleInfo,
+    SampleOrigin, SampleRequest, SerialMode,
 };
 pub use office::Author;
 pub use secret::{MemorySecretStore, SecretStore};
@@ -139,6 +141,9 @@ impl StoreError {
     pub const CATEGORY: StoreError = StoreError("E_STORE_CATEGORY");
     /// 世帯が使っている区分は消せない（0033）
     pub const CATEGORY_IN_USE: StoreError = StoreError("E_STORE_CATEGORY_IN_USE");
+    /// 区分を消すときに確認画面で見せた世帯の数・番号が、保存するときの今の数・番号と違う（ほかの PC が先に変えた・古い一覧。
+    /// 0284 の追記 2026-12-05）。区分は消していない
+    pub const CATEGORY_CHANGED: StoreError = StoreError("E_STORE_CATEGORY_CHANGED");
     /// 見本の指定が違う・見本にはできない操作（0033・0247）
     pub const SAMPLE: StoreError = StoreError("E_STORE_SAMPLE");
     /// 同じ名前の見本がある（同じ棚の見本か、アプリのセットの見本。0247 の1）
@@ -230,6 +235,10 @@ impl StoreError {
     pub const LOGO: StoreError = StoreError("E_STORE_LOGO");
     /// ロゴの画像が大きすぎる（バイト・縦横の画素。0121）
     pub const LOGO_TOO_LARGE: StoreError = StoreError("E_STORE_LOGO_TOO_LARGE");
+    /// 入力項目の挿絵の差し替えの画像が PNG・JPEG・WebP でない・縦横が小さすぎる・入力項目の鍵の形が違う（0285）
+    pub const ILLUSTRATION: StoreError = StoreError("E_STORE_ILLUSTRATION");
+    /// 入力項目の挿絵の差し替えの画像が大きすぎる（バイト・縦横の画素。0285）
+    pub const ILLUSTRATION_TOO_LARGE: StoreError = StoreError("E_STORE_ILLUSTRATION_TOO_LARGE");
     // ---- 1人の FP が複数の PC で使う同期フォルダ（0024） ----
     /// 保存先を同期フォルダにする前に、復元キーを保管する（2台目の PC で開くときに要る。0013 の3）
     pub const SYNC_RECOVERY_REQUIRED: StoreError = StoreError("E_SYNC_RECOVERY_REQUIRED");

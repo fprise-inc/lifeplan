@@ -265,7 +265,7 @@ describe("「架空」の印", () => {
     error: null,
     list: [row("C0001", { fictional: true }), row("C0002")],
     currentId: null,
-    categories: [{ code: "C", name: "見込み客" }],
+    categories: [{ code: "C", name: "新規" }],
     shelf: [],
     currentSample: null,
     currentShape: null,

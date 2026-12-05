@@ -75,7 +75,7 @@ import { OfficeFieldsContext, OfficeNamesContext, OfficeTextsContext } from "./o
 import { wordingOf } from "./resultTexts.ts";
 import { customCenterNotice, estimateCenterNotice } from "./office/customNotice.ts";
 import { previewOfficeChange } from "./office/estimatePreview.ts";
-import type { AiConsentInput, AiDisplayCandidate, AiHearingTemplateCandidate, AiHouseholdCandidate, AiIssueReportCandidate, CustomTextsStatus } from "../engine/host.ts";
+import type { AiConsentInput, AiDisplayCandidate, AiHearingTemplateCandidate, AiHouseholdCandidate, AiIllustrationCandidate, AiIssueReportCandidate, CustomTextsStatus } from "../engine/host.ts";
 import { TEMPLATE_MAX, templateForSave } from "./hearing/selection.ts";
 import { OFFICIAL_EXTENSIONS } from "./extensions/official.ts";
 import { activeExtensions, demoExtValues, extensionChapters, extensionFieldEdit, extensionViews, featureOf, fitsHousehold, hasValues } from "./extensions/run.ts";
@@ -128,7 +128,7 @@ import { dropNotesOnPersist, strippedForPersist, stripNotesBeforeSample } from "
 import { HouseholdPanel, storeMessage, openMessage, copyRequest, defaultCategory, APP_SAMPLE_MEMO_TEXT } from "./store/HouseholdPanel.tsx";
 import { PreviousPanel, offersPrevious } from "./store/PreviousPanel.tsx";
 import { editorsOf, mergeForkBodies, presenceText } from "./store/office.ts";
-import { editedCountsOf, editedVersionOf, guessShape, reservedSampleNames, shapeText, shelfItemOf, shelfItems, type Category, type CategoryEdit, type CategorySettings, type SampleInfo, type SampleOrigin, type SampleRequest, type ShelfItem } from "./store/numbering.ts";
+import { editedCountsOf, editedVersionOf, guessShape, reservedSampleNames, shapeText, shelfItemOf, shelfItems, type Category, type CategoryEdit, type CategorySettings, type SampleInfo, type SampleOrigin, type SampleRequest, type SerialMode, type ShelfItem, type CategoryMove, serialModeOf } from "./store/numbering.ts";
 import { SAMPLE_STALE_TEXT, SampleBand, SampleExistsDialog, SampleResetDialog, SampleSetInitialDialog, type SampleExistsChoice, type SampleResetChoice, type SampleSetInitialChoice } from "./store/SampleDialogs.tsx";
 import { OfficePanel } from "./store/OfficePanel.tsx";
 import { RecoveryPanel, type RecoveryMode } from "./store/RecoveryPanel.tsx";
@@ -158,8 +158,11 @@ import { barAlerts, barNotices, pendingSampleSaveText, saveText, unsavedNewHouse
 import { FEEDBACK_FORM } from "../generated/distribution.ts";
 import { EMPTY_LOCAL, feedKey, householdKey, localDate, markRead, parseFeed, readLocal, visibleFeed, type CenterItem, type LocalState } from "./notices/center.ts";
 import { FeedbackPanel } from "./notices/FeedbackPanel.tsx";
+import { ScreenBoundary } from "./notices/ScreenBoundary.tsx";
 import { addReceipt, newReceiptCode, osName } from "./notices/receipts.ts";
 import { AiIssueReportBand, ReportConfirm } from "./notices/ReportConfirm.tsx";
+import { AiIllustrationBand, AiIllustrationReview } from "./ai/AiIllustrationReview.tsx";
+import { readIllustrations, setCustomIllustrations } from "./input/customIllustrations.ts";
 import { itemFromAi, sendReport, type ReportDraft } from "./notices/reportSend.ts";
 import { PLACE_OF_TAB, recordError, setErrorPlace, setErrorSink, utcOffsetMinutes } from "./notices/errorLog.ts";
 import { TopBar } from "./header/TopBar.tsx";
@@ -571,9 +574,14 @@ export function App() {
   const [categories, setCategories] = useState<Category[]>([]);
   /** 区分を使うかを決めたか（まだなら世帯の一覧で1回だけ聞く。読む前は聞かない） */
   const [categoriesDecided, setCategoriesDecided] = useState(true);
+  /** 通し番号の振り方と、区分ごとのときの各区分の次の番号（0284） */
+  const [serialMode, setSerialMode] = useState<SerialMode>("shared");
+  const [nextNumbers, setNextNumbers] = useState<Record<string, string>>({});
   const applyCategories = useCallback((c: CategorySettings) => {
     setCategories(c.categories);
     setCategoriesDecided(c.decided);
+    setSerialMode(serialModeOf(c));
+    setNextNumbers(c.nextNumbers ?? {});
   }, []);
   const [storedSamples, setStoredSamples] = useState<StoredHousehold[]>([]);
   /**
@@ -707,6 +715,15 @@ export function App() {
       () => undefined,
     );
   };
+  // 入力項目の挿絵の差し替え（0285）: 事務所データ（この PC の設定）の差し替えた絵を読んで、入力のホームと入力項目のパネルに配る。
+  // 読めない（保存先がまだ無い・古い本体）ときは同梱の絵のまま
+  const loadIllustrations = () => {
+    if (host?.office.illustrations === undefined) return;
+    void host.office.illustrations().then(
+      (v) => setCustomIllustrations(readIllustrations(v)),
+      () => undefined,
+    );
+  };
   const putOfficeSettings = (v: OfficeSettings) => {
     officeSettingsRef.current = v;
     setOfficeSettings(v);
@@ -720,6 +737,7 @@ export function App() {
     if (host === null) return;
     let live = true;
     loadBranding();
+    loadIllustrations();
     void loadOfficeStart(host.office).then(({ settings, unknown, features }) => {
       if (!live) return;
       if (settings !== null) {
@@ -1825,6 +1843,7 @@ export function App() {
         }, () => undefined);
         void host.office.featureStatus().then(putFeatureStatus, () => undefined);
         loadBranding();
+        loadIllustrations();
         setStoredSamples(await host.store.listSamples());
         applyCategories(await host.store.categories());
       }
@@ -2624,6 +2643,28 @@ export function App() {
     });
     if (candidateId !== null) await host?.ai.takeIssueReport?.(candidateId).catch(() => undefined);
     return res;
+  };
+  // AIからの入力項目の挿絵の差し替え（0285。接続口の propose_illustration・propose_illustration_reset）: 上の帯に数を出し、
+  // 「挿絵の差し替えの確認画面を開く」で開く（届いたときに自動で開かない）。反映・捨てるのたびに読み直し、無くなったら閉じる
+  const illustrationCount = ai.status?.illustrationCandidates ?? 0;
+  const [illustrationReview, setIllustrationReview] = useState<AiIllustrationCandidate[] | null>(null);
+  const openIllustrationReview = () => {
+    if (host?.ai.illustrationCandidates === undefined) return;
+    void host.ai.illustrationCandidates().then((l) => setIllustrationReview(l), () => undefined);
+  };
+  const afterIllustration = async () => {
+    const l = (await host?.ai.illustrationCandidates?.().catch(() => null)) ?? [];
+    setIllustrationReview(l.length > 0 ? l : null);
+  };
+  const applyIllustration = async (candidate: string, key: string) => {
+    if (host?.ai.applyIllustration === undefined) throw new Error("E_NO_HOST");
+    setCustomIllustrations(readIllustrations(await host.ai.applyIllustration(candidate, key)));
+    await afterIllustration();
+  };
+  const discardIllustration = async (candidate: string, key: string) => {
+    if (host?.ai.takeIllustration === undefined) throw new Error("E_NO_HOST");
+    await host.ai.takeIllustration(candidate, key);
+    await afterIllustration();
   };
   // 新しい世帯の候補が届いた・減ったとき、AIからの新しい世帯の候補の確認画面を開いていれば読み直す
   const hhCandCount = ai.status?.householdCandidates ?? 0;
@@ -3605,6 +3646,7 @@ export function App() {
       <AiCodeCandidateBand count={officeSettingsOpen !== false ? 0 : (ai.status?.featureCodeCandidates ?? 0)} onOpen={() => setOfficeSettingsOpen("look")} />
       <AiHearingTemplateBand count={officeSettingsOpen !== false ? 0 : hearingTemplateCount} onOpen={() => setOfficeSettingsOpen("input")} />
       <AiIssueReportBand count={reportConfirm !== null ? 0 : issueReportCount} onOpen={openAiIssueReport} />
+      <AiIllustrationBand count={illustrationReview !== null ? 0 : illustrationCount} onOpen={openIllustrationReview} />
       <AiDisplayCandidateBand
         office={officeSettingsOpen !== false ? 0 : displayCandCount}
         households={ai.status?.householdDisplayCandidates ?? []}
@@ -3724,6 +3766,8 @@ export function App() {
               currentId={storedInfo?.id ?? null}
               categories={categories}
               categoriesDecided={categoriesDecided}
+              serialMode={serialMode}
+              nextNumbers={nextNumbers}
               shelf={shelf}
               currentSample={currentSample}
               currentShape={opened !== null ? guessShape(opened.wh.request) : null}
@@ -3745,9 +3789,17 @@ export function App() {
                 if (err === null && storedRef.current?.id === id) await openStored(id).catch(() => undefined);
                 return err;
               }}
-              onSaveCategories={async (edits: CategoryEdit[]) => {
+              onPreviewCategories={async (edits: CategoryEdit[], mode: SerialMode | undefined, moves: CategoryMove[]) => {
                 try {
-                  applyCategories(await host.store.setCategories(edits));
+                  return (await host.store.setCategories(edits, mode, moves, true)).moved ?? [];
+                } catch (e) {
+                  if (codeOf(e) === "E_STORE_CATEGORY_CHANGED") await refreshStore();
+                  return storeMessage(codeOf(e));
+                }
+              }}
+              onSaveCategories={async (edits: CategoryEdit[], mode?: SerialMode, moves?: CategoryMove[]) => {
+                try {
+                  applyCategories(await host.store.setCategories(edits, mode, moves));
                   await refreshStore();
                   const sr = storedRef.current;
                   if (sr !== null) {
@@ -3760,6 +3812,8 @@ export function App() {
                   say("区分を保存しました");
                   return null;
                 } catch (e) {
+                  // 区分を消すときに世帯を移していたら、途中まで移ったことがある（事務所で共有しているとき）。一覧と区分を読み直す
+                  if (moves !== undefined && moves.length > 0) await refreshStore();
                   return storeMessage(codeOf(e));
                 }
               }}
@@ -3838,6 +3892,13 @@ export function App() {
           </p>
         ) : null}
         {error !== null && !busyError && tab !== "input" ? <p class="fatal">計算できませんでした{error}</p> : null}
+        {/* 上のタブの中身の受け止め（0234 の追記 2026-12-04）: 描画の途中の例外で中身が消えたまま止まらないよう、文ともう一度表示する・
+            ほかの画面へ・報告する手段を出す（上の帯とタブは残る）。タブ・世帯・プランを変えたら表示し直す */}
+        <ScreenBoundary
+          scope="tab"
+          resetKey={`${tab}:${storedInfo?.id ?? opened?.demo?.title ?? ""}:${closed ? "closed" : ""}:${work.sel}`}
+          other={tab !== "main" && opened !== null ? { label: "結果の画面へ", onClick: () => setTab("main") } : tab !== "input" && opened !== null ? { label: "入力の画面へ", onClick: () => setTab("input") } : null}
+        >
         {closed && opened === null ? (
           // 世帯を閉じた後・起動したときに世帯を開かない設定のとき（0270）: 世帯の中身は出さない
           <ClosedHousehold
@@ -4358,6 +4419,7 @@ export function App() {
             </div>
           </div>
         )}
+        </ScreenBoundary>
       </main>
       {notice !== null ? (
         <div class="toast on" role="status">
@@ -4501,6 +4563,7 @@ export function App() {
           onClose={() => setReportConfirm(null)}
         />
       ) : null}
+      {illustrationReview !== null ? <AiIllustrationReview candidates={illustrationReview} onApply={applyIllustration} onDiscard={discardIllustration} onClose={() => setIllustrationReview(null)} /> : null}
       {officeSettingsOpen !== false && officeLoaded && host !== null ? (
         <OfficeSettingsPanel
           value={officeSettings}
