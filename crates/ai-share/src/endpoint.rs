@@ -208,6 +208,10 @@ async fn serve(
             }
             Request::GetOfficeHearing => registry.handle_office_hearing(),
             Request::GetErrorLog => registry.handle_error_log(),
+            Request::GetOfficeIllustrations => registry.handle_office_illustrations(),
+            Request::ProposeIllustrations { proposal } => {
+                registry.handle_propose_illustrations(proposal, &caller)
+            }
             Request::ProposeIssueReport { report } => {
                 registry.handle_propose_issue_report(report, &caller)
             }

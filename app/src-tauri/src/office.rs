@@ -310,6 +310,15 @@ pub async fn office_branding_get(app: AppHandle) -> Result<Branding, String> {
     blocking(app, |s, _| s.office_branding().map_err(code)).await
 }
 
+/// 入力項目の挿絵の差し替え（0285。絵の鍵 → 画像〔base64 の文字〕・種類・縦横・差し替えた日時）。差し替えていなければ空。
+/// 画面は URL にせずキャンバスに描く（CSP の img-src は変えない）。差し替えは AI接続口の案を FP が確認画面で反映したときだけ（ai_illustration_apply）
+#[tauri::command]
+pub async fn office_illustrations_get(
+    app: AppHandle,
+) -> Result<household_store::illustrations::Illustrations, String> {
+    blocking(app, |s, _| s.office_illustrations().map_err(code)).await
+}
+
 /// 事務所の見た目を置き換える（確かめて整えた値を返す）。ロゴは PNG・JPEG の見出しと大きさのほか、帳票の部品で絵にできるかも確かめる
 #[tauri::command]
 pub async fn office_branding_put(app: AppHandle, value: Branding) -> Result<Branding, String> {

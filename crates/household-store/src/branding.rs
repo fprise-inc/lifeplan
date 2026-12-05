@@ -96,7 +96,7 @@ pub fn check_logo(bytes: &[u8]) -> Result<LogoInfo, StoreError> {
 }
 
 /// PNG の縦横（印と最初の IHDR の塊）
-fn png_size(b: &[u8]) -> Option<(u32, u32)> {
+pub(crate) fn png_size(b: &[u8]) -> Option<(u32, u32)> {
     const SIG: &[u8] = &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
     if b.len() < 33 || &b[..8] != SIG || b[8..12] != [0, 0, 0, 13] || &b[12..16] != b"IHDR" {
         return None;
@@ -107,7 +107,7 @@ fn png_size(b: &[u8]) -> Option<(u32, u32)> {
 }
 
 /// JPEG の縦横（SOI の後の区切りをたどり、最初の SOF の塊から読む）
-fn jpeg_size(b: &[u8]) -> Option<(u32, u32)> {
+pub(crate) fn jpeg_size(b: &[u8]) -> Option<(u32, u32)> {
     if b.len() < 4 || b[0] != 0xff || b[1] != 0xd8 {
         return None;
     }
@@ -204,7 +204,7 @@ pub fn normalize(b: Branding) -> Result<Branding, StoreError> {
 }
 
 /// base64 の文字で読み書きする（Vec<u8>）
-mod b64 {
+pub(crate) mod b64 {
     use base64::Engine as _;
     use serde::{Deserialize, Deserializer, Serializer};
 

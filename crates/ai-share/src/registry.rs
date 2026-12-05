@@ -13,6 +13,7 @@ use crate::hearing::{
     self, HearingIssuer, HearingJob, HearingTemplateCandidate, JobHousehold, OfficeHearingSource,
 };
 use crate::households::{self, HouseholdCandidate};
+use crate::illustrations::{self, IllustrationCandidate, IllustrationChange};
 use crate::issue_report::{self, IssueReportCandidate};
 use crate::proposal::{self, PendingProposal, ProposalOrigin};
 use crate::record::{
@@ -182,6 +183,8 @@ struct State {
     hearing_templates: Vec<HearingTemplateCandidate>,
     /// AIがまとめた不具合の報告の文（承認待ち。アプリのメモリの中だけ。FPが「送る報告の確認画面」で送るか捨てるまで。0259）
     issue_reports: Vec<IssueReportCandidate>,
+    /// AIが出した入力項目の挿絵の差し替えの案（承認待ち。アプリのメモリの中だけ。FPが「挿絵の差し替えの確認画面」で反映するか捨てるまで。0285）
+    illustration_candidates: Vec<IllustrationCandidate>,
     /// 外部AIへの提供の同意が `given` の世帯だけを渡せるようにする（アプリ本体の方針。下の `require_consent`）
     require_consent: bool,
     /// 記録が変わるたびに1つ増える（アプリ本体が世帯ファイルへ書き戻す合図）
@@ -199,6 +202,7 @@ pub struct ShareRegistry {
     hearing_issuer: Mutex<Option<HearingIssuer>>,
     office_hearing: Mutex<Option<OfficeHearingSource>>,
     error_log: Mutex<Option<ErrorLogSource>>,
+    office_illustrations: Mutex<Option<OfficeIllustrationsSource>>,
     categories: Mutex<Option<OfficeCategoriesSource>>,
     /// この PC の ID（アプリ本体が入れる）と、この起動の乱数。記録に残し、ほかの PC の共有を閉じないために使う（0248 の追記）
     device: Mutex<Option<String>>,
@@ -226,6 +230,10 @@ enum Extra {
     /// 合算BS の会社の数字（出す条件を確認した後。0264）
     Combined(Value),
 }
+
+/// 差し替えてある入力項目の挿絵（絵の鍵 → `{ updatedAt, mime, width, height }`。画像のバイトは入れない。読めなければ None）を読む所。
+/// アプリ本体が入れる（0285）
+pub type OfficeIllustrationsSource = Arc<dyn Fn() -> Option<Value> + Send + Sync>;
 
 /// この PC のアプリのエラーの記録を読む所（読めなければ None）。アプリ本体が入れる（0234）
 pub type ErrorLogSource = Arc<dyn Fn() -> Option<Value> + Send + Sync>;
@@ -263,6 +271,7 @@ impl ShareRegistry {
             hearing_issuer: Mutex::new(None),
             office_hearing: Mutex::new(None),
             error_log: Mutex::new(None),
+            office_illustrations: Mutex::new(None),
             categories: Mutex::new(None),
             device: Mutex::new(None),
             launch: ai_ipc::random_hex(16),
@@ -296,6 +305,24 @@ impl ShareRegistry {
             .office_display
             .lock()
             .unwrap_or_else(|p| p.into_inner()) = source;
+    }
+
+    /// 差し替えてある入力項目の挿絵を読む所を入れる（アプリ本体が起動したときに入れる。0285）。入れなければ一覧の依頼は
+    /// 「分からない」（null）を返し、戻す案は差し替えてあるかを見ずに受ける
+    pub fn set_office_illustrations(&self, source: Option<OfficeIllustrationsSource>) {
+        *self
+            .office_illustrations
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()) = source;
+    }
+
+    fn office_illustrations_now(&self) -> Option<Value> {
+        let source = self
+            .office_illustrations
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
+        source.and_then(|f| f())
     }
 
     /// エラーの記録を読む所を入れる（アプリ本体が起動したときに入れる。0234）。入れなければ読む依頼を断る
@@ -988,6 +1015,48 @@ impl ShareRegistry {
         self.lock().issue_reports.clear();
     }
 
+    /// AIが出した入力項目の挿絵の差し替えの案（承認待ち。0285）
+    pub fn illustration_candidates(&self) -> Vec<IllustrationCandidate> {
+        self.lock().illustration_candidates.clone()
+    }
+
+    /// 承認待ちの案の1つの入力項目の絵（反映する前に、アプリ本体が中身を読む）
+    pub fn illustration_change(&self, candidate_id: &str, key: &str) -> Option<IllustrationChange> {
+        self.lock()
+            .illustration_candidates
+            .iter()
+            .find(|c| c.candidate_id == candidate_id)?
+            .changes
+            .iter()
+            .find(|c| c.key == key)
+            .cloned()
+    }
+
+    /// 案の1つの入力項目の絵を承認待ちから外す（FP が反映した後か、「捨てる」を押したとき）。全部外れたら案ごと外す。外せたら true
+    pub fn take_illustration_change(&self, candidate_id: &str, key: &str) -> bool {
+        let mut st = self.lock();
+        let Some(i) = st
+            .illustration_candidates
+            .iter()
+            .position(|c| c.candidate_id == candidate_id)
+        else {
+            return false;
+        };
+        let c = &mut st.illustration_candidates[i];
+        let before = c.changes.len();
+        c.changes.retain(|x| x.key != key);
+        let taken = c.changes.len() != before;
+        if c.changes.is_empty() {
+            st.illustration_candidates.remove(i);
+        }
+        taken
+    }
+
+    /// AI接続口をオフにしたとき: 判断していない挿絵の差し替えの案を消す
+    pub fn clear_illustration_candidates(&self) {
+        self.lock().illustration_candidates.clear();
+    }
+
     pub fn clear_display_candidates(&self) {
         let mut st = self.lock();
         st.display_candidates.clear();
@@ -1510,6 +1579,92 @@ impl ShareRegistry {
             .clone();
         let office = source.and_then(|f| f()).unwrap_or(Value::Null);
         Ok(json!({ "office": office }).to_string())
+    }
+
+    /// 差し替えてある入力項目の挿絵と、承認待ちの案の数（読むだけ。0285）。世帯を渡していなくてよく、世帯の中身ではないので
+    /// AIに渡した記録には残さない。画像のバイトは返さない（`office` は絵の鍵 → 差し替えた日時・種類・縦横。分からなければ null）
+    pub fn handle_office_illustrations(&self) -> Result<String, Refusal> {
+        let office = self.office_illustrations_now().unwrap_or(Value::Null);
+        let st = self.lock();
+        let mut pending = serde_json::Map::new();
+        for c in &st.illustration_candidates {
+            for ch in &c.changes {
+                let n = pending.get(&ch.key).and_then(Value::as_u64).unwrap_or(0);
+                pending.insert(ch.key.clone(), json!(n + 1));
+            }
+        }
+        Ok(json!({ "office": office, "pending": pending }).to_string())
+    }
+
+    /// 入力項目の挿絵の差し替えの案（`{ changes: [{ key, image? | reset, note? }] }`）を承認待ちに入れる（事務所データは変えない。0285）。
+    /// 世帯を渡していなくてよい。同じ中身の案が既にあれば、それを返す。差し替えていない入力項目を戻す案は断る（戻す物が無い）
+    pub fn handle_propose_illustrations(
+        &self,
+        proposal: &Value,
+        caller: &Caller,
+    ) -> Result<String, Refusal> {
+        let changes = illustrations::validate(proposal).map_err(|m| (ErrorCode::Invalid, m))?;
+        if let Some(Value::Object(now)) = self.office_illustrations_now() {
+            let not_replaced: Vec<String> = changes
+                .iter()
+                .filter(|c| c.image.is_none() && !now.contains_key(&c.key))
+                .map(|c| format!("{}（{}）", illustrations::label_of(&c.key), c.key))
+                .collect();
+            if !not_replaced.is_empty() {
+                return Err((
+                    ErrorCode::Invalid,
+                    format!(
+                        "次の入力項目は差し替えていないので、最初の絵のままです（戻す案は出していません）: {}",
+                        not_replaced.join("・")
+                    ),
+                ));
+            }
+        }
+        let now = self.now();
+        let mut st = self.lock();
+        let same = st
+            .illustration_candidates
+            .iter()
+            .find(|c| c.changes == changes)
+            .map(|c| c.candidate_id.clone());
+        let id = match same {
+            Some(id) => id,
+            None => {
+                if st.illustration_candidates.len() >= illustrations::MAX_PENDING {
+                    return Err((
+                        ErrorCode::Invalid,
+                        format!("承認待ちの挿絵の差し替えが多すぎます（{}件まで）。FPがアプリの「挿絵の差し替えの確認画面」で今の案を反映するか捨てるまで、新しい案は出せません。", illustrations::MAX_PENDING),
+                    ));
+                }
+                let id = reduce::random_uuid_v4();
+                st.illustration_candidates.push(IllustrationCandidate {
+                    candidate_id: id.clone(),
+                    received_at: iso8601(now),
+                    connector: households::clean_connector(caller.mcp_client_declared.as_deref()),
+                    changes: changes.clone(),
+                });
+                id
+            }
+        };
+        let names: Vec<String> = changes
+            .iter()
+            .map(|c| format!("「{}」", illustrations::label_of(&c.key)))
+            .collect();
+        let resets = changes.iter().filter(|c| c.image.is_none()).count();
+        let what = if resets == changes.len() {
+            "を最初の絵に戻す案"
+        } else if resets == 0 {
+            "の挿絵の差し替えの案"
+        } else {
+            "の挿絵の差し替えと戻す案"
+        };
+        Ok(json!({
+            "candidateId": id,
+            "status": "pendingReview",
+            "keys": changes.iter().map(|c| c.key.clone()).collect::<Vec<_>>(),
+            "message": format!("{}{}を、アプリの「挿絵の差し替えの確認画面」に出しました（上の帯の「AIから、挿絵の差し替えが届いています」から開きます）。FPが今の絵と並べて確認し、「反映する」を押したときだけ入力のホームの絵が変わります。この道具では絵は変わっていません。", names.join(""), what),
+        })
+        .to_string())
     }
 
     /// AIがまとめた要望・不具合の報告（何件か）を、承認待ちに入れる（送らない・フォームを開かない。0259）。世帯を渡していなくてよく、

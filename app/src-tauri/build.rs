@@ -103,6 +103,10 @@ const COMMANDS: &[&str] = &[
     // 0259: AIがまとめた不具合の報告（承認待ち）を見る・外す（送るのは画面の送る報告の確認画面で FP が押したとき）
     "ai_issue_report_candidates",
     "ai_issue_report_take",
+    // 0285: AIが出した入力項目の挿絵の差し替えの案（承認待ち）を見る・反映する・捨てる（反映は FP が挿絵の差し替えの確認画面で押したときだけ）
+    "ai_illustration_candidates",
+    "ai_illustration_apply",
+    "ai_illustration_take",
     // 渡された世帯ごとの表示の設定の案（承認待ち）を設定ごとに外す（反映は画面がその世帯に書く。0213 の段B の後半）
     "ai_household_display_take",
     // 0023: 事務所での共有（共有フォルダは本体のダイアログで選ばせる。パスも鍵も受け取らない・返さない）
@@ -128,6 +132,8 @@ const COMMANDS: &[&str] = &[
     "office_branding_get",
     "office_branding_put",
     "office_logo_pick",
+    // 0285: 差し替えた入力項目の挿絵（読むだけ。画像は base64 の文字。パスは受け取らない・返さない）
+    "office_illustrations_get",
     // 0110: 機能を有効にするコード（入れる・外す・今の状態。確かめるのは本体。コードの文字列は画面に返さない）
     "feature_codes_status",
     "feature_code_add",
