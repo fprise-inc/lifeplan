@@ -22,7 +22,11 @@
 //     （知らせ N_ASSUMED mutualAid.lumpSumServiceEstimated）。前は受け取りの月からで、勤続1年の短期退職手当等になっていた
 //   - 掛金は計算基準年の2年前の1月から数える（paid。前年・前々年の所得控除と、計算基準年の計算基準月より前の月の控除のため）。
 //     お金の動き（cf.transfer.mutualAid）と残高は今までどおり計算基準月から
+// - 改訂7: 一括の退職所得の勤続期間の始まりで、加入の始まりも残高の時点より前の積立も無く、残高がある器は、加入の始まりを推定する
+//   （SDK の estimatedEnrollmentStart: 20歳に達した月と働き始めの遅い方。知らせ N_ASSUMED mutualAid.enrolledSinceEstimated）。前は残高の時点
+//   から数えたので、残高だけを入れた世帯で勤続年数が数年になり、退職所得の税が大きく出た。残高が無い器は今までどおり残高の時点から
 import {
+  ENROLLMENT_ESTIMATE_READS,
   accountReturnRate,
   addMonths,
   addYen,
@@ -30,6 +34,7 @@ import {
   boxValue,
   childrenOf,
   defineComponent,
+  estimatedEnrollmentStart,
   formatYm,
   monthIndex,
   monthOf,
@@ -57,7 +62,7 @@ export default defineComponent<{ member: string }, MutualAidOutput>({
   id: "account.mutualAid",
   title: "小規模企業共済の残高と受け取り",
   contract: "1.0",
-  revision: 6,
+  revision: 7,
   requires: { "contingency.event": ">=1 <2" },
   params: Object.values(P),
   reads: [
@@ -80,8 +85,9 @@ export default defineComponent<{ member: string }, MutualAidOutput>({
     "relation.to",
     "relation.parent",
     "relation.child",
+    ...ENROLLMENT_ESTIMATE_READS,
   ],
-  memberScope: ["account"],
+  memberScope: ["account", "employment"],
   input: "member.input",
   output: "account.mutualAid.output",
   compute(input, ctx) {
@@ -196,12 +202,15 @@ export default defineComponent<{ member: string }, MutualAidOutput>({
         const lump = ongoing ? yen(0) : payout?.method === "lumpSum" ? balance : lumpShare === null ? yen(0) : ctx.money.mulRate(balance, lumpShare, "conv.retirement.annuity");
         if (lump > 0) {
           flows.push({ row: "cf.income.lumpSum.smallBusiness", ym: formatYm(start), amount: lump, accrualYear: y, member, object: a.id, formula: "account.mutualAid.lumpSum" });
-          // 勤続期間の始まり: 加入の始まり → 最初の積立の月 → 残高の時点（改訂6）
+          // 勤続期間の始まり: 加入の始まり → 残高の時点より前の最初の積立の月 → 残高があれば加入の始まりの推定（改訂7）→ 残高の時点（改訂6）
           let since: MonthIndex | null = a.enrolledSince === undefined ? null : parseYm(a.enrolledSince);
           if (since === null) {
+            const asOf = parseYm(a.asOf);
             for (const c of a.contributions) if (c.monthly > 0 && (since === null || ctx.time.resolve(c.from) < since)) since = ctx.time.resolve(c.from);
-            if (since === null || since > parseYm(a.asOf)) since = parseYm(a.asOf);
-            ctx.notice("N_ASSUMED", ["mutualAid.lumpSumServiceEstimated", a.id]);
+            const guess = (since === null || since >= asOf) && (boxValue(a.marketValue) ?? 0) > 0 ? estimatedEnrollmentStart(ctx, member, asOf, null) : null;
+            if (guess !== null) since = guess;
+            else if (since === null || since > asOf) since = asOf;
+            ctx.notice("N_ASSUMED", [guess !== null ? "mutualAid.enrolledSinceEstimated" : "mutualAid.lumpSumServiceEstimated", a.id]);
           }
           receipts.push({ ym: formatYm(start), amount: lump, object: a.id, source: "mutualAid", serviceFrom: formatYm(since), serviceTo: formatYm(addMonths(start, -1)) });
         }

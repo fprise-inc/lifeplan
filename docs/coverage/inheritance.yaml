@@ -40,7 +40,7 @@ entries:
       - inheritanceTax.total.rounding
       - inheritanceTax.tax.rounding
     components:
-      inheritance.estimate: 9
+      inheritance.estimate: 10
       gift.tax: 4
     related: [inheritance.heirs, inheritance.insuranceExemption, inheritance.spouseReduction, inheritance.smallLand, inheritance.otherRules, inheritance.secondary]
 
@@ -54,12 +54,13 @@ entries:
       世帯の外の家族（親・兄弟姉妹・離れて暮らす子など）と贈与する人も数えます。亡くなる見込みがその月以前の人と、まだ生まれていない子は数えません。
       数は直せます（代襲・放棄など。直したときは配偶者のほかを同じ順位で等分とみなします）。事実婚の相手は相続人に入れません。
       「二人とも亡くなった後」と二次の相続の子は、後に亡くなる人の子だけです（先に亡くなる人の前の結婚の子は、後に亡くなる人と養子縁組をしていなければ
-      相続人になりません）。
+      相続人になりません）。世帯の外の子が誰の子かは「誰の家族か」（お二人の・ご本人の・配偶者の）で決まり、夫婦のもう一人だけの子として入っている子を
+      相続人に数えていないときは注意を出します。
     keywords: [法定相続人, 相続人の数, 代襲相続, 養子, 兄弟姉妹, 相続順位]
     items: [plan.inheritanceTax, member.kind, member.outside, member.leaves, donor.relative, donor.leaves]
     regulation: [inheritanceTax.adoptedChildren.withNatural, inheritanceTax.adoptedChildren.withoutNatural]
     components:
-      inheritance.estimate: 9
+      inheritance.estimate: 10
     related: [inheritance.estimate]
 
   - id: inheritance.insuranceExemption
@@ -74,7 +75,7 @@ entries:
     items: [plan.inheritanceTax, insurance.policyholder, insurance.insured]
     regulation: [inheritanceTax.lifeInsurance.exemptionPerHeir, inheritanceTax.retirementAllowance.exemptionPerHeir]
     components:
-      inheritance.estimate: 9
+      inheritance.estimate: 10
     related: [insurance.benefitTax, inheritance.estimate]
 
   - id: inheritance.spouseReduction
@@ -91,7 +92,7 @@ entries:
       - 相続税法19条の2
     regulation: [inheritanceTax.spouseReduction.floor]
     components:
-      inheritance.estimate: 9
+      inheritance.estimate: 10
     related: [inheritance.estimate]
 
   - id: inheritance.smallLand
@@ -132,7 +133,7 @@ entries:
       - inheritanceTax.smallLand.rental.reductionRate
       - inheritanceTax.smallLand.rental.recentYears
     components:
-      inheritance.estimate: 9
+      inheritance.estimate: 10
     related: [inheritance.estimate]
 
   - id: inheritance.secondary
@@ -167,7 +168,7 @@ entries:
       - 相続税法20条（相次相続控除）
     regulation: [inheritanceTax.spouseReduction.floor, inheritanceTax.minorCredit.perYear, inheritanceTax.minorCredit.untilAge]
     components:
-      inheritance.estimate: 9
+      inheritance.estimate: 10
     related: [inheritance.estimate, inheritance.smallLand, inheritance.otherRules, inheritance.spouseReduction]
 
   - id: inheritance.otherRules
@@ -186,7 +187,7 @@ entries:
     items: [plan.inheritanceTax]
     regulation: [inheritanceTax.surcharge.rate, inheritanceTax.minorCredit.perYear, inheritanceTax.minorCredit.untilAge]
     components:
-      inheritance.estimate: 9
+      inheritance.estimate: 10
     related: [inheritance.estimate, inheritance.giftTax]
 
   - id: inheritance.received
@@ -266,7 +267,7 @@ entries:
     rows: [cf.taxSi.giftTax]
     components:
       gift.tax: 4
-      inheritance.estimate: 9
+      inheritance.estimate: 10
     related: [inheritance.giftTax, inheritance.estimate]
 
   - id: inheritance.legacy

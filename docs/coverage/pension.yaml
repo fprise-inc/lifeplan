@@ -30,7 +30,7 @@ entries:
       - pension.payment.rounding
     rows: [cf.income.pension]
     components:
-      pension.oldAgeBase: 10
+      pension.oldAgeBase: 11
       pension.oldAge: 8
       pension.revision: 4
     related:
@@ -69,7 +69,7 @@ entries:
       - pension.employee.revisionFactor
     rows: [cf.income.pension]
     components:
-      pension.oldAgeBase: 10
+      pension.oldAgeBase: 11
       pension.oldAge: 8
       pension.record: 8
     related:
@@ -105,7 +105,7 @@ entries:
       - pension.normalStartAge
     rows: [cf.income.pension]
     components:
-      pension.oldAgeBase: 10
+      pension.oldAgeBase: 11
       pension.survivorRight: 3
     related:
       - pension.oldAgeBasic
@@ -133,7 +133,7 @@ entries:
       - pension.workingAdjustment.threshold.rounding
     rows: [cf.income.pension]
     components:
-      pension.oldAgeBase: 10
+      pension.oldAgeBase: 11
       pension.oldAge: 8
     related:
       - pension.oldAgeEmployee
@@ -172,7 +172,7 @@ entries:
       - pension.transferAddition.coefficient
     rows: [cf.income.pension]
     components:
-      pension.oldAgeBase: 10
+      pension.oldAgeBase: 11
       pension.employeeMonths: 5
       pension.oldAge: 8
     related:
@@ -434,6 +434,8 @@ entries:
       遺族基礎年金・遺族厚生年金・寡婦年金には付きません。
     approximation: >-
       受給中の記録（年金額改定通知書）の人は、通知書の老齢基礎年金の額に付加年金が含まれるとみなして足しません（知らせを出します）。
+      50歳以上のねんきん定期便・見込額だけの記録の人は、老齢基礎年金の見込額にこれまでの付加年金が入っているので、これまでの月数の分を足さず、
+      これから納める月の分だけ足します（知らせを出します。見込額が、付加保険料も60歳まで納め続ける前提で作られているかは確認できていません）。
       国民年金基金の掛金を出す月は付加保険料を納めないとみなします（知らせを出します）。任意加入の期間の付加保険料は計算に入れていません。
     reason: 任意加入の期間を計算に入れていないためです。
     keywords: [付加年金, 付加保険料, 400円, 200円, 国民年金の上乗せ, 第1号, 自営業の年金, 死亡一時金の加算]
@@ -453,7 +455,7 @@ entries:
       - pension.deathLumpSum.additionalRequiredMonths
     rows: [cf.income.pension, cf.taxSi.pension, cf.income.lumpSum.other]
     components:
-      pension.oldAgeBase: 10
+      pension.oldAgeBase: 11
       socialInsurance.nationalPension: 5
       pension.survivor: 10
     related:

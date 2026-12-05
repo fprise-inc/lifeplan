@@ -926,12 +926,12 @@ export function familyStage(wh: WorkingHousehold): StageDef {
         // 新しく足す子は、進路を最初から推定（標準の進路の型）で入れる（古い世帯の子に黙って入れることはしない。fill.ts）
         { key: "family/add/child", label: "＋ 子", level: "simple", run: (w) => addChildWithEducation(w) },
         { key: "family/add/expectedChild", label: "＋ これから生まれる子", level: "simple", run: (w) => addChildWithEducation(w, newId, true) },
-        // 離れて暮らす子（前の結婚の子など。家計が別）は世帯の外の家族として足す（物は介護・親の入力項目に並ぶ。ここには読むだけの1行で出る）
+        // 離れて暮らす子（独立した子・前の結婚の子など。家計が別）は世帯の外の家族として足す（物は介護・親の入力項目に並ぶ。ここには読むだけの1行で出る）
         {
           key: "family/add/outsideChild",
           label: "＋ 離れて暮らす子",
           level: "simple",
-          help: "前の結婚の子など、家計が別の子です。介護・親の入力項目の世帯の外の家族に並び、生年月などはそこで直します。養育費・仕送りの行の相手に選べます",
+          help: "独立した子・前の結婚の子など、家計が別の子です。介護・親の入力項目の世帯の外の家族に並び、生年月・誰の家族か（お二人の・ご本人の・配偶者の）はそこで直します。配偶者がいる世帯では、お二人の子として足します（前の結婚の子は「誰の家族か」を直してください）。養育費・仕送りの行の相手に選べます",
           run: (w) => addOutside(w, "child"),
         },
       ],

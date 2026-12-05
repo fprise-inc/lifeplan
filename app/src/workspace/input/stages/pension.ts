@@ -719,7 +719,11 @@ export function paysNationalPensionFund(h: Household, m: Member): boolean {
 export const ADDITIONAL_NOTE = "国民年金の保険料に月400円（付加保険料）を上乗せして納めると、老齢基礎年金に「200円×納めた月数」の年額が上乗せされます";
 /** 付加保険料を納めた月数の欄の説明 */
 export const ADDITIONAL_PAID_HELP =
-  "これまでに付加保険料を納めた月数です。ねんきん定期便の「付加保険料納付済月数」を写します。分からなければ空欄（0か月で計算）。年金は「200円×納めた月数」の年額が老齢基礎年金に上乗せされ、繰上げ・繰下げの減額・増額は老齢基礎年金と同じ率でかかります。物価などによる年金額の改定はかかりません";
+  "これまでに付加保険料を納めた月数です。ねんきん定期便の「付加保険料納付済月数」を写します。分からなければ空欄（0か月で計算）。年金は「200円×納めた月数」の年額が老齢基礎年金に上乗せされ、繰上げ・繰下げの減額・増額は老齢基礎年金と同じ率でかかります。物価などによる年金額の改定はかかりません。50歳以上のねんきん定期便・見込額の老齢基礎年金の額には、これまでの付加年金がもう入っているので、その記録の人はこの月数を年金に足しません（死亡一時金の加算の判定には使います）";
+/** 老齢基礎年金の額をそのまま使う記録（50歳以上の定期便・見込額だけ）の人の、付加年金のまとまりの下の文 */
+export const ADDITIONAL_IN_STATEMENT_NOTE = "ねんきん定期便（50歳以上）・見込額の老齢基礎年金の額に、これまでの付加年金がもう入っているので、これまでの月数は年金に足しません（これから納める月の分は足します）";
+/** 老齢基礎年金の額をそのまま使う記録か（エンジンの pension.oldAgeBase と同じ読み方: 50歳以上の定期便・見込額だけで、老齢基礎年金の額の箱がある） */
+export const basicAmountAsIs = (rec: PensionRecord | undefined): boolean => rec !== undefined && (rec.kind === "statementOver50" || rec.kind === "projection") && rec.amounts?.basic !== undefined;
 /** これから納めるかの欄の説明 */
 export const ADDITIONAL_PAYING_HELP =
   "入れると、自営業などの第1号の間（60歳になるまで）、毎月400円の付加保険料を払い、社会保険料控除に入れます。納めた月数は年金の月数に足します。保険料の免除を受ける月と、国民年金基金に入っている月は納められないので数えません。年金を2年受け取ると、納めた付加保険料とほぼ同じ額になります";
@@ -740,6 +744,7 @@ function additionalGroup(wh: WorkingHousehold, m: Member): GroupDef | null {
     ),
   ];
   const notes = [ADDITIONAL_NOTE];
+  if (basicAmountAsIs(rec)) notes.push(ADDITIONAL_IN_STATEMENT_NOTE);
   if (rec?.kind === "receiving") notes.push("年金額改定通知書の額に付加年金が含まれるので、計算では足しません");
   else if (paysNationalPensionFund(h, m))
     fields.push(
