@@ -128,7 +128,7 @@ import { dropNotesOnPersist, strippedForPersist, stripNotesBeforeSample } from "
 import { HouseholdPanel, storeMessage, openMessage, copyRequest, defaultCategory, APP_SAMPLE_MEMO_TEXT } from "./store/HouseholdPanel.tsx";
 import { PreviousPanel, offersPrevious } from "./store/PreviousPanel.tsx";
 import { editorsOf, mergeForkBodies, presenceText } from "./store/office.ts";
-import { editedCountsOf, editedVersionOf, guessShape, reservedSampleNames, shapeText, shelfItemOf, shelfItems, type Category, type CategoryEdit, type CategorySettings, type SampleInfo, type SampleOrigin, type SampleRequest, type SerialMode, type ShelfItem } from "./store/numbering.ts";
+import { editedCountsOf, editedVersionOf, guessShape, reservedSampleNames, shapeText, shelfItemOf, shelfItems, type Category, type CategoryEdit, type CategorySettings, type SampleInfo, type SampleOrigin, type SampleRequest, type SerialMode, type ShelfItem, serialModeOf } from "./store/numbering.ts";
 import { SAMPLE_STALE_TEXT, SampleBand, SampleExistsDialog, SampleResetDialog, SampleSetInitialDialog, type SampleExistsChoice, type SampleResetChoice, type SampleSetInitialChoice } from "./store/SampleDialogs.tsx";
 import { OfficePanel } from "./store/OfficePanel.tsx";
 import { RecoveryPanel, type RecoveryMode } from "./store/RecoveryPanel.tsx";
@@ -577,7 +577,7 @@ export function App() {
   const applyCategories = useCallback((c: CategorySettings) => {
     setCategories(c.categories);
     setCategoriesDecided(c.decided);
-    setSerialMode(c.serialMode ?? "shared");
+    setSerialMode(serialModeOf(c));
     setNextNumbers(c.nextNumbers ?? {});
   }, []);
   const [storedSamples, setStoredSamples] = useState<StoredHousehold[]>([]);

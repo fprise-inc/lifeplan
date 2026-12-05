@@ -172,13 +172,13 @@ export interface Category {
 export interface CategorySettings {
   categories: Category[];
   decided: boolean;
-  /** 通し番号の振り方（無ければ shared＝全体で通し番号。区分を使わないときも shared。0284） */
+  /** 通し番号の振り方（無ければ shared＝区分をまたいで通し番号。欄の無い古いデータもこれ。区分を使わないときも shared。0284） */
   serialMode?: SerialMode;
   /** 区分ごとの通し番号のときだけ: 区分の記号 → その区分で次に振る番号（例 A0015。確定しない。「区分を変える」の確認に出す） */
   nextNumbers?: Record<string, string>;
 }
 
-/** 通し番号の振り方（shared＝全体で通し番号〔これまでの形。例 A0001・C0002・B0003〕・perCategory＝区分ごとに通し番号〔区分ごとに1から〕。0284） */
+/** 通し番号の振り方（shared＝区分をまたいで通し番号〔例 A0001・C0002・B0003。欄の無い古いデータもこれ〕・perCategory＝区分ごとに通し番号〔区分ごとに1から。新しく区分を使い始めるときの画面の既定〕。0284） */
 export type SerialMode = "shared" | "perCategory";
 
 /** 区分の設定の変更の1行（from は今の記号。新しく足す区分は無し） */

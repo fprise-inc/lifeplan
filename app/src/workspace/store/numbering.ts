@@ -75,21 +75,33 @@ function matchesNow(h: { customerNo: string } & NumberLabel, q: string): boolean
 
 /**
  * 通し番号の振り方の選び方（区分の設定の画面と、初めの「区分を使いますか？」。0284）。選ぶ前に違いが分かるよう、どちらの選択肢の下にも
- * 説明（note。振り方と、区分を変えたときに数字がどうなるか）を常に出す
+ * 説明（note。振り方と、区分を変えたときに数字がどうなるか）を常に出す。並びは既定（区分ごとに1から）を上にする
  */
 export const SERIAL_MODES: readonly { mode: SerialMode; label: string; note: string }[] = [
-  { mode: "shared", label: "全体で通し番号（これまでの形）", note: "区分に関係なく順に振ります（例 A0001・C0002・B0003）。区分を変えても数字はそのままです（C0042 → A0042）。" },
-  { mode: "perCategory", label: "区分ごとに通し番号", note: "区分ごとに1から振ります（例 A0001・B0001・C0001）。区分を変えると、その区分の次の番号に変わります（C0042 → A0015。前の番号でも探せます）。" },
+  { mode: "perCategory", label: "区分ごとに1から通し番号を付ける", note: "区分ごとに1から振ります（例 A0001・B0001・C0001）。区分を変えると、その区分の次の番号に変わります（C0042 → A0015。前の番号でも探せます）。" },
+  { mode: "shared", label: "区分をまたいで通し番号を付ける", note: "区分に関係なく順に振ります（例 A0001・C0002・B0003）。区分を変えても数字はそのままです（C0042 → A0042）。" },
 ];
 
 /** 振り方の短い呼び名（区分の欄・新しく作るの説明に出す） */
-export const serialModeName = (mode: SerialMode | undefined): string => (mode === "perCategory" ? "区分ごとに通し番号" : "全体で通し番号");
+export const serialModeName = (mode: SerialMode | undefined): string => (mode === "perCategory" ? "区分ごとに通し番号" : "区分をまたいで通し番号");
+
+/**
+ * 新しく区分を使い始めるときの振り方の既定（初めの「区分を使いますか？」の「使う」と、区分を使っていなかった事務所が区分を設定し始めるとき。0284 の追記）。
+ * すでに区分を使っている事務所は今の振り方のまま（欄の無い古いデータ・名簿は区分をまたいで通し番号として読む）
+ */
+export const DEFAULT_SERIAL_MODE: SerialMode = "perCategory";
+
+/** 区分の一覧の命令の答えの振り方: 欄が無ければ区分をまたいで通し番号（すでに番号を振っている事務所の古いデータ・名簿を、黙って区分ごとに変えない） */
+export const serialModeOf = (c: { serialMode?: SerialMode }): SerialMode => c.serialMode ?? "shared";
+
+/** 区分の設定の画面で最初に選んでおく振り方: 区分がまだ無ければ既定、あれば今の振り方（無ければ区分をまたいで通し番号） */
+export const editorSerialMode = (categories: readonly unknown[], current: SerialMode | undefined): SerialMode => (categories.length === 0 ? DEFAULT_SERIAL_MODE : (current ?? "shared"));
 
 /** 振り方を途中で変えるときの一文 */
 export const SERIAL_MODE_LATER = "振り方を変えても、すでに付いた番号は変わりません。";
 
 /**
- * 「区分を変える」の欄の一文（0033・0284）: 全体で通し番号なら記号だけが変わる。区分ごとなら新しい区分の次の番号に変わり、前の番号でも探せる
+ * 「区分を変える」の欄の一文（0033・0284）: 区分をまたいで通し番号なら記号だけが変わる。区分ごとなら新しい区分の次の番号に変わり、前の番号でも探せる
  * （次の番号 next は確定前の見込み。分からなければ「新しい番号になります」）。自由な番号は番号を変えない
  */
 export function categoryChangeText(h: { customerNo: string } & NumberLabel, to: string, mode: SerialMode | undefined, next: Readonly<Record<string, string>> | undefined): string {

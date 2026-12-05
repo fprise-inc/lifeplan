@@ -37,7 +37,8 @@ pub const MAX_SAMPLE_GROUP: usize = 40;
 /// 世帯に残す前の番号の数の上限（区分ごとの通し番号で区分を変えたときに残す。古い番号から消す。0284）
 pub const MAX_FORMER_NOS: usize = 10;
 
-/// 通し番号の振り方（0284）。`shared` は区分をまたいで1本（`C0001` の次は `A0002`。既定。欄の無い古いデータもこれ）、
+/// 通し番号の振り方（0284）。`shared` は区分をまたいで1本（`C0001` の次は `A0002`。欄の無いデータの読み方で、欄の無い古いデータ・名簿もこれ。
+/// 付いた番号の振り方が黙って変わらないよう、この既定は変えない。新しく区分を使い始めるときの画面の既定は `perCategory`〔0284 の追記〕）、
 /// `perCategory` は区分ごとに1から（`A0001`・`B0001`・`C0001`）。区分を使わない事務所では `shared` だけ（区分なしの番号は1本）
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
