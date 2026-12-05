@@ -1216,118 +1216,122 @@
       }
     },
     {
-      "name": "FP顧問料を入れない",
+      "name": "FP顧問料の継続の顧問料を年18万円に（入力の欄から作った項目）",
       "sample": "advisoryFeeProposal",
       "changes": [
         {
           "target": "18db7835-e6b9-4aae-9819-89e7fdc6abc5",
-          "item": "advisoryFee.enabled",
-          "value": false
+          "item": "advisoryFee.terms",
+          "at": [
+            "recurring",
+            "annual"
+          ],
+          "value": 180000
         }
       ],
       "screen": {
         "years": [
           {
             "year": 2027,
-            "net": 7160700,
-            "financialAssets": 15246924
+            "net": 6980700,
+            "financialAssets": 14758359
           },
           {
             "year": 2028,
-            "net": 7110598,
-            "financialAssets": 22733566
+            "net": 6926998,
+            "financialAssets": 22049794
           },
           {
             "year": 2029,
-            "net": 7171634,
-            "financialAssets": 30431587
+            "net": 6934362,
+            "financialAssets": 29494495
           },
           {
             "year": 2030,
-            "net": 7233706,
-            "financialAssets": 38346261
+            "net": 7042689,
+            "financialAssets": 37197500
           },
           {
             "year": 2031,
-            "net": 7296849,
-            "financialAssets": 46483003
+            "net": 7102012,
+            "financialAssets": 45114481
           },
           {
             "year": 2032,
-            "net": 7188320,
-            "financialAssets": 54672865
+            "net": 6939587,
+            "financialAssets": 53025752
           },
           {
             "year": 2033,
-            "net": 7197870,
-            "financialAssets": 63036170
+            "net": 6995163,
+            "financialAssets": 61151381
           },
           {
             "year": 2034,
-            "net": 7260573,
-            "financialAssets": 71630071
+            "net": 7053812,
+            "financialAssets": 69498758
           },
           {
             "year": 2035,
-            "net": 7348362,
-            "financialAssets": 80484517
+            "net": 7087466,
+            "financialAssets": 78047073
           },
           {
             "year": 2036,
-            "net": 7492108,
-            "financialAssets": 89661236
+            "net": 7276995,
+            "financialAssets": 86957779
           },
           {
             "year": 2037,
-            "net": 7569758,
-            "financialAssets": 99099916
+            "net": 7350343,
+            "financialAssets": 96120780
           },
           {
             "year": 2038,
-            "net": 5775677,
-            "financialAssets": 106915347
+            "net": 5501874,
+            "financialAssets": 103600087
           },
           {
             "year": 2039,
-            "net": 6586089,
-            "financialAssets": 115705602
+            "net": 6357810,
+            "financialAssets": 112093475
           },
           {
             "year": 2040,
-            "net": 6572129,
-            "financialAssets": 124657563
+            "net": 6339285,
+            "financialAssets": 120738021
           },
           {
             "year": 2041,
-            "net": 6639979,
-            "financialAssets": 133857092
+            "net": 6402479,
+            "financialAssets": 129619284
           },
           {
             "year": 2042,
-            "net": 8222700,
-            "financialAssets": 144839160
+            "net": 7980450,
+            "financialAssets": 140271924
           },
           {
             "year": 2043,
-            "net": 8280393,
-            "financialAssets": 156099139
+            "net": 8033298,
+            "financialAssets": 151190992
           },
           {
             "year": 2044,
-            "net": 8342903,
-            "financialAssets": 167647453
+            "net": 8090867,
+            "financialAssets": 162386587
           },
           {
             "year": 2045,
-            "net": 8414002,
-            "financialAssets": 179498543
+            "net": 8156926,
+            "financialAssets": 173872813
           }
         ],
         "totals": {
           "income": 308387184,
           "taxSi": 73821712,
-          "expense": 95701122,
-          "net": 138864350
+          "expense": 100012356,
+          "net": 134553116
         }
       }
     },

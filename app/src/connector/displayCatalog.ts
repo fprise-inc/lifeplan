@@ -254,7 +254,7 @@ export function buildDisplayCatalog(): DisplayCatalog {
       type: "kinds",
       choices: LEVER_KINDS.map((k) => ({ value: k.kind, label: k.label, group: k.group === "よく使う" ? "よく使う項目" : k.group, ...("note" in k ? { note: k.note } : {}) })),
       default: [...DEFAULT_LEVER_KINDS],
-      note: "最初から出さない項目も、対策の「＋ 動かす項目を追加」でその場で足せます。外した項目も、選んだプランで値を変えていれば出ます（FP顧問料は除く）。ローン・口座ごとの項目は、その世帯の当てはまる物すべてに出ます",
+      note: "最初から出さない項目も、対策の「＋ 動かす項目を追加」でその場で足せます。外した項目も、選んだプランで値を変えていれば出ます。ローン・口座ごとの項目は、その世帯の当てはまる物すべてに出ます",
     },
     {
       id: "result.addedItems",

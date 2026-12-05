@@ -235,7 +235,7 @@ export function matchItems(d: Pick<ProposedChange, "target" | "item" | "at" | "l
       if (!inPlace(r)) return false;
       return (r !== null && r.kind === "address" && hits(r.address.target as DiffTarget)) || hits(it.target);
     });
-  // 対策の固定の項目（働く最後の年齢・年金の受け取り開始・NISA・生活費・FP顧問料。向き先は構成員・物）を先に探し、当たらなければ入力の欄の
+  // 対策の固定の項目（働く最後の年齢・年金の受け取り開始・NISA・生活費。向き先は構成員）を先に探し、当たらなければ入力の欄の
   // 項目を探す（同じ入力項目ID・同じ向き先の欄〔本人の定年の年齢など〕より、結果の画面の対策を選ぶ。0195）
   const levers = matchIn((p) => p !== "field");
   const found = levers.length > 0 ? levers : matchIn((p) => p === "field");

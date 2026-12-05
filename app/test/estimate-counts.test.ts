@@ -121,11 +121,11 @@ describe("前提条件の標準の値は推定の数とまとめての操作か�
     expect(applyStateOp(wh, inf, "confirm")).toBe(wh);
   });
 
-  it("FP顧問料の契約があれば、前提条件の要約の下に1行（提案の側）", () => {
+  it("FP顧問料の契約があれば、前提条件の要約の下に1行（現状に入るので「提案の側」とは書かない。0288）", () => {
     const wh = open("advisoryFeeProposal");
     const note = itemOf(wh, "assumptions")?.summary?.note;
     expect(note).toMatch(/FP顧問料: /);
-    expect(note).toContain("（提案の側）");
+    expect(note).not.toContain("提案の側");
   });
 });
 

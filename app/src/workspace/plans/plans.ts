@@ -1,7 +1,7 @@
 // プラン（0008 の5 のプランの層の「提案」。0036 の差分の型）: 現状からの差分だけを持つ。保存できるプランの数に上限は付けない。
 // - 差分は3つの種類（値を変える set・物を足す add・物を外す remove）で、当て先（向き先＋入力項目ID＋場所）で当てる（diffs.ts）
 // - プランは土台（別のプラン）を持てる。プランの中身＝現状に、土台のいちばん下から順に差分を当てた世帯（作業中の世帯。0036 の6）
-//   プランごとに 外す → 足す → 値を変える、そのあと合成の対策（同じ名前は後のプランが勝つ。欄 → 対策 → FP顧問料の順）
+//   プランごとに 外す → 足す → 値を変える、そのあと合成の対策（同じ名前は後のプランが勝つ。欄 → 対策の順）
 // - 入力（現状）を直すと、全部のプランに反映される（差分を新しい現状に当て直す）。当て先が無くなった・作った時点の値と今の現状が
 //   違う、などは「要確認」（0036 の7。保存しない。保存するのは読み替えられなかった差分の印だけ）
 // - 「このプランを現状に反映する」は、作業中の世帯を現状にする
@@ -15,12 +15,12 @@ import { newId, type WorkingHousehold } from "../input/household.ts";
 import type { ContingencyPlan } from "../contingency/planData.ts";
 import { applyPremiseDiffs, premisePath, readPath } from "../contingency/premiseItems.ts";
 import { drawdownOf, drawdownStartEstimate, setDrawdown } from "../input/savings/model.ts";
-import { applyAdvisoryFee, applyLevers, LEVER_KEYS, type LeverValues } from "../levers.ts";
+import { applyLevers, LEVER_KEYS, type LeverValues } from "../levers.ts";
 import { keyOf, readAt, resolveKey, unbox, type Address, type Reading } from "../store/readings.ts";
 import type { MixPart } from "./allocation.ts";
 import { pctText } from "./decimal.ts";
 import { addAt, addressOf, addsOnePer, boxAt, collectionOf, indexOfObject, isLever, isSharedDiff, holderExists, objectIdOfTarget, placeExists, removeAt, removedNow, removeObject, sameJson, sameSlotIn, supersededDiffs, writeAt, type DiffBox, type PlanDiff } from "./diffs.ts";
-import { catalogKeysIn, catalogKeysOf, reemploymentFor, type Catalog, type ItemValue, type MovableItem, type RateShift } from "./items.ts";
+import { catalogKeysIn, catalogKeysOf, isFeeAmountKey, reemploymentFor, type Catalog, type ItemValue, type MovableItem, type RateShift } from "./items.ts";
 import { COLLECTION_LABELS, diffRows, planView, type DiffRow } from "./planEdit.ts";
 import { stackDiffs } from "./stack.ts";
 
@@ -210,7 +210,7 @@ const shortText = (v: unknown): string => {
 
 /**
  * 差分を現状に当てる（0036 の6）: 土台のいちばん下からプランごとに 外す → 足す → 値を変える。そのあと、動かす項目のキーに戻せる
- * 値の差分（当て先の set）と合成の対策を、同じキーは後のプランが勝つように重ね、欄 → 対策 → FP顧問料の順（欄どうしは動かす項目の
+ * 値の差分（当て先の set）と合成の対策を、同じキーは後のプランが勝つように重ね、欄 → 対策の順（欄どうしは動かす項目の
  * 一覧の順）で1回ずつ当てる（合成の対策は今の値からの増減で当てるものがあるので、0.16 と同じ順に当てる）。`extra` は結果のタブで
  * 動かしている値（最後に勝つ）。要確認（0036 の7）は、当て先・外す物を作業中の世帯で、作った時点の値を現状で比較する
  */
@@ -369,8 +369,6 @@ export function applyDiffs(wh: WorkingHousehold, plans: readonly { id: string; d
   }
   const r = reemploymentFor(wh, cat.selfId);
   let req = Object.keys(lv).length > 0 ? applyLevers(w.request, cat.selfId, lv, r !== undefined ? { reemployment: r } : {}) : w.request;
-  const fee = keyed.get("lever:fee")?.value;
-  if (typeof fee === "boolean") req = applyAdvisoryFee(req, fee);
   for (const [k, e] of keyed) if (e.diff !== null && !reviews.has(e.diff.id) && cat.byKey.get(k)?.phase !== "field") reviews.set(e.diff.id, review("ok"));
   if (startByRetire) req = withDrawdownStartByRetire(req);
   // プランの表はいつも現状と同じ年で終わる（表の最後の年はどのプランにも共通。0043 の追記 2026-11-05）
@@ -495,7 +493,7 @@ function ownDiffs(values: Values, baseValues: Values, wh: WorkingHousehold, cat:
     else prevByKey.set(k, d);
   }
   const out: PlanDiff[] = [];
-  // 今の一覧に無く、当て先の欄にも読めない鍵（現状から物を外している間の、その物の対策。FP顧問料の契約を外している間の顧問料など）。
+  // 今の一覧に無く、当て先の欄にも読めない鍵（現状から物を外している間の、その物の対策。住宅ローンを外している間のそのローンの金利など）。
   // 画面では動かせないので値から作り直さず、前の差分をそのまま残す（物を現状に戻すと、また当たる）
   const unlisted = (k: string) => !cat.byKey.has(k) && resolveKey(k, inputOf(wh))?.kind !== "address";
   for (const [k, v] of Object.entries(values)) {
@@ -828,13 +826,14 @@ export function headLetter(name: string): string | undefined {
 
 function phrase(it: MovableItem, v: ItemValue, now: ItemValue): string {
   if (it.key.endsWith(":prepay") && typeof v === "number") return `借入を${man(v)}万円減らす`;
+  // 対策「FP顧問料」の単発・継続の額を0にしたとき（0288）
+  if (isFeeAmountKey(it.key) && v === 0) return `${it.short}をなしにする`;
   if (typeof v === "number" && typeof now === "number" && (it.control.kind === "range" || (it.control.kind === "field" && it.control.field.kind === "yen") || it.key === "lever:livingMonthly" || it.key === "lever:nisaMonthly")) {
     const d = v - now;
     return `${it.short}を${man(Math.abs(d))}万円${d < 0 ? "減らす" : "増やす"}`;
   }
   if (it.key === "lever:retireAge" && typeof v === "number") return `${v}歳まで働く`;
   if (it.key === "lever:pensionAge" && typeof v === "number") return `年金を${v}歳から`;
-  if (it.key === "lever:fee") return v === true ? "FP顧問料を入れる" : v === false ? "FP顧問料を入れない" : "FP顧問料は今の契約だけ";
   if (it.control.kind === "rate" && typeof v === "string") return `金利${pctText(v)}`;
   if (it.control.kind === "outlook") return `金利の見込みを${it.text(v)}に`;
   if (it.key.startsWith("edu:") && it.control.kind === "choice") return `${it.label.replace(/の進路の型$/, "")}の進路を${it.text(v)}に`;

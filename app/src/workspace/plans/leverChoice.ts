@@ -1,5 +1,5 @@
 // 対策に最初から出す項目の選び方（事務所の既定値。0084）: 主画面の対策に、どの世帯でも最初から出す項目。
-// - 選べるのは、対策の固定の項目（働く最後の年齢・年金の受け取り開始・NISA・生活費・FP顧問料）と配偶者の働き方と年収・物価の上昇率（0271）、
+// - 選べるのは、対策の固定の項目（働く最後の年齢・年金の受け取り開始・NISA・生活費）と配偶者の働き方と年収・物価の上昇率（0271）、
 //   「＋ 動かす項目を追加」の資産運用・貯まり方・よく使う項目。入力の欄そのものを動かす項目（field:）は数が多く、
 //   世帯の入力の形で増え減りするので対象にしない（今までどおり「＋ 動かす項目を追加」で足す）
 // - 世帯ごとに1つずつある項目（住宅ローンの借入額・繰上返済・金利、資産運用の配分）は種類で選ぶ。選ぶと、その世帯の当てはまる物すべての項目が出る。
@@ -7,9 +7,10 @@
 // - 事務所データ（office/settings.ts の levers）には、既定の組み合わせとの違いだけを持つ（入力項目の選び方 input/itemChoice.ts と同じ考え方）。
 //   既定の組み合わせは DEFAULT_LEVER_KINDS の1か所。差し替えると、事務所が足した・外した種類はそのままで、触っていない種類は新しい既定に従う
 // - 見せ方だけ: 値も計算も変えない。外した項目でも、選んだプランで現状と違う値が入っていれば出す（黙って値を隠さない。0083 の4と同じ）。
-//   ただし FP顧問料は値が入っていても出さない（提案の側に入れるのが既定で、ほとんどのプランに値が入るため。入れているかは結論の下の一文で分かる）
+// - 対策「FP顧問料」（0288）: 契約を入れたら現状に入るので、提案の側で単発の料金と継続の顧問料の額をそれぞれ減額・0にする項目
+//   （入力の欄から作る項目 field:ev/fee/<契約>/one/<n>/amount・rec/monthly・rec/annual。前の「入れる・入れない」の切り替えはなくした）
 // - 世帯ごとには持たない（その場で「＋ 動かす項目を追加」で足せる。足した項目は今までどおり世帯の作業の状態 shownItems）
-import type { Catalog, MovableItem } from "./items.ts";
+import { isFeeAmountKey, type Catalog, type MovableItem } from "./items.ts";
 import type { Values } from "./plans.ts";
 
 /** 対策に最初から出せる項目の種類（一覧の並び＝対策の並び） */
@@ -21,7 +22,8 @@ export const LEVER_KINDS = [
   { kind: "spouse:work", group: "対策", label: "配偶者の働き方と年収", note: "配偶者がいる世帯だけ" },
   // 前提条件の物価の上昇率を 0.1% 刻みで動かす（0271。キーは前提条件の欄と同じ field:assume/inflation）
   { kind: "premise:inflation", group: "対策", label: "物価の上昇率" },
-  { kind: "lever:fee", group: "対策", label: "FP顧問料（入れる・入れない）", note: "契約がある世帯だけ" },
+  // 単発の料金と継続の顧問料の額を、提案の側で減額・0にする（0288。種類の名前は前の「入れる・入れない」と同じ lever:fee のまま）
+  { kind: "lever:fee", group: "対策", label: "FP顧問料（単発・継続の額）", note: "契約がある世帯だけ。減額・0にできます" },
   { kind: "inv:monthly", group: "資産運用", label: "毎月の積立額" },
   { kind: "inv:rate", group: "資産運用", label: "運用の利回り（預金を除く）" },
   { kind: "inv:stop", group: "資産運用", label: "積立をやめる年齢" },
@@ -99,6 +101,7 @@ export function withStart(c: LeverChoice | undefined, kind: LeverKind, on: boole
 
 /** 動かす項目のキー → 種類（ローン・口座ごとの項目は物の ID を除いた種類。入力の欄の項目〔field:〕と知らない項目は null） */
 export function leverKindOf(key: string): LeverKind | null {
+  if (isFeeAmountKey(key)) return "lever:fee";
   if (KNOWN.has(key) && key !== "mix" && !key.startsWith("loan:") && !key.startsWith("spouse:")) return key as LeverKind;
   if (/^spouse:.+:work$/.test(key)) return "spouse:work";
   if (key === "field:assume/inflation") return "premise:inflation";
@@ -128,18 +131,17 @@ export interface LeverView {
   added: MovableItem[];
 }
 
-const isLeverPhase = (it: MovableItem) => it.phase === "lever" || it.phase === "fee";
+const isLeverPhase = (it: MovableItem) => it.phase === "lever";
 
 /**
  * 対策に出す項目を決める。values は選んだプランで現状と違う値（plans.ts の movedValues。現状のときは空）。
  * 最初から出す項目・「＋ 動かす項目を追加」で足した項目（shown）・選んだプランで値が入っている項目を出す。
  * 現状と同じ値（「外す」で現状に戻した値。土台のプランが動かした項目を戻すと、値として残る）は values に入れない（入れると「外す」を押しても消えない）。
- * FP顧問料は、値が入っていても出さない（最初から出すか、足したときだけ。上の注記）
  */
 export function leverView(cat: Catalog, c: LeverChoice | undefined, shown: readonly string[], values: Values, defaults: readonly LeverKind[] = DEFAULT_LEVER_KINDS): LeverView {
   const fixed = startKeys(cat, c, defaults);
   const picked = new Set(shown);
-  const valued = (k: string) => k !== "lever:fee" && Object.hasOwn(values, k);
+  const valued = (k: string) => Object.hasOwn(values, k);
   const top = cat.items.filter((it) => fixed.has(it.key) || (isLeverPhase(it) && (picked.has(it.key) || valued(it.key))));
   const inTop = new Set(top.map((it) => it.key));
   const rest = (it: MovableItem | undefined): it is MovableItem => it !== undefined && !inTop.has(it.key);

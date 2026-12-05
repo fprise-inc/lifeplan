@@ -12,7 +12,7 @@ import { TAKEAWAY_FORMAT, TAKEAWAY_LEVER_KEYS, TAKEAWAY_VERSION, type TakeawayLe
 import { isMeetingDate, latestMeeting } from "../meetings/meetings.ts";
 import { applyTry, type LeverConfig, type TryValues } from "../../takeaway/levers.ts";
 import type { WorkingHousehold } from "../input/household.ts";
-import { feeSummary, hasAdvisoryFee, readLevers } from "../levers.ts";
+import { readLevers } from "../levers.ts";
 import { CURRENT } from "../plans/band.ts";
 import { ageSliderBounds, amountRange, reemploymentFor, type Catalog } from "../plans/items.ts";
 import { applyValues, type Values } from "../plans/plans.ts";
@@ -27,7 +27,7 @@ export const STANDARD_NOTICES: readonly string[] = [
 ];
 
 /** 顧客が動かせるつまみの選択（外したいものを外す。既定は結果の画面の対策と同じ全部） */
-export type TakeawayKnob = TakeawayLeverKey | "fee";
+export type TakeawayKnob = TakeawayLeverKey;
 
 export interface TakeawayChoice {
   /** FP の提案のプラン（帯の案の ID） */
@@ -143,7 +143,7 @@ export function leverItems(ctx: TakeawayContext, requests: readonly EngineReques
   return out;
 }
 
-/** 制度データを絞るための確かめの要求: 載せるプランと、提案のプランでつまみをそれぞれ端まで動かしたもの・FP顧問料を入れ替えたもの */
+/** 制度データを絞るための確認の要求: 載せるプランと、提案のプランでつまみをそれぞれ端まで動かしたもの */
 export function probeRequests(payload: TakeawayPayload): EngineRequest[] {
   const out = payload.plans.map((p) => p.request);
   const prop = payload.plans.find((p) => p.letter === payload.proposal) ?? payload.plans[0];
@@ -151,7 +151,6 @@ export function probeRequests(payload: TakeawayPayload): EngineRequest[] {
   const cfg: LeverConfig = payload.levers;
   const tries: TryValues[] = [];
   for (const it of cfg.items) tries.push({ levers: { [it.key]: it.min } }, { levers: { [it.key]: it.max } });
-  if (cfg.fee !== null) tries.push({ levers: {}, fee: true }, { levers: {}, fee: false });
   for (const t of tries) out.push(applyTry(prop.request, cfg, t));
   return out;
 }
@@ -172,7 +171,6 @@ export function buildPayload(ctx: TakeawayContext, choice: TakeawayChoice, notic
     self: ids.of(ctx.catalog.selfId),
     reemployment: re === undefined ? null : { fromAge: re.fromAge, type: re.type, annualSalary: re.annualSalary, ...(re.standardMonthlyRemuneration !== undefined ? { standardMonthlyRemuneration: re.standardMonthlyRemuneration } : {}) },
     items: leverItems(ctx, raw, choice.excluded),
-    fee: !choice.excluded.has("fee") && hasAdvisoryFee(ctx.wh.request) && ctx.catalog.byKey.has("lever:fee") ? { note: feeSummary(ctx.wh.request) } : null,
   };
   return {
     format: TAKEAWAY_FORMAT,

@@ -17,7 +17,7 @@ import { moneyThreeModel } from "../../workspace/moneyThree.ts";
 import { depletionYear, displayYears, toPresentation } from "../../workspace/present.ts";
 import { ageInYear, roles } from "../../workspace/roles.ts";
 import { BS_GROUP_LABEL, BS_GROUP_SHORT, type BsGroup } from "../../../../report/src/index.ts";
-import { applyTry, feeOn, leverText, leverValues, NO_TRY, tickText, type TryValues } from "../levers.ts";
+import { applyTry, leverText, leverValues, NO_TRY, tickText, type TryValues } from "../levers.ts";
 import { TAKEAWAY_NOTES, type TakeawayData, type TakeawayLever } from "../model.ts";
 import { TakeawayCalc, type EngineLike } from "./calc.ts";
 
@@ -50,7 +50,7 @@ function useViewport(): { w: number; h: number } {
 
 type Tries = Record<string, TryValues>;
 
-const hasTry = (t: TryValues | undefined) => t !== undefined && (Object.keys(t.levers).length > 0 || t.fee !== undefined);
+const hasTry = (t: TryValues | undefined) => t !== undefined && Object.keys(t.levers).length > 0;
 
 export interface TakeawayViewProps {
   data: TakeawayData;
@@ -119,8 +119,6 @@ export function TakeawayView({ data, engine, preview = false }: TakeawayViewProp
   const locked = sel === "A" ? "現状（プランA）はつまみで動かせません。上のプランの帯でほかのプランを選ぶと、つまみで試せます。" : null;
   const fpValues = leverValues(planOf(sel).request, p.levers);
   const nowValues = leverValues(requests[sel] as EngineRequest, p.levers);
-  const fpFee = feeOn(planOf(sel).request);
-  const nowFee = feeOn(requests[sel] as EngineRequest);
   const begin = () => {
     if (before.current === null) before.current = tries;
   };
@@ -138,14 +136,6 @@ export function TakeawayView({ data, engine, preview = false }: TakeawayViewProp
       else levers[k] = v;
       return { ...t, [sel]: { ...cur, levers } };
     });
-  };
-  const setFee = (on: boolean) => {
-    const b = tries;
-    const cur = tries[sel] ?? NO_TRY;
-    const next: TryValues = { levers: cur.levers };
-    if (on !== fpFee) next.fee = on;
-    setTries({ ...tries, [sel]: next });
-    setHistory((h) => [...h.slice(-49), b]);
   };
   const undo = () => {
     const last = history.at(-1);
@@ -280,10 +270,8 @@ export function TakeawayView({ data, engine, preview = false }: TakeawayViewProp
         items={p.levers.items}
         fpValues={fpValues}
         nowValues={nowValues}
-        fee={p.levers.fee === null ? null : { note: p.levers.fee.note, on: nowFee, fp: fpFee }}
         onSlide={setLever}
         onRelease={commit}
-        onFee={setFee}
         onUndo={undo}
         canUndo={history.length > 0}
         onReset={resetAll}
@@ -361,10 +349,8 @@ interface LeversProps {
   items: readonly TakeawayLever[];
   fpValues: Partial<Record<TakeawayLever["key"], number>>;
   nowValues: Partial<Record<TakeawayLever["key"], number>>;
-  fee: { note: string; on: boolean; fp: boolean } | null;
   onSlide: (k: TakeawayLever["key"], v: number) => void;
   onRelease: () => void;
-  onFee: (on: boolean) => void;
   onUndo: () => void;
   canUndo: boolean;
   onReset: () => void;
@@ -373,7 +359,7 @@ interface LeversProps {
 
 function Levers(p: LeversProps) {
   const rows = p.items.filter((it) => p.nowValues[it.key] !== undefined);
-  if (rows.length === 0 && p.fee === null) return null;
+  if (rows.length === 0) return null;
   const locked = p.locked !== null;
   const fpTag = (t: string) => `FPの提案: ${t}`;
   return (
@@ -455,26 +441,6 @@ function Levers(p: LeversProps) {
             </div>
           );
         })}
-        {p.fee !== null ? (
-          <div class={`lever toggle${p.fee.on !== p.fee.fp ? " changed" : ""}`}>
-            <div class="lever-head">
-              <span class="lever-label">FP顧問料</span>
-              <span class="lever-val">{p.fee.on ? "入れる" : "入れない"}</span>
-            </div>
-            <span class="tg" role="group" aria-label="FP顧問料">
-              <button type="button" aria-pressed={!p.fee.on} onClick={() => p.fee?.on === true && p.onFee(false)} data-fee-toggle="off">
-                入れない
-              </button>
-              <button type="button" aria-pressed={p.fee.on} onClick={() => p.fee?.on === false && p.onFee(true)} data-fee-toggle="on">
-                入れる
-              </button>
-            </span>
-            <div class="lever-note">
-              <span>{p.fee.note}</span>
-              <span class="base-tag">{fpTag(p.fee.fp ? "入れる" : "入れない")}</span>
-            </div>
-          </div>
-        ) : null}
       </fieldset>
     </section>
   );

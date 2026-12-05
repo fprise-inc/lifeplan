@@ -85,11 +85,11 @@ import { FpTools } from "./tools/FpTools.tsx";
 import { EndYearNote, Insights, useInheritanceFor } from "./tools/Insights.tsx";
 import { pensionNotices } from "./input/stages/pension.ts";
 import { withProvisionalHousing } from "./input/housingCredit.ts";
-import { LeverCard, type FeeToggle, type LeverRow } from "./LeverPanel.tsx";
+import { LeverCard, type LeverRow } from "./LeverPanel.tsx";
 import { bandShown, donutPanes, donutShown, donutYear, investChart, investVerdict, STRESS_KEYS, stressSlots, type StressKey } from "./invest/present.ts";
 import { InvestBar, DonutCard } from "./invest/InvestBar.tsx";
 import { DrawdownCalc } from "./invest/DrawdownCalc.tsx";
-import { advisoryFeeState, feeSummary, hasAdvisoryFee, LEVER_KEYS, livingLeverBlock, type LeverKey } from "./levers.ts";
+import { hasAdvisoryFee, LEVER_KEYS, livingLeverBlock, withoutAdvisoryFee, type LeverKey } from "./levers.ts";
 import { MemoDrawer } from "./MemoDrawer.tsx";
 import { MeetingTools } from "./meetings/MeetingTools.tsx";
 import { latestMeeting, withMeetings, type Meeting } from "./meetings/meetings.ts";
@@ -210,7 +210,7 @@ function safeDecode(v: string): string {
   }
 }
 
-/** URL の # の後ろ（画面の確かめ用: #big・#household=…（blank は空の世帯）・#levers=65,65,30000,280000・#year=2047・#evidence=pension:self:2047・#selfcheck・#tab=input・#open=work（#stage=work も同じ）・#level=detail・#fee=off・#scenario=death:self・#memo・#snapshots（入力のホームで控えの一覧を開く）・#meetings（入力のホームで面談の履歴を開く）・#fpmenu（上の帯の FP のメニューを開く）・#choose（入力のホームの「入力項目を選ぶ」を開く）・#officedefaults（事務所の既定値のパネルを開く）・#premisemenu（万一のときの画面の想定の前提で「＋ 動かす項目を追加」の一覧を開く）・#notices（結果のタブの計算の知らせを開く）・#report=takeaway（提案書のタブを持ち帰り用のレポートで開く）・#cgplan=B（万一のときの画面で見るプランの帯の文字）・#find=留学（入力のホームの「探して開く」にこの言葉を入れて開く）・#chart=flows・#explain=2・
+/** URL の # の後ろ（画面の確かめ用: #big・#household=…（blank は空の世帯）・#levers=65,65,30000,280000・#year=2047・#evidence=pension:self:2047・#selfcheck・#tab=input・#open=work（#stage=work も同じ）・#level=detail・#scenario=death:self・#memo・#snapshots（入力のホームで控えの一覧を開く）・#meetings（入力のホームで面談の履歴を開く）・#fpmenu（上の帯の FP のメニューを開く）・#choose（入力のホームの「入力項目を選ぶ」を開く）・#officedefaults（事務所の既定値のパネルを開く）・#premisemenu（万一のときの画面の想定の前提で「＋ 動かす項目を追加」の一覧を開く）・#notices（結果のタブの計算の知らせを開く）・#report=takeaway（提案書のタブを持ち帰り用のレポートで開く）・#cgplan=B（万一のときの画面で見るプランの帯の文字）・#find=留学（入力のホームの「探して開く」にこの言葉を入れて開く）・#chart=flows・#explain=2・
  * #items=loan,rate,shift,mix,surplus（開発用のサーバーだけ: 動かす項目を足す）・#seed=plans（開発用のサーバーだけ: 見本の案を5つ）・#seedopen・#addmenu・#save・#selfcheck=plans・
  * #sel=C・#base=B（帯の案の文字）・#diff（表に差を表示）・#settings（表示の設定を開く）・#metrics=assetsAtAge,takeHome・#age=90・#compare（比較の表を開く）・#list（案の一覧を開く）・#scroll=table・#layout=side（グラフを左右に並べる）・
  * #tab=rental（収益不動産のタブ。物件の無い世帯では結果のタブ）・#rental=total|2（見るもの: 全体か物件の番号）・#rentalyear=2034（指標の年）） */
@@ -260,8 +260,6 @@ export function parseHash(hash: string): {
   cgPlan?: string;
   /** #find=留学: 入力のホームの「探して開く」に入れておく言葉 */
   find?: string;
-  /** #fee=off: FP顧問料を入れない提案で開く */
-  feeOff?: boolean;
   /** #scenario=death:self: 万一の画面で開く想定 */
   scenario?: string;
   /** #selfcheck=contingency: 万一の画面の自己確認 */
@@ -355,7 +353,6 @@ export function parseHash(hash: string): {
     else if (k === "seedopen") out.seedOpen = true;
     else if (k === "addmenu") out.addMenu = true;
     else if (k === "save") out.save = true;
-    else if (k === "fee" && v === "off") out.feeOff = true;
     else if (k === "find" && v !== undefined) out.find = safeDecode(v).slice(0, 40);
     else if (k === "scenario" && v !== undefined) out.scenario = v;
     else if (k === "household" && v !== undefined) out.household = v;
@@ -392,7 +389,6 @@ const BLANK = "__blank__";
 /** 小窓のうち、グラフの外の高さ（文字の大きさ 16px のとき。上の帯・凡例・余白） */
 const MAIN_PIP_EXTRA = 92;
 
-export { feeSummary };
 
 export { leverSteps };
 
@@ -1084,7 +1080,7 @@ export function App() {
     return () => window.removeEventListener("beforeunload", before);
   }, [pushLatest]);
 
-  // ---- 計算の要求（枠: 現状・帯の案。表示の設定で FP顧問料の一文を出すときは、選んだ案の顧問料を入れ替えた枠 alt も）----
+  // ---- 計算の要求（枠: 現状・帯の案。表示の設定で FP顧問料の一文を出すときは、選んだ案から顧問料を払わなかった場合の枠 alt も）----
   const reqCache = useRef(new Map<string, EngineRequest>());
   /**
    * 結果の見方（保存しない自動の差分。0044 の追記）: 物ごとの入れ外しを当てた要求で、全部の枠を計算する。確実な物は外して見られ、
@@ -1115,14 +1111,11 @@ export function App() {
     },
     [rawReqOf],
   );
-  /** 対策「FP顧問料」の値（true 入れる・false 入れない・null 今の契約だけ。0177） */
-  const feeOf = (o: Opened, values: Values): boolean | null => (typeof values["lever:fee"] === "boolean" ? (values["lever:fee"] as boolean) : advisoryFeeState(o.wh.request));
+  /** 「FP顧問料の一文」の比較の枠: 選んだプラン（現状を含む）から顧問料を払わなかった場合（0288。契約は入れたらどのプランにも入る） */
   const altFor = useCallback(
     (o: Opened, w: Work, s: DisplaySettings): EngineRequest | null => {
-      if (!shows(s, "feeLine") || !hasAdvisoryFee(o.wh.request) || w.sel === CURRENT) return null;
-      const v = valuesOf(o.wh, w, w.sel);
-      // 顧問料を入れている案（今の契約だけを含む）は入れない案と、入れない案は入れる案と比較する
-      return reqOf(o, { ...v, "lever:fee": feeOf(o, v) === false });
+      if (!shows(s, "feeLine") || !hasAdvisoryFee(o.wh.request)) return null;
+      return withoutAdvisoryFee(w.sel === CURRENT ? applyRowsView(o.wh.request, viewRef.current) : reqOf(o, valuesOf(o.wh, w, w.sel)));
     },
     [reqOf],
   );
@@ -1250,7 +1243,7 @@ export function App() {
         o = openedFrom(demo, wh);
       }
       if (o === null) return false;
-      // 最初の案（見本の世帯の既定・URL の #levers）を「B案」として帯に置く。FP顧問料は既定で入れる（#fee=off で入れない）
+      // 最初の案（見本の世帯の既定・URL の #levers）を「B案」として帯に置く
       const first: Values = {};
       const fp = o.demo?.firstProposal ?? {};
       LEVER_KEYS.forEach((k, i) => {
@@ -1258,7 +1251,6 @@ export function App() {
         const v = hv !== undefined && !Number.isNaN(hv) ? hv : fp[k];
         if (v !== undefined) first[`lever:${k}`] = v;
       });
-      if (hasAdvisoryFee(o.wh.request)) first["lever:fee"] = initial.feeOff !== true;
       const values = normalizeValues(first, {}, o.wh, o.catalog);
       let band: string[] = [];
       let shownKeys: string[] = [];
@@ -2240,13 +2232,6 @@ export function App() {
     feeMetricRef.current = feeMetric;
     if (openedRef.current !== null) putWorkRaw(workRef.current, openedRef.current, "set");
   }, [feeMetric]);
-  const setFee = useCallback(
-    (v: boolean | null) => {
-      if (openedRef.current === null) return;
-      setValue("lever:fee", v, "release");
-    },
-    [setValue],
-  );
 
   // ---- 案の操作 ----
   const letters = useMemo(() => (opened === null ? new Map<string, { letter: string; name: string }>() : planLetters(opened.wh.proposals)), [opened]);
@@ -2851,22 +2836,20 @@ export function App() {
   const selValues = opened === null ? {} : valuesOf(opened.wh, work, work.sel);
   const selReq = useMemo(() => (opened === null ? null : reqOf(opened, valuesOf(opened.wh, work, work.sel))), [opened, work, reqOf, rowsView]);
   const baseReq = useMemo(() => (opened === null ? null : reqOf(opened, valuesOf(opened.wh, work, work.base))), [opened, work, reqOf, rowsView]);
-  const feeState = opened !== null && hasAdvisoryFee(opened.wh.request) ? feeOf(opened, selValues) : false;
-  const feeOn = feeState !== false;
   const names = { selected: planLabel(letterOf(work.sel)), base: planLabel(letterOf(work.base)), same: work.sel === work.base };
-  const feeShown = opened !== null && shows(settings, "feeLine") && hasAdvisoryFee(opened.wh.request) && work.sel !== CURRENT;
+  const feeShown = opened !== null && shows(settings, "feeLine") && hasAdvisoryFee(opened.wh.request);
   const provisional = selView?.source !== "canonical" || selView.stale;
   // 今の入力で計算できなかった（エラーの）プランは、前の計算の残りの結果で「足りる」「準備できています」を出さない（0169）
   const failedSlots = new Set(slots.filter((id) => views.get(id)?.error != null));
   const failed = failedSlots.has(work.sel) || failedSlots.has(work.base);
   const model = useMemo(() => {
     if (opened === null || selReq === null || selRes === null || baseRes === null) return null;
-    const fee = feeShown ? { on: feeOn, alt: altRes } : undefined;
+    const fee = feeShown ? { alt: altRes } : undefined;
     const m = toPresentation({ base: opened.wh.request, proposal: selReq, current: baseRes, proposed: selRes, targetAge: settings.atAge, selectedYear, provisional, names, failed, ...(baseReq !== null ? { baseProposal: baseReq } : {}), ...(fee !== undefined ? { fee } : {}), ...(rowNames !== undefined ? { rowNames } : {}), wording });
     if (failed) return m;
     const extra = verdictMetrics(settings, { name: names.selected, m: metricsOf(opened.wh.request, selRes.table, settings.atAge) }, names.same ? null : { name: names.base, m: metricsOf(opened.wh.request, baseRes.table, settings.atAge) });
     return extra.length > 0 ? { ...m, result: { ...m.result, sub: [...m.result.sub, ...extra] } } : m;
-  }, [opened, work, rawReqOf, selReq, baseReq, selRes, baseRes, altRes, feeOn, feeShown, selectedYear, provisional, failed, settings, names.selected, names.base, names.same, rowNames, wording]);
+  }, [opened, work, rawReqOf, selReq, baseReq, selRes, baseRes, altRes, feeShown, selectedYear, provisional, failed, settings, names.selected, names.base, names.same, rowNames, wording]);
   /** 区画「夢と予定」（見方を当てる前の選んでいるプランから並べ、今の見方の答えで一行の結論を出す） */
   const bigMoney = useMemo(
     () => (opened === null || selReq === null || selRes === null ? null : bigMoneyOf(selReq, selRes.table, { raw: rawReqOf(opened, valuesOf(opened.wh, work, work.sel)), current: opened.wh.request, view: rowsView }, failed, wording)),
@@ -3125,10 +3108,6 @@ export function App() {
           const r = amountRange(c.min, c.max, vn, bn);
           return [{ ...common, slider: { kind: "amount", min: r.min, max: r.max, step: c.step, value: vn ?? r.min, base: bn ?? r.min, per: c.per ?? "", tick: c.tick } }];
         });
-  const feeToggle: FeeToggle | null =
-    opened !== null && hasAdvisoryFee(opened.wh.request) && onTop.has("lever:fee")
-      ? { on: feeState, inBase: feeOf(opened, baseValues), mixed: advisoryFeeState(opened.wh.request) === null, note: feeSummary(opened.wh.request), onSet: setFee, onRemove: levView?.fixed.has("lever:fee") === true ? null : () => removeItem(opened, "lever:fee") }
-      : null;
 
   const last = dual.current?.timings.filter((t) => t.kind === "preview").at(-1);
   const lastCanon = dual.current?.timings.filter((t) => t.kind === "canonical").at(-1);
@@ -4259,7 +4238,6 @@ export function App() {
               locked={locked}
               modified={modified.has(work.sel)}
               levers={leverRows}
-              fee={feeToggle}
               fixedRows={fixedRows}
               onSlide={slide}
               onRemove={(k) => removeItem(opened, `lever:${k}`)}

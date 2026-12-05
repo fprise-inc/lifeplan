@@ -113,7 +113,8 @@ const CASES: { name: string; sample: string; moves: Record<string, (now: ItemVal
     moves: { "spouse:*:work": () => ({ type: "regular", annual: 3000000 }), "loan:*:prepay": () => 3000000, "rates:shift": () => ({ add: "0.01", from: "2030-01" }) },
   },
   { name: "物価上昇率を1.5%に（入力の欄から作った項目）", sample: "sampleSelfEmployedFamily", moves: { "field:assume/inflation": () => "0.015" } },
-  { name: "FP顧問料を入れない", sample: "advisoryFeeProposal", moves: { "lever:fee": () => false } },
+  // 対策「FP顧問料」（入れる・入れない）は 0288 でなくした。顧問料は入力の欄から作った項目で動かす
+  { name: "FP顧問料の継続の顧問料を年18万円に（入力の欄から作った項目）", sample: "advisoryFeeProposal", moves: { "field:ev/fee/*/rec/annual": () => 180000 } },
   { name: "働く最後の年齢を65歳に（定年後の働き方のある見本）", sample: "reemployment", moves: { "lever:retireAge": () => 65 } },
   // ここから場所だけ違う項目（0201。場所 at か合成の対策 lever を添えて選ぶ）
   { name: "資産運用の毎月の積立額を月3万円・積立をやめる年齢を55歳に", sample: "salariedCoupleTwoKids", moves: { "inv:monthly": () => 30000, "inv:stop": () => 55 }, ask: { row: "financial", year: 2045 } },

@@ -1,7 +1,7 @@
 // 主画面で動かせる項目（「動かす項目」）の一覧。
-// - 対策の固定の項目（働く最後の年齢・年金の受け取り開始・NISA・生活費・FP顧問料）と、配偶者の働き方と年収（0084）
+// - 対策の固定の項目（働く最後の年齢・年金の受け取り開始・NISA・生活費）と、配偶者の働き方と年収（0084）
 // - よく使う項目（住宅ローンの借入額か繰上返済・金利・変動金利の上昇・資産運用の配分）
-// - 入力の項目の定義（input/stages/ の欄）から作る、数の欄すべて
+// - 入力の項目の定義（input/stages/ の欄）から作る、数の欄すべて（FP顧問料の単発・継続の額の欄は、見出し「対策」の対策「FP顧問料」。0288）
 // 動かした値は案（plans.ts）の差分にだけ入り、入力（現状）は変えない（0008 の5）
 import type { Debt, EngineRequest, ReturnShift } from "../../engine/types.ts";
 import { group } from "../../presentation/format.ts";
@@ -17,7 +17,7 @@ import type { Option } from "../input/form.ts";
 import type { Box, EmploymentPeriod, Household, Member, Timepoint } from "../../engine/types.ts";
 import { buildStages, STAGE_ORDER } from "../input/stages/index.ts";
 import { amountText, pctFromRate, sameRate } from "../input/units.ts";
-import { addMonths, advisoryFeeState, categorySum, feeStateText, hasAdvisoryFee, LEVER_KEYS, leverLivingOf, parseYm, pensionClaimMonth, pensionStarted, readLevers, retireOffAge, type LeverKey, type LeverValues } from "../levers.ts";
+import { addMonths, categorySum, LEVER_KEYS, leverLivingOf, parseYm, pensionClaimMonth, pensionStarted, readLevers, retireOffAge, type LeverKey, type LeverValues } from "../levers.ts";
 import { roles } from "../roles.ts";
 import { keyOf, resolveKey, type Reading } from "../store/readings.ts";
 import { bucketShares, expectedReturn, type MixPart } from "./allocation.ts";
@@ -137,11 +137,11 @@ export interface MovableItem {
   section?: string;
   /** 追加のメニューの見出し */
   group: string;
-  /** 対策の固定の項目（働く最後の年齢・年金の受け取り開始・NISA・生活費・FP顧問料。対策の上に専用の形で出す）。
+  /** 対策の固定の項目（働く最後の年齢・年金の受け取り開始・NISA・生活費。対策の上に専用の形で出す）。
    * どの項目を対策に最初から出すかは、これではなく事務所の既定値で決める（plans/leverChoice.ts。0084） */
   builtin: boolean;
-  /** 当てる順番: 欄 → 対策の固定の項目 → FP顧問料 */
-  phase: "field" | "lever" | "fee";
+  /** 反映する順番: 欄 → 対策の固定の項目（対策「FP顧問料」の入れる・入れないは 0288 でなくした） */
+  phase: "field" | "lever";
   control: Control;
   /** 現状の値 */
   read: (wh: WorkingHousehold) => ItemValue;
@@ -405,28 +405,6 @@ function leverItems(wh: WorkingHousehold, selfId: string, demo: DemoHousehold | 
     same: jsonSame,
     note: (v: ItemValue, o?: { forCustomer?: boolean; view?: WorkingHousehold }) => leverNote(k, wh, selfId, demo, typeof v === "number" ? v : undefined, o?.forCustomer === true, o?.view),
   }));
-}
-
-function feeItem(wh: WorkingHousehold): MovableItem[] {
-  if (!hasAdvisoryFee(wh.request)) return [];
-  const first = (wh.request.input.household.advisoryFees ?? [])[0] as { id: string };
-  return [
-    {
-      key: "lever:fee",
-      item: "advisoryFee.enabled",
-      target: { object: first.id },
-      label: "FP顧問料",
-      short: "FP顧問料",
-      group: "対策",
-      builtin: true,
-      phase: "fee",
-      control: { kind: "toggle" },
-      read: (w) => advisoryFeeState(w.request),
-      apply: (w) => w,
-      text: (v) => feeStateText(typeof v === "boolean" ? v : null),
-      same: jsonSame,
-    },
-  ];
 }
 
 // ---- 配偶者の働き方と年収（0084）: 配偶者の今の働き方の期間の種類と年収を、1つの項目で動かす ----
@@ -1227,6 +1205,13 @@ export function fieldText(f: FieldDef, v: ItemValue): string {
 
 const numberOr = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
+/**
+ * 対策「FP顧問料」の項目（0288）: FP顧問料の契約の単発の料金の額と継続の顧問料の額（月額か年額）の欄から作る項目。契約は入れたら現状に入るので、
+ * 提案の側で単発と継続をそれぞれ減額・0にする（入力の欄の項目のまま、見出しを「対策」に、名前を「FP顧問料: …」にする）
+ */
+const FEE_AMOUNT = /^field:ev\/fee\/([^/]+)\/(one\/\d+\/amount|rec\/(?:monthly|annual))$/;
+export const isFeeAmountKey = (key: string): boolean => FEE_AMOUNT.test(key);
+
 function fieldItems(wh: WorkingHousehold, stages: StageDef[], skip: Set<string>): MovableItem[] {
   const members = new Set(wh.request.input.household.members.map((m) => m.id));
   const input = wh.request.input as unknown as Record<string, unknown>;
@@ -1265,6 +1250,20 @@ function fieldItems(wh: WorkingHousehold, stages: StageDef[], skip: Set<string>)
           });
         }
   });
+  // 対策「FP顧問料」の項目: 見出しを「対策」に、名前を「FP顧問料: 単発の料金（税込）」の形に（契約が2つ以上なら「FP顧問料 2: …」）
+  const fees = (wh.request.input.household.advisoryFees ?? []).map((c) => c.id);
+  for (const it of out) {
+    const m = FEE_AMOUNT.exec(it.key);
+    if (m === null) continue;
+    const n = fees.indexOf(m[1] as string);
+    const head = `FP顧問料${fees.length > 1 && n >= 0 ? ` ${n + 1}` : ""}`;
+    const one = (m[2] as string).startsWith("one/");
+    it.label = `${head}: ${it.short}`;
+    it.short = `${head}（${one ? "単発" : "継続"}）`;
+    it.group = "対策";
+    it.where = head;
+    delete it.section;
+  }
   return withoutSamePlace(out, readings, input);
 }
 
@@ -1321,7 +1320,7 @@ export function buildCatalog(wh: WorkingHousehold, selfId: string, demo: DemoHou
 
 function buildCatalogOf(wh: WorkingHousehold, selfId: string, demo: DemoHousehold | null): Catalog {
   const stages = buildStages(wh);
-  const items = [...leverItems(wh, selfId, demo), ...spouseWorkItem(wh), ...inflationItem(wh, stages), ...feeItem(wh), ...investItems(wh), ...surplusItems(wh), ...loanItems(wh), ...courseItems(wh), ...mixItems(wh), ...fieldItems(wh, stages, fieldSkips(wh, selfId))];
+  const items = [...leverItems(wh, selfId, demo), ...spouseWorkItem(wh), ...inflationItem(wh, stages), ...investItems(wh), ...surplusItems(wh), ...loanItems(wh), ...courseItems(wh), ...mixItems(wh), ...fieldItems(wh, stages, fieldSkips(wh, selfId))];
   return { selfId, items, byKey: new Map(items.map((i) => [i.key, i])) };
 }
 

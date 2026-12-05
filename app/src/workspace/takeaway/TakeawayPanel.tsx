@@ -12,7 +12,6 @@ import type { MoneyThreeSettings } from "../../presentation/model.ts";
 import type { TakeawayData, TakeawayLeverKey } from "../../takeaway/model.ts";
 import { TakeawayView } from "../../takeaway/viewer/TakeawayView.tsx";
 import type { WorkingHousehold } from "../input/household.ts";
-import { hasAdvisoryFee } from "../levers.ts";
 import { CURRENT } from "../plans/band.ts";
 import type { Catalog } from "../plans/items.ts";
 import type { Values } from "../plans/plans.ts";
@@ -55,7 +54,7 @@ export function makePassword(random: (n: number) => Uint8Array = (n) => crypto.g
   return `${out.slice(0, 4).join("")}-${out.slice(4, 8).join("")}-${out.slice(8).join("")}`;
 }
 
-const KNOB_LABEL: Record<TakeawayKnob, string> = { retireAge: "働く最後の年齢", pensionAge: "年金の受け取り開始", nisaMonthly: "NISAの積立額", livingMonthly: "毎月の生活費", fee: "FP顧問料の入れる・入れない" };
+const KNOB_LABEL: Record<TakeawayKnob, string> = { retireAge: "働く最後の年齢", pensionAge: "年金の受け取り開始", nisaMonthly: "NISAの積立額", livingMonthly: "毎月の生活費" };
 const KB = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(2)}MB` : `${Math.round(n / 1024)}KB`);
 
 type Status = { kind: "idle" } | { kind: "busy"; step: string } | { kind: "error"; code: string };
@@ -102,7 +101,7 @@ export function TakeawayPanel(p: Props) {
     remembered.office = office;
   }, [office]);
 
-  const knobs: TakeawayKnob[] = [...(["retireAge", "pensionAge", "nisaMonthly", "livingMonthly"] as TakeawayLeverKey[]).filter((k) => p.catalog.byKey.has(`lever:${k}`)), ...(hasAdvisoryFee(p.wh.request) && p.catalog.byKey.has("lever:fee") ? (["fee"] as const) : [])];
+  const knobs: TakeawayKnob[] = (["retireAge", "pensionAge", "nisaMonthly", "livingMonthly"] as TakeawayLeverKey[]).filter((k) => p.catalog.byKey.has(`lever:${k}`));
   // 表の行の事務所の名前（カスタム層。承認した物だけ）。持ち帰り用のレポートでも画面と同じ名前にする
   const rowNames = rowNamesOf(useContext(OfficeNamesContext));
   // 事務所の基調の色（0121）: 持ち帰り用のレポートの見出しの線・選んだプランの線などに使う（明るい画面の色）
@@ -133,7 +132,7 @@ export function TakeawayPanel(p: Props) {
             trigger: "takeaway",
             memo: `持ち帰り用のレポート（プラン${payload.plans.length}件${usePw ? "・パスワードつき" : ""}）`,
             plan: { id: proposal, letter: l.letter, name: l.name },
-            takeaway: { plans: payload.plans.map((x) => ({ letter: x.letter, name: x.name })), proposal: payload.proposal, password: usePw, knobs: [...payload.levers.items.map((i) => i.key), ...(payload.levers.fee !== null ? ["fee"] : [])], views: ["chart", ...(payload.meeting !== undefined ? ["meeting"] : []), ...(views.balance ? ["balance"] : []), ...(views.moneyThree ? ["moneyThree"] : []), ...(views.table ? ["table"] : [])], createdOn: payload.createdOn, digest: r.digest },
+            takeaway: { plans: payload.plans.map((x) => ({ letter: x.letter, name: x.name })), proposal: payload.proposal, password: usePw, knobs: payload.levers.items.map((i) => i.key), views: ["chart", ...(payload.meeting !== undefined ? ["meeting"] : []), ...(views.balance ? ["balance"] : []), ...(views.moneyThree ? ["moneyThree"] : []), ...(views.table ? ["table"] : [])], createdOn: payload.createdOn, digest: r.digest },
           })
           .catch(() => undefined);
       }

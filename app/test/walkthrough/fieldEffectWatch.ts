@@ -73,8 +73,6 @@ export const NOT_OBSERVED: readonly ShapeRule[] = [
   { shape: "inheritance:ev/*/counterparty", why: "あげる贈与の相手は、贈与税（基礎控除を超える年）と相続税の生前の贈与の加算に効く。見本の贈与は年50万円で基礎控除の中" },
   { shape: "inheritance:ev/*/gift/purpose", why: "贈与の使い道（住宅資金の非課税など）は、贈与税がかかる額のときだけ効く（見本の贈与は基礎控除の中）" },
   { shape: "inheritance:ev/*/gift/method", why: "課税の方法（暦年・相続時精算）は、贈与税がかかる額か相続時精算課税の加算のときだけ効く（見本の贈与は基礎控除の中で、相続の目安の年より前に終わる）" },
-  { shape: "assumptions:ev/fee/*/rec/monthly", why: "「現状にも入れる」を外した FP顧問料（提案の側の契約）は、プランの結果にだけ効く（この点検は現状の結果を見る）" },
-  { shape: "fee:ev/fee/*/rec/monthly", why: "「現状にも入れる」を外した FP顧問料（提案の側の契約）は、プランの結果にだけ効く（この点検は現状の結果を見る）" },
   { shape: "savings:sav/*/mix/*/share", why: "口座の資産の配分の割合は、配分に資産の種類が2つ以上あるときだけ（1つだけの配分はその種類の利回りで、割合によらない）" },
   { shape: "work:work/period/*/size", why: "勤め先の従業員数は、パートなどの社会保険の加入の境目をまたぐときだけ" },
   { shape: "work:work/period/*/corpDb", why: "勤め先の企業年金の有無は、iDeCo の掛金の上限だけ" },

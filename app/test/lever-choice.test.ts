@@ -47,23 +47,21 @@ const spouseKey = (wh: WorkingHousehold) => `spouse:${wh.request.input.household
 const MODELS = ["singleEarnerTwoKids", "salariedCoupleTwoKids", "pairLoan", "investmentCouple", "lifetime100Plan", "advisoryFeeProposal", "dualAssetsTwoKids", "surplusSaving", "single25"];
 
 describe("既定（事務所が何も選んでいないとき）", () => {
-  it("働く最後の年齢・年金の受け取り開始・毎月の生活費・配偶者の働き方と年収の4つ。NISA と FP顧問料（契約がある世帯でも）は出さず、追加の一覧に出る", () => {
+  it("働く最後の年齢・年金の受け取り開始・毎月の生活費・配偶者の働き方と年収の4つ。NISA は出さず、追加の一覧に出る。FP顧問料は項目に無い（0288）", () => {
     expect(DEFAULT_LEVER_KINDS).toEqual(["lever:retireAge", "lever:pensionAge", "lever:livingMonthly", "spouse:work"]);
     expect(startKinds({})).toEqual(DEFAULT_LEVER_KINDS);
     for (const id of MODELS) {
       const wh = addAdvisoryFee(open(id), ids());
       const cat = catOf(wh);
       const v = leverView(cat, {}, [], {});
-      // 前の5つ（builtin）から NISA と FP顧問料を除き、配偶者がいれば配偶者の働き方と年収を足した物
-      const want = keys(cat.items.filter((it) => (it.builtin && it.key !== "lever:nisaMonthly" && it.key !== "lever:fee") || it.key.startsWith("spouse:")));
+      // 前の4つ（builtin）から NISA を除き、配偶者がいれば配偶者の働き方と年収を足した物
+      const want = keys(cat.items.filter((it) => (it.builtin && it.key !== "lever:nisaMonthly") || it.key.startsWith("spouse:")));
       expect(keys(v.top), id).toEqual(want);
       expect(v.added, id).toEqual([]);
-      expect(cat.byKey.has("lever:fee"), id).toBe(true);
-      expect(v.top.some((it) => it.key === "lever:fee"), id).toBe(false);
-      // 見本の最初のプランのように顧問料を「入れる」にしていても、既定では出さない（入れているかは結論の下の一文で分かる）
-      expect(leverView(cat, {}, [], { "lever:fee": true }).top.some((it) => it.key === "lever:fee"), id).toBe(false);
+      // 顧問料の契約があっても、対策「FP顧問料」は無い（追加の一覧にも出ない）
+      expect(cat.byKey.has("lever:fee"), id).toBe(false);
       const feeMenu = renderToString(h(ItemMenu, { catalog: cat, shown: visibleKeys(v), fixed: v.fixed, onPick: noop, onClose: noop }));
-      expect(feeMenu, id).toContain('data-pick="lever:fee"');
+      expect(feeMenu, id).not.toContain('data-pick="lever:fee"');
       expect(v.top.some((it) => it.key.startsWith("spouse:")), id).toBe(id !== "single25");
       if (cat.byKey.has("lever:nisaMonthly")) {
         const menu = renderToString(h(ItemMenu, { catalog: cat, shown: visibleKeys(v), fixed: v.fixed, onPick: noop, onClose: noop }));
@@ -84,11 +82,12 @@ describe("既定（事務所が何も選んでいないとき）", () => {
     expect(keys(leverView(cat, {}, [], first !== nisaNow && first !== null ? { "lever:nisaMonthly": first } : {}).top).includes("lever:nisaMonthly")).toBe(first !== nisaNow && first !== null);
   });
 
-  it("どの動かす項目も、入力の欄（field:）でなければ種類を持つ（項目を足したら種類も足す。対策の物価の上昇率は前提条件の欄と同じキーで種類を持つ。0271）", () => {
+  it("どの動かす項目も、入力の欄（field:）でなければ種類を持つ（項目を足したら種類も足す。対策の物価の上昇率は前提条件の欄と同じキーで種類を持つ。0271。FP顧問料の単発・継続の額の欄は対策「FP顧問料」の種類。0288）", () => {
     for (const id of MODELS) {
       const cat = catOf(addAdvisoryFee(open(id), ids()));
       for (const it of cat.items) {
         if (it.key === "field:assume/inflation") expect(leverKindOf(it.key)).toBe("premise:inflation");
+        else if (/^field:ev\/fee\/[^/]+\/(one\/\d+\/amount|rec\/(monthly|annual))$/.test(it.key)) expect(leverKindOf(it.key), it.key).toBe("lever:fee");
         else if (it.key.startsWith("field:")) expect(leverKindOf(it.key)).toBeNull();
         else expect(leverKindOf(it.key), it.key).not.toBeNull();
       }
@@ -182,10 +181,8 @@ describe("値が入っていれば、外しても出す", () => {
     const c: LeverChoice = { hidden: ["spouse:work"] };
     const none = leverView(cat, c, [], {});
     expect(keys(none.top)).toEqual(["lever:retireAge", "lever:pensionAge", "lever:livingMonthly"]);
-    // FP顧問料だけは、値が入っていても出さない（最初から出すか、足したときだけ）
-    const v = leverView(cat, c, [], { "lever:nisaMonthly": 50_000, "lever:fee": true, "inv:rate": "0.04" });
+    const v = leverView(cat, c, [], { "lever:nisaMonthly": 50_000, "inv:rate": "0.04" });
     expect(keys(v.top)).toEqual(["lever:retireAge", "lever:pensionAge", "lever:nisaMonthly", "lever:livingMonthly"]);
-    expect(keys(leverView(cat, c, ["lever:fee"], { "lever:fee": true }).top)).toEqual(["lever:retireAge", "lever:pensionAge", "lever:livingMonthly", "lever:fee"]);
     // 外した配偶者の働き方と年収も、値が入っていれば足した項目として出す（外せる）
     expect(keys(leverView(cat, c, [], { [spouseKey(wh)]: { type: "regular", annual: 3_000_000 } }).added)).toEqual([spouseKey(wh)]);
     expect(v.fixed.has("lever:nisaMonthly")).toBe(false);
@@ -196,42 +193,17 @@ describe("値が入っていれば、外しても出す", () => {
   });
 });
 
-describe("FP顧問料（既定では出さない。事務所の既定値で足せる）", () => {
-  it("事務所の既定値で足すと、契約がある世帯に今までどおり出る。外すと出さない", () => {
+describe("FP顧問料（0288 で単発・継続の額を減額・0にする対策に。既定では出さない）", () => {
+  it("事務所の既定値で足すと、契約がある世帯に単発・継続の額の項目が出る。入れる・入れないの切り替え（lever:fee の項目）は無い", () => {
     const wh = addAdvisoryFee(open("salariedCoupleTwoKids"), ids());
     const cat = catOf(wh);
-    const c = withStart({}, "lever:fee", true);
+    expect(cat.byKey.has("lever:fee")).toBe(false);
+    const c = readLeverChoice({ shown: ["lever:fee"] });
     expect(c).toEqual({ shown: ["lever:fee"] });
-    const v = leverView(cat, c, [], {});
-    expect(keys(v.top)).toEqual(["lever:retireAge", "lever:pensionAge", "lever:livingMonthly", spouseKey(wh), "lever:fee"]);
-    // 最初から出すので外せない（「外す」を付けない）
-    expect(v.fixed.has("lever:fee")).toBe(true);
-    // 既定に無いので、外しても何も持たない（前の事務所データの hidden は読めば残るが、出さないのは同じ）
-    expect(isEmptyLeverChoice(withStart(c, "lever:fee", false))).toBe(true);
-    expect(leverView(cat, readLeverChoice({ hidden: ["lever:fee"] }), [], {}).top.some((it) => it.key === "lever:fee")).toBe(false);
-    // 契約の無い世帯は、足しても出ない
-    const plain = catOf(open("salariedCoupleTwoKids"));
-    expect(keys(leverView(plain, c, [], {}).top)).toEqual(keys(leverView(plain, {}, [], {}).top));
-  });
-
-  it("対策に出さないだけで、計算は変わらない（現状に入れていない契約は顧問料0のまま。プランで入れたものは入る）", () => {
-    const wh = addAdvisoryFee(open("salariedCoupleTwoKids"), ids());
-    const cat = catOf(wh);
-    const c: LeverChoice = {};
-    expect(leverView(cat, c, [], {}).top.some((it) => it.key === "lever:fee")).toBe(false);
-    // 選び方は計算の要求に入らない: 値の無いプランの要求は、契約を現状のまま持つ
-    const req = applyValues(wh, {}, cat);
-    expect(req.input.household.advisoryFees).toEqual(wh.request.input.household.advisoryFees);
-    expect(advisoryFeeSummary(preview(req))).toBeNull();
-    // プランで入れた（値が入っている）なら、対策に出していなくても計算に入る。「＋ 動かす項目を追加」で足せば切り替えが出る
-    const on = { "lever:fee": true };
-    expect(leverView(cat, c, [], on).top.some((it) => it.key === "lever:fee")).toBe(false);
-    expect(leverView(cat, c, ["lever:fee"], on).top.some((it) => it.key === "lever:fee")).toBe(true);
-    expect(advisoryFeeSummary(preview(applyValues(wh, on, cat)))?.total).toBeGreaterThan(0);
-    // 契約の無い世帯は、そもそも FP顧問料の項目が無い
-    const plain = catOf(open("salariedCoupleTwoKids"));
-    expect(plain.byKey.has("lever:fee")).toBe(false);
-    expect(keys(leverView(plain, c, [], {}).top)).toEqual(keys(leverView(plain, {}, [], {}).top));
+    expect(keys(leverView(cat, c, [], {}).top).filter((k) => k.startsWith("field:ev/fee/"))).toHaveLength(2);
+    expect(leverView(cat, {}, [], {}).top.some((it) => it.key.startsWith("field:ev/fee/"))).toBe(false);
+    // 対策に出さなくても、契約は現状にもプランにも入る
+    expect(advisoryFeeSummary(preview(applyValues(wh, {}, cat)))?.total).toBeGreaterThan(0);
   });
 });
 
@@ -242,11 +214,11 @@ describe("事務所データ（readOfficeSettings）", () => {
     expect(r.levers).toEqual({});
     expect(startKinds(r.levers)).toEqual(DEFAULT_LEVER_KINDS);
     expect(readOfficeSettings({ ...old, levers: "abc" }).levers).toEqual({});
-    expect(readOfficeSettings({ ...old, levers: { shown: ["inv:rate", "field:x", 3, "inv:rate", "mix"], hidden: ["lever:fee", "nope"], extra: true } }).levers).toEqual({ shown: ["inv:rate", "mix"], hidden: ["lever:fee"] });
+    expect(readOfficeSettings({ ...old, levers: { shown: ["inv:rate", "field:x", 3, "inv:rate", "mix"], hidden: ["lever:retireAge", "lever:fee", "nope"], extra: true } }).levers).toEqual({ shown: ["inv:rate", "mix"], hidden: ["lever:retireAge", "lever:fee"] });
     // 両方にある種類は「出さない」
     expect(readLeverChoice({ shown: ["inv:rate"], hidden: ["inv:rate"] })).toEqual({ hidden: ["inv:rate"] });
     expect(DEFAULT_OFFICE_SETTINGS.levers).toEqual({});
-    expect(isDefaultSettings({ ...DEFAULT_OFFICE_SETTINGS, levers: { hidden: ["lever:fee"] } })).toBe(false);
+    expect(isDefaultSettings({ ...DEFAULT_OFFICE_SETTINGS, levers: { hidden: ["lever:retireAge"] } })).toBe(false);
     const saved = { ...DEFAULT_OFFICE_SETTINGS, levers: withStart({}, "loan:rate", true) };
     expect(readOfficeSettings(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
   });
@@ -254,11 +226,11 @@ describe("事務所データ（readOfficeSettings）", () => {
 
 describe("既定の組み合わせを差し替える", () => {
   it("差し替えると、事務所が足した・外した種類はそのままで、触っていない種類は新しい既定に従う", () => {
-    const c: LeverChoice = { shown: ["inv:rate"], hidden: ["lever:fee"] };
-    const next = ["lever:retireAge", "lever:pensionAge", "lever:livingMonthly", "lever:fee", "inv:monthly"] as const;
+    const c: LeverChoice = { shown: ["inv:rate"], hidden: ["premise:inflation"] };
+    const next = ["lever:retireAge", "lever:pensionAge", "lever:livingMonthly", "premise:inflation", "inv:monthly"] as const;
     expect(startKinds(c, next)).toEqual(["lever:retireAge", "lever:pensionAge", "lever:livingMonthly", "inv:monthly", "inv:rate"]);
     expect(startsWith({}, "lever:nisaMonthly", next)).toBe(false);
-    expect(startKinds({}, next)).toEqual([...next.slice(0, 3), "lever:fee", "inv:monthly"]);
+    expect(startKinds({}, next)).toEqual([...next.slice(0, 3), "premise:inflation", "inv:monthly"]);
   });
 });
 
@@ -270,12 +242,13 @@ describe("事務所の既定値の画面", () => {
     expect(checked).toEqual([...DEFAULT_LEVER_KINDS]);
     for (const k of LEVER_KINDS) expect(html).toContain(`data-office-lever-show="${k.kind}"`);
     expect(html).not.toContain("data-office-lever-show=\"field:");
-    const html2 = renderToString(h(OfficeSettingsPanel, { value: { ...DEFAULT_OFFICE_SETTINGS, levers: { shown: ["loan:rate"], hidden: ["lever:fee"] } }, onSave: async () => undefined, shared: false, onClose: noop }));
+    const html2 = renderToString(h(OfficeSettingsPanel, { value: { ...DEFAULT_OFFICE_SETTINGS, levers: { shown: ["loan:rate"], hidden: ["lever:pensionAge"] } }, onSave: async () => undefined, shared: false, onClose: noop }));
     const checked2 = [...html2.matchAll(/<input type="checkbox"([^>]*)data-office-lever-show="([^"]+)"/g)].filter((m) => /checked/.test(m[1] ?? "")).map((m) => m[2]);
-    expect(checked2).toEqual(["lever:retireAge", "lever:pensionAge", "lever:livingMonthly", "spouse:work", "loan:rate"]);
-    // FP顧問料は既定ではチェックが無く、説明の文で既定では出さないこと・足せることを書く
+    expect(checked2).toEqual(["lever:retireAge", "lever:livingMonthly", "spouse:work", "loan:rate"]);
+    // FP顧問料は既定ではチェックが無い（単発・継続の額を減額・0にする項目。0288）
     expect(checked).not.toContain("lever:fee");
-    expect(html).toContain("FP顧問料は、既定では出しません");
+    expect(html).toContain("FP顧問料（単発・継続の額）");
+    expect(html).not.toContain("FP顧問料は、既定では出しません");
   });
 });
 

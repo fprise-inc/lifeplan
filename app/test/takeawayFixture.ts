@@ -32,7 +32,7 @@ export function openHousehold(id: string, opts: { marks?: boolean; edit?: (req: 
   if (opts.marks === true) wh = { ...wh, meetings: markedMeetings(`${MARK}-meeting`) };
   const cat = buildCatalog(wh, self.id, demo);
   const living = cat.byKey.get("lever:livingMonthly")!.read(wh) as number;
-  const b = savePlan(wh, cat, { name: "プランB 生活費を見直してNISA", base: null, values: { "lever:livingMonthly": living - 20000, "lever:nisaMonthly": 30000, ...(cat.byKey.has("lever:fee") ? { "lever:fee": true } : {}) }, now: NOW });
+  const b = savePlan(wh, cat, { name: "プランB 生活費を見直してNISA", base: null, values: { "lever:livingMonthly": living - 20000, "lever:nisaMonthly": 30000 }, now: NOW });
   wh = b.wh;
   const c = savePlan(wh, cat, { name: "プランC 67歳まで働く", base: null, values: { "lever:retireAge": 67 }, now: NOW });
   wh = c.wh;

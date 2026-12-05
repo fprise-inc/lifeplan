@@ -1,4 +1,4 @@
-// 車・FP顧問料の入力と、主画面の対策「FP顧問料」の ON/OFF（提案の差分。現状は変えない）がエンジンの結果と一致すること
+// 車・FP顧問料の入力と、FP顧問料の一文（顧問料を払わなかった場合との比較。0288）がエンジンの結果と一致すること
 import { renderToString } from "preact-render-to-string";
 import { h } from "preact";
 import { describe, expect, it } from "vitest";
@@ -12,9 +12,8 @@ import { addAdvisoryFee } from "../src/workspace/input/stages/fees.ts";
 import { amountText } from "../src/workspace/input/units.ts";
 import { buildStage } from "../src/workspace/input/stages/index.ts";
 import { oneMinus } from "../src/workspace/input/units.ts";
-import { advisoryFeeInCurrent, applyAdvisoryFee, applyLevers, hasAdvisoryFee } from "../src/workspace/levers.ts";
+import { applyLevers, hasAdvisoryFee, withoutAdvisoryFee } from "../src/workspace/levers.ts";
 import { financialOf, toPresentation } from "../src/workspace/present.ts";
-import { feeSummary } from "../src/workspace/App.tsx";
 import { modelHousehold, preview } from "./helpers.ts";
 import { carLoanRateEstimate } from "../../hearing/src/loanRates.ts";
 
@@ -97,30 +96,27 @@ describe("車の入力", () => {
 
 describe("FP顧問料の入力", () => {
   const std = (wh: WorkingHousehold) => fields(wh).filter((f) => f.level === "simple").map((f) => f.key.replace(/^ev\/fee\/[^/]+\//, ""));
-  it("新しい契約は提案の側だけ（enabled: false）。料金表の標準（単発30万円・翌年の同じ月から月1万円・万一は止める）。払う人は本人", () => {
+  it("新しい契約は現状に入る（enabled を持たない。0288）。料金表の標準（単発30万円・翌年の同じ月から月1万円・万一は止める）。払う人は本人", () => {
     let wh = addAdvisoryFee(open("salariedCoupleTwoKids"), ids());
     const c = wh.request.input.household.advisoryFees![0]!;
     const self = wh.request.input.household.members.find((m) => m.kind === "self")!;
-    expect(c.enabled).toBe(false);
+    expect("enabled" in c).toBe(false);
     expect(c.payer).toBe(self.id);
     expect(c.terms).toEqual({ oneTime: [{ at: { at: "2026-11" }, amount: 300000 }], recurring: { from: { at: "2027-11" }, monthly: 10000, onContingency: { mode: "stop" } } });
     expect(hasAdvisoryFee(wh.request)).toBe(true);
-    expect(advisoryFeeInCurrent(wh.request)).toBe(false);
-    expect(fieldOf(wh, "/inCurrent").get(wh).value).toBe(false);
-    // 現状には入らない（現状の計算に顧問料の行が無い）
-    expect(advisoryFeeSummary(preview(wh.request))).toBeNull();
-    // 標準の欄は単発の料金と払う年月・継続の顧問料（月額）・終わり（と現状にも入れるか）。払う人・払い方・始まり・万一のときの扱いは詳細、値上げの率は無い
-    expect(std(wh)).toEqual(["inCurrent", "one/0/amount", "one/0/at", "rec/monthly", "rec/to"]);
+    // 「現状にも入れる」の欄は無い
+    expect(fields(wh).some((f) => f.item === "advisoryFee.enabled" || f.key.endsWith("/inCurrent"))).toBe(false);
+    // 現状に入る（現状の計算に顧問料の行がある）
+    expect(advisoryFeeSummary(preview(wh.request))?.total).toBeGreaterThan(300000);
+    // 標準の欄は単発の料金と払う年月・継続の顧問料（月額）・終わり。払う人・払い方・始まり・万一のときの扱いは詳細、値上げの率は無い
+    expect(std(wh)).toEqual(["one/0/amount", "one/0/at", "rec/monthly", "rec/to"]);
     expect(fields(wh).some((f) => f.key.endsWith("/payer") || f.key.endsWith("/rec/rate"))).toBe(false);
     expect(fieldOf(wh, "/rec/basis").level).toBe("detail");
     expect(fieldOf(wh, "/rec/from").level).toBe("detail");
     expect(fieldOf(wh, "/rec/on/mode").level).toBe("detail");
     wh = fieldOf(wh, "/rec/basis").set(wh, "annual");
     expect(wh.request.input.household.advisoryFees![0]!.terms!.recurring).toMatchObject({ annual: 120000, onContingency: { mode: "stop" } });
-    wh = fieldOf(wh, "/inCurrent").set(wh, true);
     expect(wh.request.input.household.advisoryFees![0]!.enabled).toBeUndefined();
-    expect(advisoryFeeSummary(preview(wh.request))?.total).toBeGreaterThan(300000);
-    expect(feeSummary(wh.request)).toBe("単発30万円＋年額12万円（2027年11月から）");
   });
 
   it("事務所の料金表から写す: 払い方・○年目からの段階・万一のときの扱い。始まりを動かすと段階も動く", () => {
@@ -160,51 +156,55 @@ describe("FP顧問料の入力", () => {
   });
 });
 
-describe("主画面の対策「FP顧問料」の ON/OFF", () => {
+describe("FP顧問料の一文（顧問料を払わなかった場合との比較。0288）", () => {
   const demo = demoHousehold("salariedCoupleTwoKids")!;
   const wh = addAdvisoryFee(open("salariedCoupleTwoKids"), ids());
   const base = wh.request;
   const self = base.input.household.members.find((m) => m.kind === "self")!;
-  const levered = applyLevers(base, self.id, demo.firstProposal, { reemployment: demo.reemployment! });
-  const on = applyAdvisoryFee(levered, true);
-  const off = applyAdvisoryFee(levered, false);
+  const proposal = applyLevers(base, self.id, demo.firstProposal, { reemployment: demo.reemployment! });
+  const without = withoutAdvisoryFee(proposal);
   const current = preview(base);
-  const pOn = preview(on);
-  const pOff = preview(off);
+  const pWith = preview(proposal);
+  const pWithout = preview(without);
   const target = Number(self.birth.birthYearMonth.slice(0, 4)) + 95;
 
-  it("提案の差分として当て、現状（元の要求）は変えない", () => {
-    expect(base.input.household.advisoryFees![0]!.enabled).toBe(false);
-    expect(on.input.household.advisoryFees![0]!.enabled).toBeUndefined();
-    expect(off.input.household.advisoryFees![0]!.enabled).toBe(false);
-    expect(JSON.stringify(applyAdvisoryFee(base, false).input.household.advisoryFees)).toBe(JSON.stringify(base.input.household.advisoryFees));
+  it("顧問料を払わなかった場合の要求は、すべての契約を計算に入れない。元の要求は変えない", () => {
+    expect(base.input.household.advisoryFees![0]!.enabled).toBeUndefined();
+    expect(proposal.input.household.advisoryFees![0]!.enabled).toBeUndefined();
+    expect(without.input.household.advisoryFees!.every((c) => c.enabled === false)).toBe(true);
+    expect(proposal.input.household.advisoryFees![0]!.enabled).toBeUndefined();
+    // 現状にも提案にも顧問料が入る
+    expect(advisoryFeeSummary(current)?.total).toBeGreaterThan(0);
+    expect(advisoryFeeSummary(pWith)?.total).toBeGreaterThan(0);
+    expect(advisoryFeeSummary(pWithout)).toBeNull();
+    // 契約が無ければそのまま
+    const none = modelHousehold("salariedCoupleTwoKids");
+    expect(withoutAdvisoryFee(none)).toBe(none);
   });
 
-  it("ON と OFF の差が主役の数字と一文に出て、エンジンの結果と一致する", () => {
-    const finC = financialOf(current.table).get(target) ?? 0;
-    const finOn = financialOf(pOn.table).get(target) ?? 0;
-    const finOff = financialOf(pOff.table).get(target) ?? 0;
-    expect(finOff).toBeGreaterThan(finOn);
-    const cum = advisoryFeeSummary(pOn)!.byYear.filter((b) => b.year <= target).at(-1)!.cumulative;
+  it("顧問料ありと顧問料なしの差が一文に出て、エンジンの結果と一致する（現状を選んでいても出せる）", () => {
+    const finWith = financialOf(pWith.table).get(target) ?? 0;
+    const finWithout = financialOf(pWithout.table).get(target) ?? 0;
+    expect(finWithout).toBeGreaterThan(finWith);
+    const cum = advisoryFeeSummary(pWith)!.byYear.filter((b) => b.year <= target).at(-1)!.cumulative;
     expect(cum).toBeGreaterThan(0);
-    expect(advisoryFeeSummary(pOff)).toBeNull();
-    const mOn = toPresentation({ base, proposal: on, current, proposed: pOn, targetAge: 95, selectedYear: null, provisional: false, fee: { on: true, alt: pOff } });
-    const mOff = toPresentation({ base, proposal: off, current, proposed: pOff, targetAge: 95, selectedYear: null, provisional: false, fee: { on: false, alt: pOn } });
-    expect(mOn.headline.amount).toBe(finOn);
-    expect(mOff.headline.amount).toBe(finOff);
-    expect(mOn.headline.diff).toBe(finOn - finC);
-    const text = (m: typeof mOn) => m.fee!.parts.map((p) => p.text).join("");
+    const m = toPresentation({ base, proposal, current, proposed: pWith, targetAge: 95, selectedYear: null, provisional: false, fee: { alt: pWithout } });
+    expect(m.headline.amount).toBe(finWith);
+    const text = (x: typeof m) => x.fee!.parts.map((p) => p.text).join("");
     const man = (n: number) => Math.round(Math.abs(n) / 10000).toLocaleString("en-US");
     // 一文には顧問料の累計の額を出さない
-    expect(text(mOn)).not.toContain("累計");
-    expect(text(mOff)).not.toContain("累計");
-    expect(text(mOn)).not.toContain(`${man(cum)}万円）`);
-    expect(text(mOn)).toContain(`${man(finOn - finC)}万円${finOn - finC >= 0 ? "多い" : "少ない"}`);
-    expect(text(mOn)).toContain(`顧問料を除くと${man(finOff - finC)}万円`);
-    expect(text(mOff)).toContain("FP顧問料を含めない試算です");
-    expect(text(mOff)).toContain(`${man(finOn - finC)}万円`);
+    expect(text(m)).not.toContain("累計");
+    expect(text(m)).toContain("FP顧問料を含めた試算です");
+    expect(text(m)).toContain(`顧問料を払わなかった場合と比較すると、ご本人95歳時点の資産は ${man(finWith - finWithout)}万円少ない`);
+    // 現状を選んでいるとき（現状にも顧問料が入る）
+    const cWithout = preview(withoutAdvisoryFee(base));
+    const mc = toPresentation({ base, proposal: base, current, proposed: current, targetAge: 95, selectedYear: null, provisional: false, fee: { alt: cWithout } });
+    expect(text(mc)).toContain(`${man((financialOf(current.table).get(target) ?? 0) - (financialOf(cWithout.table).get(target) ?? 0))}万円少ない`);
+    // 比較の計算がまだなら、含めた試算であることだけ
+    const pending = toPresentation({ base, proposal, current, proposed: pWith, targetAge: 95, selectedYear: null, provisional: false, fee: { alt: null } });
+    expect(text(pending)).toBe("FP顧問料を含めた試算です。");
     // 提示層の部品で描くと一文が出る
-    const html = renderToString(h(FeeNote, { model: mOn.fee! }));
+    const html = renderToString(h(FeeNote, { model: m.fee! }));
     expect(html).toContain("顧問料込み");
     expect(html).toContain("data-fee-note");
   });

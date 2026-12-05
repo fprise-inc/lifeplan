@@ -4,7 +4,7 @@
 // 動かしている間（input）は画面側の先出し、指を離したら（change・pointerup・keyup）正の計算（0005 の5）
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { feeStateText, type LeverKey } from "./levers.ts";
+import type { LeverKey } from "./levers.ts";
 import { AmountInput } from "./plans/ItemControls.tsx";
 import type { ChangeRow } from "./plans/plans.ts";
 
@@ -55,21 +55,6 @@ export const tickLeft = (v: number, min: number, max: number): string => {
   return `calc(var(--thumb, 16px) / 2 + (100% - var(--thumb, 16px)) * ${f.toFixed(4)})`;
 };
 
-/** FP顧問料の ON/OFF（選んだ案の側だけ。現状は変えない） */
-export interface FeeToggle {
-  /** true 入れる（すべての契約）・false 入れない・null 今の契約だけ（「現状にも入れる」の契約だけ。0177） */
-  on: boolean | null;
-  /** 例: 「単発30万円＋年額12万円（2027年1月から）」 */
-  note: string;
-  /** 基準の案の値 */
-  inBase: boolean | null;
-  /** 「現状にも入れる」の契約と提案の側だけの契約の両方がある（「今の契約だけ」の選び方を出す） */
-  mixed?: boolean;
-  onSet: (v: boolean | null) => void;
-  /** 外す（最初から出す項目でないとき。最初から出すときは省略か null） */
-  onRemove?: (() => void) | null;
-}
-
 export interface LeverCardProps {
   /** 例: 「B案」 */
   selected: string;
@@ -79,7 +64,6 @@ export interface LeverCardProps {
   locked: string | null;
   modified: boolean;
   levers: LeverRow[];
-  fee: FeeToggle | null;
   /** 動かした（値。目盛りのスライダーは目盛りの値、金額は円） */
   onSlide: (key: LeverKey, value: number) => void;
   /** 外せる項目を外す（動かした値は現状に戻す） */
@@ -372,36 +356,6 @@ export function LeverCard(p: LeverCardProps) {
           );
         })}
         {p.fixedRows ?? null}
-        {p.fee !== null ? (
-          <div class={`lever toggle${p.fee.on !== p.fee.inBase ? " changed" : ""}`} data-lever-row="fee" data-reveal-item>
-            <div class="lever-head">
-              <span class="lever-label">FP顧問料</span>
-              <span class="lever-val">{feeStateText(p.fee.on)}</span>
-            </div>
-            <span class="tg" role="group" aria-label="FP顧問料">
-              <button type="button" aria-pressed={p.fee.on === false} onClick={() => p.fee !== null && p.fee.on !== false && p.fee.onSet(false)} data-fee-toggle="off">
-                入れない
-              </button>
-              {p.fee.mixed === true ? (
-                <button type="button" aria-pressed={p.fee.on === null} onClick={() => p.fee !== null && p.fee.on !== null && p.fee.onSet(null)} title="「現状にも入れる」の契約だけを入れます" data-fee-toggle="current">
-                  今の契約だけ
-                </button>
-              ) : null}
-              <button type="button" aria-pressed={p.fee.on === true} onClick={() => p.fee !== null && p.fee.on !== true && p.fee.onSet(true)} title={p.fee.mixed === true ? "提案の側だけの契約も入れます" : undefined} data-fee-toggle="on">
-                入れる
-              </button>
-            </span>
-            <div class="lever-note">
-              <span>{p.fee.note}</span>
-              <span class="base-tag">{baseTag(feeStateText(p.fee.inBase))}</span>
-              {p.fee.onRemove != null ? (
-                <button type="button" class="link-btn" onClick={() => p.fee?.onRemove?.()} title="この項目を対策から外す（入れる・入れないは現状に戻す）" data-lever-remove="fee">
-                  外す
-                </button>
-              ) : null}
-            </div>
-          </div>
-        ) : null}
         {p.children}
       </fieldset>
       {!locked ? p.addRow : null}
