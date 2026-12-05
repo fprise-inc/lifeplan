@@ -7,7 +7,7 @@
 // - 見る年齢はグラフを押す・動かす、または欄の「‹ ›」と横の棒で選ぶ（既定は表示の設定の「○歳時点」）。残したい額は計算済みの通りから数え直すだけ
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { man } from "./format.ts";
-import { ageStats, bandOf, bridgeText, indexOfAge, lowTenth, lowTenthText, manText, MC_DIRECT_NOTE, MC_NOTES, pctText, ratioTitle, type McPath } from "./mcStats.ts";
+import { ageStats, bandOf, bridgeText, clipNoteText, indexOfAge, lowTenth, lowTenthText, manText, MC_DIRECT_NOTE, MC_NOTES, pctText, ratioTitle, type McPath } from "./mcStats.ts";
 import { MODE_NAMES } from "./modeNames.ts";
 import { prefersReducedMotion } from "./tween.ts";
 
@@ -269,6 +269,10 @@ export function MonteCarloView({ model, age, threshold, onAge, onClose, onThresh
   const bandOpacity = done ? 1 : 0.25 + 0.75 * formed;
   const progress = Math.round(formed * 1000) / 10;
   const thresholdY = threshold > 0 ? yOf(threshold) : null;
+  // 上振れの帯が図の上で切れる年（縦の目盛りはいつもの線から決め、上振れに合わせて伸ばさない）。切れる所に印を付け、短い一文を出す
+  const clipped = band.p90.flatMap((v, t) => (v > y.hi ? [t] : []));
+  const clipHigh = clipped.length === 0 ? null : stats !== null && stats.high > y.hi ? stats.high : Math.max(...clipped.map((t) => band.p90[t] ?? 0));
+  const clipMarks = clipped.filter((t, k) => k === 0 || t - (clipped[k - 1] ?? -9) > 1 || t % 3 === 0);
 
   return (
     <div class={`mc-stage${done ? " mc-done" : " mc-running"}${settled ? " mc-settled" : ""}`} role="dialog" aria-modal="true" aria-label={`${MODE_NAMES.monteCarlo}（運用のばらつき）`} data-mc-stage>
@@ -374,6 +378,14 @@ export function MonteCarloView({ model, age, threshold, onAge, onClose, onThresh
               <path d={path(model.det)} class="mc-det" />
               {done ? <path d={path(band.p50)} class="mc-p50" /> : null}
             </g>
+            {clipped.length > 0 ? (
+              <g class="mc-clip" data-mc-clip aria-hidden="true">
+                <line x1={xOf(clipped[0] as number)} x2={xOf(clipped.at(-1) as number)} y1={PAD.t + 1} y2={PAD.t + 1} />
+                {clipMarks.map((t) => (
+                  <path key={t} d={`M${xOf(t) - 5},${PAD.t - 2}L${xOf(t)},${PAD.t - 9}L${xOf(t) + 5},${PAD.t - 2}Z`} />
+                ))}
+              </g>
+            ) : null}
             {done ? (
               <g class="mc-age-mark" data-mc-age-mark>
                 <line x1={xOf(ai)} x2={xOf(ai)} y1={PAD.t} y2={PAD.t + ph} />
@@ -385,6 +397,11 @@ export function MonteCarloView({ model, age, threshold, onAge, onClose, onThresh
             ) : null}
             <rect x={PAD.l} y={PAD.t} width={pw} height={ph} class="mc-hit" />
           </svg>
+          {clipHigh !== null ? (
+            <p class="mc-clipnote" data-mc-clipnote>
+              {clipNoteText(clipHigh)}
+            </p>
+          ) : null}
           {running ? (
             <div class="mc-counter" aria-live="off" data-mc-counter>
               <span class="mc-count">{shownCount.toLocaleString("ja-JP")}</span>

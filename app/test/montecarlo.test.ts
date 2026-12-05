@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { h } from "preact";
 import { renderToString } from "preact-render-to-string";
 import { afterEach, describe, expect, it } from "vitest";
-import { ageStats, bandOf, bridgeText, indexOfAge, lowTenth, lowTenthText, MC_NOTES, ratioTitle, type McPath } from "../src/presentation/mcStats.ts";
+import { ageStats, bandOf, bridgeText, clipNoteText, indexOfAge, largeManText, lowTenth, lowTenthText, MC_NOTES, ratioTitle, type McPath } from "../src/presentation/mcStats.ts";
 import { MODE_NAMES } from "../src/presentation/modeNames.ts";
 import { MonteCarloView, type McViewModel } from "../src/presentation/MonteCarloView.tsx";
 import { forgetMcResults, MC_PATHS, MC_SEED, mcOptions, runMonteCarlo, type McEnv, type McRawPath } from "../src/workspace/montecarlo/run.ts";
@@ -130,6 +130,17 @@ describe("画面（終わった後）", () => {
     expect(html).toContain("GPIF の基本ポートフォリオ（4資産25%ずつ）");
     expect(html).toContain("終わる");
     expect(html).toContain(MODE_NAMES.monteCarlo);
+  });
+  it("上振れの帯が図の上で切れるときは、印と一文を出す（縦の目盛りは伸ばさない）", () => {
+    expect(largeManText(580_250_000)).toBe("5億8,025万円");
+    expect(largeManText(100_000_000)).toBe("1億円");
+    expect(largeManText(12_340_000)).toBe("1,234万円");
+    expect(clipNoteText(580_250_000)).toBe("上振れの通りは図の上に続きます（上振れの1割 5億8,025万円）");
+    const tall = { ...model, paths: [...model.paths, ...Array.from({ length: 7 }, () => path([100, 300, 900, 2000, 5000]))] };
+    const html = renderToString(h(MonteCarloView, { model: tall, age: 64, threshold: 0, onAge: noop, onThreshold: noop, onClose: noop }));
+    expect(html).toContain("data-mc-clip");
+    expect(html).toContain("上振れの通りは図の上に続きます（上振れの1割 5,000万円）");
+    expect(renderToString(h(MonteCarloView, { model, age: 64, threshold: 0, onAge: noop, onThreshold: noop, onClose: noop }))).not.toContain("data-mc-clipnote");
   });
   it("額を入れると割合の行が変わる（同じ通りから数え直す）", () => {
     const html = renderToString(h(MonteCarloView, { model, age: 64, threshold: 1_000_000, onAge: noop, onThreshold: noop, onClose: noop }));

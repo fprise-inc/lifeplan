@@ -132,6 +132,20 @@ export function manText(yen: number): string {
   return `${man(yen)}万円`;
 }
 
+/** 大きい額の文字（1億円以上は「5億8,025万円」。1億円未満は manText と同じ） */
+export function largeManText(yen: number): string {
+  const man = Math.round(yen / 10000);
+  if (Math.abs(man) < 10000) return manText(yen);
+  const oku = Math.trunc(man / 10000);
+  const rest = Math.abs(man % 10000);
+  return `${oku < 0 ? "▲" : ""}${Math.abs(oku).toLocaleString("ja-JP")}億${rest === 0 ? "" : rest.toLocaleString("ja-JP") + "万"}円`;
+}
+
+/** 上振れの帯が図の上で切れているときの一文（縦の目盛りは伸ばさない） */
+export function clipNoteText(high: number): string {
+  return `上振れの通りは図の上に続きます（上振れの1割 ${largeManText(high)}）`;
+}
+
 /** 割合（%。整数） */
 export const pctText = (kept: number, total: number): string => `${total === 0 ? 0 : Math.round((kept / total) * 100)}%`;
 
