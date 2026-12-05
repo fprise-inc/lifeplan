@@ -173,4 +173,15 @@ html.big .rk-key { font-size: 1.45rem; }
 .closed-hh { max-width: 560px; margin: 48px auto; padding: 24px 28px; text-align: center; }
 .closed-hh h2 { margin: 0 0 8px; font-size: 1.15rem; }
 .closed-hh p { margin: 8px 0 0; color: var(--ink-2); }
-.closed-hh .closed-hh-actions { justify-content: center; margin-top: 16px; }
+/* 世帯を開いていない画面のボタン（0270 の追記）: 2つのボタンを同じ幅の2列に並べ、区分の選択は作るボタンのすぐ下に見出し付きで小さく置く。
+   作る入口が無いときは1列で「世帯の一覧を開く」だけが真ん中。狭い幅では縦に積む */
+.closed-hh .closed-hh-actions { display: grid; grid-template-columns: minmax(0, 15em); justify-content: center; align-items: start; gap: 10px 16px; margin-top: 16px; }
+.closed-hh .closed-hh-actions.two { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 30em; margin-left: auto; margin-right: auto; }
+.closed-hh .closed-hh-actions .btn { width: 100%; }
+.closed-hh .closed-hh-create { display: flex; flex-direction: column; gap: 6px; }
+.closed-hh .closed-hh-cat { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: var(--type-5); color: var(--ink-2); }
+.closed-hh .closed-hh-cat .hh-sel { font-size: var(--type-5); color: var(--ink); max-width: 100%; }
+@media (max-width: 480px) {
+  .closed-hh { padding: 20px 16px; }
+  .closed-hh .closed-hh-actions.two { grid-template-columns: minmax(0, 1fr); }
+}
