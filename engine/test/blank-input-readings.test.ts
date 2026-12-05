@@ -141,6 +141,7 @@ describe("加入の始まりが空で残高がある器: 加入の始まりを�
     readonly balance?: number;
     readonly enrolledSince?: string;
     readonly contributionFrom?: string;
+    readonly bornOnFirst?: boolean;
   }
   /** 残高800万円・月2.3万円（積立は計算基準月から＝画面が書く形）。1968年6月生まれ・1991年4月から勤め、2028年6月に退職 */
   const dc = (o: DcOpt = {}): Req => {
@@ -148,7 +149,7 @@ describe("加入の始まりが空で残高がある器: 加入の始まりを�
     return household({
       baseMonth: base,
       endYear: 2045,
-      members: [member("bi.a", "self", o.birth ?? "1968-06")],
+      members: [member("bi.a", "self", o.birth ?? "1968-06", o.bornOnFirst === true ? { birth: { birthYearMonth: o.birth ?? "1968-06", bornOnFirst: true } } : {})],
       periods: o.workFrom === null ? [] : [period("bi.p", { member: "bi.a", from: o.workFrom ?? "1991-04", to: o.retire ?? "2028-06", annual: 7000000 })],
       accounts: [
         dep(base),
@@ -198,6 +199,8 @@ describe("加入の始まりが空で残高がある器: 加入の始まりを�
     expect(plan(dc({ birth: "1990-06", workFrom: "2013-04", retire: "2050-06" })).serviceBeforeBase).toEqual([{ from: "2013-04", to: "2026-11" }]);
     expect(plan(dc({ birth: "1990-06", workFrom: "2008-04", retire: "2050-06" })).serviceBeforeBase).toEqual([{ from: "2010-06", to: "2026-11" }]);
     expect(plan(dc({ birth: "1990-06", workFrom: null })).serviceBeforeBase).toEqual([{ from: "2010-06", to: "2026-11" }]);
+    // 1日生まれは、20歳に達した月が前の月（画面の推定の年月と同じ。app/test/blank-input-readings.test.ts）
+    expect(plan(dc({ birth: "1990-06", workFrom: null, bornOnFirst: true })).serviceBeforeBase).toEqual([{ from: "2010-05", to: "2026-11" }]);
   });
 
   it("加入の始まりを入れた器・計算基準月より前の積立がある器・残高が0円の器は推定しない（今までどおり）", () => {
