@@ -361,6 +361,8 @@ fn regenerate_shared_fixture() {
             extra: Default::default(),
         }],
         closed: None,
+        serial_mode: None,
+        next_by_category: None,
         usage: Some(office::USAGE_OFFICE.into()),
         categories: Some(vec![
             Category {
@@ -418,6 +420,7 @@ fn regenerate_shared_fixture() {
             branch: None,
             sample: None,
             fictional: false,
+            former_nos: vec![],
         },
         extra: Default::default(),
     };
