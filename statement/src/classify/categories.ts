@@ -71,10 +71,11 @@ export interface CategoryInfo {
 export const CATEGORIES: readonly CategoryInfo[] = [
   { id: "food", label: "食費", group: "living", living: "food" },
   { id: "dailyGoods", label: "日用品", group: "living", living: "furniture" },
-  { id: "utilities", label: "水道・光熱", group: "living", living: "utilities", seasonal: true },
-  { id: "communication", label: "通信", group: "living", living: "communication" },
-  { id: "transport", label: "交通", group: "living", living: "transit" },
-  { id: "medical", label: "医療", group: "living", living: "health" },
+  // 基本生活費の内訳と1つずつ対応する項目は、内訳と同じ言葉（前の言葉は書き出した確認シートを読むために残す）
+  { id: "utilities", label: "水道・光熱費", aliases: ["水道・光熱"], group: "living", living: "utilities", seasonal: true },
+  { id: "communication", label: "通信費", aliases: ["通信"], group: "living", living: "communication" },
+  { id: "transport", label: "交通費", aliases: ["交通"], group: "living", living: "transit" },
+  { id: "medical", label: "医療費", aliases: ["医療"], group: "living", living: "health" },
   { id: "clothing", label: "被服・美容", group: "living", living: "clothing" },
   { id: "furniture", label: "家具・家電", group: "living", living: "furniture" },
   { id: "recreation", label: "趣味・娯楽", aliases: ["教養娯楽"], group: "living", living: "recreation" },

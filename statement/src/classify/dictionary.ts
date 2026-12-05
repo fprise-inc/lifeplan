@@ -46,33 +46,115 @@ interface Indexed {
   readonly match: "prefix" | "contains" | "exact";
   readonly flags: readonly BuiltinFlag[];
   readonly issuer?: string;
+  /** どの会社か分からない引き落としの言葉（「カード」「クレジット」） */
+  readonly generic?: true;
 }
 
 let index: Indexed[] | null = null;
+let issuerIndex: Indexed[] | null = null;
+
+/**
+ * 長音（ー）を外した形。銀行の明細はカタカナの長音を全角のハイフン（「カ－ド」）で書くことがあり、店の鍵ではハイフンが消えて「カド」になる。
+ * 長音つきの言葉で当たらず、店の鍵に長音が1つも無いときだけ、長音を外した形で、外した後も4文字以上の言葉と照らし合わせる
+ * （短い言葉で照らし合わせると「マト」「スパ」「カド」がほかの店の名前の一部に当たるため。2026-12-05 の再点検）
+ */
+const plainOf = (key: string) => key.replace(/ー/gu, "");
+/** 長音を外した形で照らし合わせる言葉の長さの下限 */
+const PLAIN_MIN = 4;
 
 function builtinIndex(): Indexed[] {
   if (index === null) {
-    const cards: Indexed[] = [
-      ...CARD_ISSUERS.flatMap((ci) => ci.patterns.map((p): Indexed => ({ key: merchantKey(p), category: "transfer", match: "prefix", flags: ["cardPayment"], issuer: ci.id }))),
-      ...GENERIC_CARD_PAYMENT.map((p): Indexed => ({ key: merchantKey(p), category: "transfer", match: "contains", flags: ["cardPayment"] })),
-    ];
-    index = [...BUILTIN.map(([p, c, m, f]): Indexed => ({ key: merchantKey(p), category: c, match: m ?? "prefix", flags: f ?? [] })), ...cards].filter((e) => e.key !== "");
+    const generic = GENERIC_CARD_PAYMENT.map((p): Indexed => ({ key: merchantKey(p), category: "transfer", match: "contains", flags: ["cardPayment"], generic: true }));
+    index = [...BUILTIN.map(([p, c, m, f]): Indexed => ({ key: merchantKey(p), category: c, match: m ?? "prefix", flags: f ?? [] })), ...generic].filter((e) => e.key !== "");
   }
   return index;
 }
 
+/** カード会社への引き落としの言葉（銀行の明細の中のどこにあってもよい。「口座振替 JCB」「SMBC（ミツイスミトモカード」） */
+function issuers(): Indexed[] {
+  issuerIndex ??= CARD_ISSUERS.flatMap((ci) => ci.patterns.map((p): Indexed => ({ key: merchantKey(p), category: "transfer", match: "contains", flags: ["cardPayment"], issuer: ci.id }))).filter((e) => e.key !== "");
+  return issuerIndex;
+}
+
+/**
+ * 短いカード会社の名前（4文字以下）の前後に付いてよい言葉（店の鍵の形）。これ以外の言葉が付いた行では引き落としとみなさない
+ * （「GOLDカード」を dカード、「オリコン」をオリコ、「ニコスマイル」をニコスにしない）
+ */
+const ISSUER_AROUND = ["口座振替", "振替", "フリカエ", "自動引落", "引落シ", "引落", "ヒキオトシ", "カード", "クレジット", "サービス", "ゴ利用代金", "利用代金", "代金", "ダイキン", "ゴセイキユウ", "セイキユウ", "ガツブン", "月分", "SMBC", "MUFG"].map(merchantKey);
+/** 行の端に1文字だけ付いてよい文字（明細の欄で切れた「（カード」の「カ」など） */
+const ISSUER_EDGE = ["カ"];
+
+/**
+ * 前後の文字が、付いてよい言葉と数字だけでできているか。付いてよい言葉は、長音つきと長音を外した形（半角カナの「ｶ-ﾄﾞ」は店の鍵で「カド」になる）の
+ * どちらでもよい。edge は行の端（前なら始め・後ろなら終わり）で、切れた1文字（「JCB（カ」）も許す
+ */
+function onlyAround(rest: string, edge: "start" | "end"): boolean {
+  let r = rest.replace(/\d+/gu, "");
+  if (edge === "end" && ISSUER_EDGE.some((c) => r.endsWith(c))) r = r.slice(0, -1);
+  if (edge === "start" && ISSUER_EDGE.some((c) => r.startsWith(c)) && r.length === 1) r = "";
+  const words = [...new Set([...ISSUER_AROUND, ...ISSUER_AROUND.map(plainOf)])].sort((a, b) => b.length - a.length);
+  for (let guard = 0; r !== "" && guard < 10; guard++) {
+    const w = words.find((x) => x !== "" && r.startsWith(x));
+    if (w === undefined) return false;
+    r = r.slice(w.length);
+  }
+  return r === "";
+}
+
 const RANK = { exact: 3, prefix: 2, contains: 1 } as const;
 
-/** 同梱の辞書を引く（カード会社への引き落としの言葉は、銀行の明細のときだけ） */
-export function lookupBuiltin(key: string, bank: boolean): Match | null {
-  let best: Indexed | null = null;
-  for (const e of builtinIndex()) {
-    if (e.flags.includes("cardPayment") && !bank) continue;
-    const hit = e.match === "exact" ? key === e.key : e.match === "prefix" ? key.startsWith(e.key) : key.includes(e.key);
-    if (!hit) continue;
-    if (best === null || RANK[e.match] > RANK[best.match] || (RANK[e.match] === RANK[best.match] && e.key.length > best.key.length)) best = e;
+/** カード会社の名前が店の鍵に入っているか（短い名前は前後の言葉も見る） */
+function issuerIn(key: string, word: string): boolean {
+  const at = key.indexOf(word);
+  if (at < 0) return false;
+  if ([...word].length > 4) return true;
+  return onlyAround(key.slice(0, at), "start") && onlyAround(key.slice(at + word.length), "end");
+}
+
+function pickIssuer(key: string, plain: boolean): Indexed | null {
+  let hit: Indexed | null = null;
+  for (const e of issuers()) {
+    const w = plain ? plainOf(e.key) : e.key;
+    if (plain && [...w].length < PLAIN_MIN) continue;
+    if (issuerIn(key, w) && (hit === null || w.length > (plain ? plainOf(hit.key) : hit.key).length)) hit = e;
   }
-  return best === null ? null : { category: best.category, source: "builtin", flags: best.flags, ...(best.issuer !== undefined ? { issuer: best.issuer } : {}) };
+  return hit;
+}
+
+function pickBuiltin(key: string, bank: boolean, plain: boolean): Indexed | null {
+  let best: Indexed | null = null;
+  let bestKey = "";
+  for (const e of builtinIndex()) {
+    if (e.flags.includes("cardPayment") && (!bank || key === e.key || (plain && e.generic === true))) continue;
+    const k = plain ? plainOf(e.key) : e.key;
+    if (plain && [...k].length < PLAIN_MIN) continue;
+    const hit = e.match === "exact" ? key === k : e.match === "prefix" ? key.startsWith(k) : key.includes(k);
+    if (!hit) continue;
+    if (best === null || RANK[e.match] > RANK[best.match] || (RANK[e.match] === RANK[best.match] && k.length > bestKey.length)) {
+      best = e;
+      bestKey = k;
+    }
+  }
+  return best;
+}
+
+const matchOf = (e: Indexed): Match => ({ category: e.category, source: "builtin", flags: e.flags, ...(e.issuer !== undefined ? { issuer: e.issuer } : {}) });
+
+/**
+ * 同梱の辞書を引く（カード会社への引き落としの言葉は、銀行の明細のときだけ）。銀行の明細では、カード会社の名前を含む行を先に
+ * カード会社への引き落としとする（「イオンカード」を店の「イオン」より先に）。どの会社か分からない言葉（「カード」「クレジット」）は、
+ * その言葉だけの行では決めない（ATM の引き出しを「カード」と書く銀行があるため。辞書で分からない店として FP に聞く）。
+ * 長音つきの言葉で当たらず、店の鍵に長音が無いときだけ、長音を外した形で照らし合わせる（plainOf）
+ */
+export function lookupBuiltin(key: string, bank: boolean): Match | null {
+  const tryPlain = !key.includes("ー");
+  const pk = plainOf(key);
+  if (bank) {
+    const hit = pickIssuer(key, false) ?? (tryPlain ? pickIssuer(pk, true) : null);
+    if (hit !== null) return matchOf(hit);
+  }
+  const best = pickBuiltin(key, bank, false) ?? (tryPlain ? pickBuiltin(pk, bank, true) : null);
+  return best === null ? null : matchOf(best);
 }
 
 /**

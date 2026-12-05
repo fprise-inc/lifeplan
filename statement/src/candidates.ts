@@ -25,6 +25,8 @@ export interface LivingExpenseLike {
   readonly to?: unknown;
   readonly monthly?: Box<number>;
   readonly categories?: readonly { readonly category: LivingCategory; readonly monthly: Box<number> }[];
+  /** 内訳の合計をそろえる月額（結果の対策「毎月の生活費」で入れる。0262）。内訳を置き換える候補は外す */
+  readonly categoryTotal?: Box<number>;
   readonly [k: string]: unknown;
 }
 
@@ -58,6 +60,10 @@ export interface StatementCandidate {
   /** 画面の見出し（例: 基本生活費の内訳・自動車税） */
   readonly title: string;
   readonly note: string | null;
+  /** 基本生活費の候補の、今の値 → 入れる値（内訳ごと。合計の世帯は合計の1行）。null は値が無い・外す */
+  readonly compare?: readonly { readonly label: string; readonly before: number | null; readonly after: number | null }[];
+  /** 基本生活費の候補の、今の月の合計（計算に使う額。内訳の合計をそろえる月額があればその額）。無ければ null */
+  readonly beforeTotal?: number | null;
 }
 
 export interface CandidateOptions {
@@ -73,6 +79,12 @@ export const DURABLE_LABEL = "家電・家具の買い替え";
 export const DURABLE_EVERY_YEARS = 8;
 
 const box = (value: number, ref: string, method: string, basis: string): Box<number> => ({ value, state: "estimated", origin: { kind: "import", ref }, estimate: { method, basis } });
+
+/** 月平均の候補は百円単位に丸める（明細の期間から出した推定の値なので、1円の桁まで見せない） */
+const round100 = (v: number) => Math.round(v / 100) * 100;
+
+/** 今の値が、これより少なくなる候補は要確認（取り込んでいない口座・現金の支出の抜けを確認してもらう） */
+export const LIVING_DROP_RATIO = 0.7;
 
 /** 次の回の年月（最後に使った月を、計算基準日より後になるまで1年ずつ進める） */
 function nextOccurrence(lastDate: string, everyYears: number, baseMonth: string): string {
@@ -93,18 +105,32 @@ export function buildCandidates(summary: StatementSummary, household: CandidateH
   const notes: string[] = [];
   if (summary.days < MIN_DAYS_FOR_CANDIDATE) notes.push(`期間が ${monthsText(summary.days)} か月と短いため、参考の値です`);
   else if (shortAccounts.length > 0) notes.push(`期間が3か月に満たない口座（${shortAccounts.map((a) => `「${a.label}」${monthsText(a.days)}か月`).join("・")}）があるため、参考の値です`);
-  if (summary.review > 0) notes.push(`迷う行が ${summary.review} 行残っています`);
+  if (summary.review > 0) notes.push(`確認する行が ${summary.review} 行残っています`);
   const status: StatementCandidate["status"] = short || summary.review > 0 ? "needsReview" : "pending";
   const base = { enabled: true as const, origin: { kind: "import" as const, ref: o.ref }, source: "import" as const, sourceRef: o.ref };
 
-  // 基本生活費
-  const cats = summary.living.filter((l) => l.monthly > 0).map((l) => ({ category: l.category, monthly: box(l.monthly, o.ref, "statementAverage", basis) }));
+  // 基本生活費（内訳ごとに百円単位に丸める）
+  const lines = summary.living.filter((l) => round100(l.monthly) > 0).map((l) => ({ category: l.category, monthly: round100(l.monthly) }));
+  const cats = lines.map((l) => ({ category: l.category, monthly: box(l.monthly, o.ref, "statementAverage", basis) }));
   if (cats.length > 0) {
-    const cur = (household.livingExpenses ?? [])[0];
-    const note = [`合計 月${summary.livingTotal.toLocaleString("ja-JP")}円（${summary.living.map((l) => `${LIVING_LABELS[l.category]} ${l.monthly.toLocaleString("ja-JP")}円`).join("・")}）`, ...notes].join("。");
+    const living = household.livingExpenses ?? [];
+    const cur = living[0];
+    const total = lines.reduce((n, l) => n + l.monthly, 0);
+    const yenText = (v: number) => `${v.toLocaleString("ja-JP")}円`;
+    const note = [
+      `合計 月${yenText(total)}（${lines.map((l) => `${LIVING_LABELS[l.category]} ${yenText(l.monthly)}`).join("・")}。百円単位に丸めています）`,
+      "取り込んだ口座・カードの支出だけの額です（現金で払った分・取り込んでいない口座やカードの支出は入っていません）",
+      ...(summary.tally.oneOff.total > 0 ? [`月平均から外した一時的支出（明細の期間で合計 ${yenText(summary.tally.oneOff.total)}）は、この額に入っていません（年1回の支払い・家電・家具の買い替えは別の候補です）`] : []),
+      ...notes,
+    ].join("。");
+    const multi = living.length > 1 ? [`生活費の行が ${living.length} 行あります。いちばん上の行を置き換えます（ほかの行は今のまま）`] : [];
+    const confirmedNote = (boxes: readonly (Box<number> | undefined)[]) => (boxes.some((b) => b?.state === "confirmed") ? ["今の値のうち確定の値（お客さまに聞いた値など）も、明細から出した推定の値に置き換わります"] : []);
+    const dropped = (before: number | null, after: number) => before !== null && before > 0 && after < before * LIVING_DROP_RATIO;
+    const dropNote = (before: number | null, after: number) => (dropped(before, after) ? [`今の値（月${yenText(before as number)}）より3割以上少ない額です。現金・取り込んでいない口座の支出の抜けが無いか確認してください`] : []);
+    const titleOf = (t: string) => (living.length > 1 ? `${t}（いちばん上の生活費の行）` : t);
     if (cur === undefined) {
       const id = o.newId();
-      out.push({ ...base, id: o.newId(), target: { object: id }, collection: "livingExpenses", item: "livingExpense.mode", op: "add", value: { id, mode: "byCategory", categories: cats, growth: { kind: "inflation" } }, before: null, status, title: "基本生活費（内訳）", note });
+      out.push({ ...base, id: o.newId(), target: { object: id }, collection: "livingExpenses", item: "livingExpense.mode", op: "add", value: { id, mode: "byCategory", categories: cats, growth: { kind: "inflation" } }, before: null, status, title: "基本生活費（内訳）", note, compare: lines.map((l) => ({ label: LIVING_LABELS[l.category], before: null, after: l.monthly })), beforeTotal: null });
     } else if (cur.mode === "byCategory") {
       // 明細に出てこない内訳（仕送りなど）は今の値を残す。前の分け方の内訳（交通・通信費、その他の消費）は、それを分けた今の内訳のどれかが
       // 明細に出てくれば残さない（明細の値で置き換える。残すと同じ支出を二重に数える。0100）
@@ -121,9 +147,52 @@ export function buildCandidates(summary: StatementSummary, household: CandidateH
         ...(refunded.length > 0 ? [`返品・取り消しが多く月平均が0円以下になった内訳（${refunded.map((k) => LIVING_LABELS[k.category]).join("・")}）は今の値を残します`] : []),
         ...legacy.map((k) => `前の分け方の${LIVING_LABELS[k.category]}は、明細の${LEGACY_LIVING_SPLIT[k.category as LegacyLivingCategory].filter(has).map((c) => LIVING_LABELS[c]).join("・")}で置き換えます`),
       ];
-      out.push({ ...base, id: o.newId(), target: { object: cur.id }, collection: "livingExpenses", item: "livingExpense.categories", op: "set", value: [...cats, ...kept], before: cur.categories ?? null, status, title: "基本生活費の内訳", note: [note, ...notesHere].join("。") });
+      // 今の値 → 入れる値（内訳ごと）。計算に使う今の合計は、内訳の合計をそろえる月額（対策「毎月の生活費」。0262）があればその額
+      const now = cur.categories ?? [];
+      const sumNow = now.reduce((n, c) => n + (c.monthly.value ?? 0), 0);
+      const beforeTotal = cur.categoryTotal?.value ?? (now.length === 0 ? null : sumNow);
+      const order = [...lines.map((l) => l.category), ...now.map((c) => c.category).filter((c) => !lines.some((l) => l.category === c))];
+      const compare = order.map((c) => {
+        const b = now.find((x) => x.category === c)?.monthly.value ?? null;
+        const nw = lines.find((l) => l.category === c)?.monthly ?? (kept.some((k) => k.category === c) ? b : null);
+        return { label: LIVING_LABELS[c], before: b, after: nw };
+      });
+      const totalNote = cur.categoryTotal?.value !== undefined ? [`今は内訳の合計を月${yenText(cur.categoryTotal.value)}にそろえています（結果の対策「毎月の生活費」で入れた額）。置き換えると、そろえる額は外し、明細の内訳の額で計算します`] : [];
+      const keptTotal = kept.reduce((n, k) => n + (k.monthly.value ?? 0), 0);
+      const replacedBoxes = now.filter((c) => replaced(c.category)).map((c) => c.monthly);
+      const st = dropped(beforeTotal, keptTotal + total) ? "needsReview" : status;
+      out.push({
+        ...base,
+        id: o.newId(),
+        target: { object: cur.id },
+        collection: "livingExpenses",
+        item: "livingExpense.categories",
+        op: "set",
+        value: [...cats, ...kept],
+        before: cur.categories ?? null,
+        status: st,
+        title: titleOf("基本生活費の内訳"),
+        note: [note, ...notesHere, ...totalNote, ...confirmedNote(replacedBoxes), ...dropNote(beforeTotal, keptTotal + total), ...multi].join("。"),
+        compare,
+        beforeTotal,
+      });
     } else {
-      out.push({ ...base, id: o.newId(), target: { object: cur.id }, collection: "livingExpenses", item: "livingExpense.monthly", op: "set", value: box(summary.livingTotal, o.ref, "statementAverage", basis), before: cur.monthly ?? null, status, title: "基本生活費（月の合計）", note });
+      const before = cur.monthly?.value ?? null;
+      out.push({
+        ...base,
+        id: o.newId(),
+        target: { object: cur.id },
+        collection: "livingExpenses",
+        item: "livingExpense.monthly",
+        op: "set",
+        value: box(total, o.ref, "statementAverage", basis),
+        before: cur.monthly ?? null,
+        status: dropped(before, total) ? "needsReview" : status,
+        title: titleOf("基本生活費（月の合計）"),
+        note: [note, ...confirmedNote([cur.monthly]), ...dropNote(before, total), ...multi].join("。"),
+        compare: [{ label: "月の合計", before, after: total }],
+        beforeTotal: before,
+      });
     }
   }
 
@@ -234,7 +303,12 @@ export function applyCandidates<H extends CandidateHousehold>(household: H, cand
         const i = list.findIndex((x) => x.id === c.target.object);
         if (i < 0) continue;
         const cur = list[i] as LivingExpenseLike;
-        list[i] = c.item === "livingExpense.categories" ? { ...cur, mode: "byCategory", categories: value as LivingExpenseLike["categories"] } : { ...cur, monthly: value as Box<number> };
+        if (c.item === "livingExpense.categories") {
+          // 内訳を置き換えるときは、内訳の合計をそろえる月額（対策で入れた額。0262）を外す（残すと、明細の内訳の割合でその額に戻され、承認しても合計が変わらない）
+          const { categoryTotal: _t, ...rest } = cur;
+          void _t;
+          list[i] = { ...rest, mode: "byCategory", categories: value as LivingExpenseLike["categories"] };
+        } else list[i] = { ...cur, monthly: value as Box<number> };
       }
     } else if (c.op === "add") {
       h.periodicExpenses = [...(h.periodicExpenses ?? []), value as PeriodicExpenseLike];

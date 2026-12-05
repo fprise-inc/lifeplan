@@ -318,7 +318,10 @@ describe("候補の承認", () => {
     expect(oneOffNote(durableItem)).toMatch(/^家電・家具の買い替えの候補・/u);
     expect(oneOffNote(durableItem)).not.toContain("年 ");
     expect(oneOffNote(durableItem)).not.toMatch(/円/u);
-    expect(oneOffNote({ ...durableItem, durable: undefined as unknown as true })).toContain(`・年 ${durableItem.perYear.toLocaleString("ja-JP")}円`);
+    // 年1回と分からない1回だけの支払いは、年の額を出さず「1回だけ・○円」（短い期間の明細の1回を年に直すと何倍にも出るため）。2回以上は年の額
+    expect(oneOffNote({ ...durableItem, durable: undefined as unknown as true })).toBe(`1回だけ・${durableItem.amount.toLocaleString("ja-JP")}円`);
+    const twice = { ...durableItem, durable: undefined as unknown as true, occurrences: [...durableItem.occurrences, ...durableItem.occurrences] };
+    expect(oneOffNote(twice)).toContain(`・年 ${durableItem.perYear.toLocaleString("ja-JP")}円`);
   });
 
   it("チェックしていない候補は入らない（承認しないと現状は変わらない）", async () => {

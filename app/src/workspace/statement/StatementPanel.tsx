@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { version as APP_VERSION } from "../../../package.json";
 import { CloseX, useEscClose } from "../../presentation/CloseX.tsx";
-import { CARD_ISSUERS, COLUMN_ROLES, keepFromRows, LIVING_LABELS, markSheetWarnings, ROLE_LABELS, sameAsOtherAccount, WORK_STYLE_LABELS, type Bucket, type ColumnMapping, type ColumnRole, type Issue, type ReviewItem, type SourceKind, type StatementCandidate, type StatementCategory, type SameStatement, type StatementLog, type StatementReader } from "../../../../statement/src/index.ts";
+import { CARD_ISSUERS, COLUMN_ROLES, keepFromRows, LIVING_LABELS, monthsText, markSheetWarnings, ROLE_LABELS, sameAsOtherAccount, WORK_STYLE_LABELS, type Bucket, type ColumnMapping, type ColumnRole, type Issue, type ReviewItem, type SourceKind, type StatementCandidate, type StatementCategory, type SameStatement, type StatementLog, type StatementReader } from "../../../../statement/src/index.ts";
 import type { SaveOutcome, StatementHost, StatementOfficeData } from "../../engine/host.ts";
 import { ImageCheck, ShootingTips } from "./ImageCheck.tsx";
 import { prepareImage, rasterizePdf } from "./rasterize.ts";
@@ -42,6 +42,7 @@ import {
   percentText,
   importPeriodProblem,
   periodProblem,
+  statementAllowance,
   putRule,
   readFileWithYear,
   editedRows,
@@ -51,6 +52,10 @@ import {
   isImageFile,
   isImageRead,
   readEdited,
+  readingPeriod,
+  monthsOf,
+  shortAccountChoice,
+  widenAccountPeriod,
   statementReaders,
   readSheet,
   removeAccount,
@@ -74,6 +79,7 @@ import {
   type EditRow,
   type Analysis,
   type ReadOk,
+  type ReadingPeriod,
   type SheetRead,
 } from "./model.ts";
 
@@ -174,7 +180,8 @@ function AccountForm({ wh, initial, onDone, onCancel, edit }: { wh: WorkingHouse
           </label>
         ) : null}
       </div>
-      {touched && problem !== null ? <p class="fatal">{problem}</p> : <p class="rp-note">呼び名には、カード番号・口座番号を書きません。</p>}
+      {touched && problem !== null ? <p class="st-err">{problem}</p> : <p class="rp-note">呼び名には、カード番号・口座番号を書きません。</p>}
+      {d.kind === "card" && (d.issuer ?? "") === "" ? <p class="rp-note">カード会社を選ぶと、銀行の明細の引き落としのうち、このカードの会社の分だけを数えないようにします（選ばないと、カード会社の分かる引き落としを、どのカードの分か確認する行に出します）。</p> : null}
       <div class="rp-actions">
         <button
           type="button"
@@ -292,8 +299,8 @@ const READER_TEXT: Readonly<Record<string, string>> = { csv: "CSV", pdfText: "PD
 
 const SOURCE_TEXT: Record<ReadOk["mappingSource"], string> = {
   fp: "選び直した列の対応付けで読みました",
-  learned: "事務所で覚えた列の対応付けで読みました",
-  guessed: "見出しから列の対応付けを推し量りました。列を確認してください（確認した形は事務所で覚えます）",
+  learned: "前に確認した同じ形の明細の、列の対応付けで読みました",
+  guessed: "見出しの言葉から、どの列が日付・店・金額かを決めました。列が合っているか確認してください（確認した対応付けは、次から同じ形の明細に使います）",
   reader: "明細の行の形（日付・店・金額）から読みました",
 };
 
@@ -333,10 +340,10 @@ function MappingEditor({ out, onMapping, busy }: { out: ReadOk; onMapping: (m: C
           </select>
         </label>
         <label>
-          <span>金額の向き</span>
+          <span>金額の符号（金額が1つの列のとき）</span>
           <select value={m.sign} disabled={busy} onChange={(e) => onMapping({ ...m, sign: (e.currentTarget as HTMLSelectElement).value === "expenseNegative" ? "expenseNegative" : "expensePositive" })}>
             <option value="expensePositive">支払いが正の数（カードに多い）</option>
-            <option value="expenseNegative">支払いが負の数（家計簿アプリに多い）</option>
+            <option value="expenseNegative">支払いが負の数（家計簿アプリ・入出金が1つの列の銀行に多い）</option>
           </select>
         </label>
       </div>
@@ -374,6 +381,7 @@ function MappingEditor({ out, onMapping, busy }: { out: ReadOk; onMapping: (m: C
           </tbody>
         </table>
       </div>
+      {width > 6 ? <p class="rp-note">表は横に動かせます（右に続く列があります）。</p> : null}
       <p class="rp-note">表はカード番号・口座番号らしき数字を消した後のものです（●●●●）。元のファイルは保存しません。</p>
     </div>
   );
@@ -396,6 +404,10 @@ interface Reading {
   /** 見ている画像 */
   index: number;
   period: { from: string; to: string };
+  /** 期間の初期値と、その出どころ（明細に書かれた期間・ほかの口座と同じ期間・使った日から見積もった期間） */
+  suggested: ReadingPeriod;
+  /** FP が期間を直した（読み直しても初期値に戻さない） */
+  periodEdited: boolean;
 }
 
 const itemOf = (bytes: Uint8Array, out: ReadOk): ReadItem => ({ bytes, out, rows: isImageRead(out) ? editRowsOf(out) : null });
@@ -406,9 +418,27 @@ function readingSpan(items: readonly ReadItem[]): { from: string; to: string } |
   return d.length === 0 ? null : { from: d[0] as string, to: d[d.length - 1] as string };
 }
 
-export function ImportStep({ wh, log, office, host, readers, onLog, onOffice, onNext, onAccounts }: { wh: WorkingHousehold; log: StatementLog; office: StatementOfficeData; host: StatementHost; readers: readonly StatementReader[]; onLog: (l: StatementLog) => void; onOffice: (o: StatementOfficeData) => void; onNext: () => void; onAccounts: () => void }) {
+/** 読んだファイルすべての使った日（直した行があればその日付から） */
+function readingDates(items: readonly ReadItem[]): string[] {
+  return items.flatMap((it) => (it.rows !== null ? it.rows.map((r) => r.date).filter((x) => /^\d{4}-\d{2}-\d{2}$/u.test(x)) : it.out.rows.map((r) => r.date)));
+}
+
+export function ImportStep({ wh, log, office, host, readers, onLog, onOffice, onNext, onAccounts, onPending }: { wh: WorkingHousehold; log: StatementLog; office: StatementOfficeData; host: StatementHost; readers: readonly StatementReader[]; onLog: (l: StatementLog) => void; onOffice: (o: StatementOfficeData) => void; onNext: () => void; onAccounts: () => void; onPending?: (pending: boolean) => void }) {
   const [account, setAccount] = useState<string | null>(log.accounts[0]?.id ?? null);
   const [reading, setReading] = useState<Reading | null>(null);
+  // 読んだのにまだ取り込んでいない明細がある間は、パネルを閉じる前に聞く
+  useEffect(() => onPending?.(reading !== null), [reading !== null]);
+  /** 期間の初期値（FP が直していなければ、読み直した行で出し直す） */
+  const periodFor = (accountId: string, items: readonly ReadItem[], prev: Reading | null): Pick<Reading, "period" | "suggested" | "periodEdited"> => {
+    const suggested = readingPeriod(log, accountId, items.map((it) => it.out), readingDates(items));
+    if (prev !== null && prev.periodEdited) {
+      const span = readingSpan(items);
+      // 直した期間が、直した行の使った日を含まなくなったときだけ広げる
+      const p = span === null ? prev.period : { from: prev.period.from === "" || span.from < prev.period.from ? span.from : prev.period.from, to: prev.period.to === "" || span.to > prev.period.to ? span.to : prev.period.to };
+      return { period: p, suggested, periodEdited: true };
+    }
+    return { period: suggested.period, suggested, periodEdited: false };
+  };
   const [failed, setFailed] = useState<readonly Issue[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [showMap, setShowMap] = useState(false);
@@ -424,7 +454,8 @@ export function ImportStep({ wh, log, office, host, readers, onLog, onOffice, on
     setPeriodMsg(p === null ? null : { id, text: p });
     if (p === null) onLog(setPeriod(log, id, period));
   };
-  const acc = log.accounts.find((a) => a.id === account) ?? null;
+  // 選んだ口座が無い（はじめて口座を登録したとき・外したとき）は、最初の口座を使う（2026-12-05 の再点検）
+  const acc = log.accounts.find((a) => a.id === account) ?? log.accounts[0] ?? null;
   const accLabel = (id: string) => log.accounts.find((a) => a.id === id)?.label ?? "（外した口座）";
   void wh;
 
@@ -454,7 +485,7 @@ export function ImportStep({ wh, log, office, host, readers, onLog, onOffice, on
       // 明細の合計と読んだ行の和が合わなければ、読んだ全部の行（まとめて読んだ何枚かは全部）に「読み取りが不確か」の印を付ける
       const t = markTotalMismatch(items, acc.kind);
       const marked = t.items.map((it) => (t.marked && it.rows !== null ? { ...it, totalMarked: true } : it));
-      setReading({ account: acc.id, kind: acc.kind, items: marked, index: 0, period: readingSpan(marked) ?? { from: "", to: "" } });
+      setReading({ account: acc.id, kind: acc.kind, items: marked, index: 0, ...periodFor(acc.id, marked, null) });
       setShowMap(items.length === 1 && (items[0] as ReadItem).out.needsMapping);
     } catch (e) {
       setFailed([{ level: "error", code: "S_FORMAT_UNKNOWN", message: e === "E_IMPORT_TOO_LARGE" ? "ファイルが大きすぎます（1つ10MB・まとめて100MBまで）。期間を分けて書き出してください" : e === "E_IMPORT_TOO_MANY" ? "一度に選べるのは30枚までです。何回かに分けて選んでください" : `読み込めませんでした（${typeof e === "string" ? e : "E_STATEMENT_OPEN"}）` }]);
@@ -478,7 +509,7 @@ export function ImportStep({ wh, log, office, host, readers, onLog, onOffice, on
           reading.index,
         );
         const items = t.items.map((it, i) => (i === reading.index && t.marked && it.rows !== null ? { ...it, totalMarked: true } : it));
-        setReading({ ...reading, items, period: readingSpan(items) ?? reading.period });
+        setReading({ ...reading, items, ...periodFor(reading.account, items, reading) });
       }
     } finally {
       setBusy(false);
@@ -491,8 +522,7 @@ export function ImportStep({ wh, log, office, host, readers, onLog, onOffice, on
   const setRows = (i: number, rows: EditRow[]) => {
     if (reading === null) return;
     const items = reading.items.map((it, k) => (k === i ? { ...it, rows } : it));
-    const span = readingSpan(items);
-    setReading({ ...reading, items, period: span === null ? reading.period : { from: reading.period.from === "" || span.from < reading.period.from ? span.from : reading.period.from, to: reading.period.to === "" || span.to > reading.period.to ? span.to : reading.period.to } });
+    setReading({ ...reading, items, ...periodFor(reading.account, items, reading) });
   };
   const editProblem = reading?.items.some((it) => it.rows !== null && it.rows.some((r) => editRowProblem(r) !== null)) === true;
   const take = async (force = false) => {
@@ -566,7 +596,7 @@ export function ImportStep({ wh, log, office, host, readers, onLog, onOffice, on
     if (reading === null) return;
     const items = reading.items.filter((_, k) => k !== i);
     if (items.length === 0) return setReading(null);
-    setReading({ ...reading, items, index: Math.min(reading.index, items.length - 1), period: readingSpan(items) ?? reading.period });
+    setReading({ ...reading, items, index: Math.min(reading.index, items.length - 1), ...periodFor(reading.account, items, reading) });
   };
 
   if (log.accounts.length === 0)
@@ -583,7 +613,7 @@ export function ImportStep({ wh, log, office, host, readers, onLog, onOffice, on
   const out = cur?.out;
   const image = cur !== undefined && cur.rows !== null;
   const rowCount = reading === null ? 0 : reading.items.reduce((n, it) => n + (it.rows ?? it.out.rows).length, 0);
-  const pp = reading !== null ? periodProblem(reading.period, readingSpan(reading.items)) : null;
+  const pp = reading !== null ? periodProblem(reading.period, readingSpan(reading.items), statementAllowance(reading.period, reading.items.map((it) => it.out), readingDates(reading.items))) : null;
   return (
     <div class="st-step" data-statement-step="import">
       <p class="st-lead">口座・カードを選んでから、明細のファイル（CSV・TSV・PDF、明細の写真・スクショ）を選びます。写真・スクショは何枚かまとめて選べます。読むのはこの PC の中だけで、外には送りません（文字は PC の OS の文字認識で読みます）。</p>
@@ -661,14 +691,24 @@ export function ImportStep({ wh, log, office, host, readers, onLog, onOffice, on
               <ShootingTips compact />
             </>
           ) : null}
-          <div class="st-period">
+          <div class="st-period" data-statement-period={reading.suggested.basis}>
             <span class="st-period-h">明細の期間</span>
-            <input type="date" value={reading.period.from} onInput={(e) => setReading({ ...reading, period: { ...reading.period, from: (e.currentTarget as HTMLInputElement).value } })} aria-label="期間の始め" data-statement-from />
+            <input type="date" value={reading.period.from} onInput={(e) => setReading({ ...reading, periodEdited: true, period: { ...reading.period, from: (e.currentTarget as HTMLInputElement).value } })} aria-label="期間の始め" data-statement-from />
             〜
-            <input type="date" value={reading.period.to} onInput={(e) => setReading({ ...reading, period: { ...reading.period, to: (e.currentTarget as HTMLInputElement).value } })} aria-label="期間の終わり" data-statement-to />
-            <small>使った日の最初と最後から入れています。12か月分の明細なら、明細の初日・末日に直すと月平均が正しくなります（使った日より狭くはできません）。</small>
+            <input type="date" value={reading.period.to} onInput={(e) => setReading({ ...reading, periodEdited: true, period: { ...reading.period, to: (e.currentTarget as HTMLInputElement).value } })} aria-label="期間の終わり" data-statement-to />
+            <button type="button" class="btn small" disabled={reading.period.from === "" || reading.period.to === ""} onClick={() => setReading({ ...reading, periodEdited: true, period: monthsOf(reading.period) })} data-statement-months>
+              月の初日〜末日にそろえる
+            </button>
+            <small>
+              {reading.suggested.basis === "statement"
+                ? "明細に書かれた期間（ご利用期間など）を入れています。"
+                : reading.suggested.basis === "household" && reading.suggested.usage !== null
+                  ? `この明細の使った日は ${dateText(reading.suggested.usage.from)}〜${dateText(reading.suggested.usage.to)} だけなので、ほかの口座の明細と同じ期間にしています（ほとんど使っていないカードの数行を、その数日で割ると月平均が大きく出るため）。新しいカード・短い期間だけの明細なら、その明細の期間に直してください。`
+                  : "使った日の最初と最後に、使った日の間隔の分を前後に足した期間です（明細の初めと終わりの使っていない日も入れるため）。"}
+              月平均は、この期間の合計を期間の日数で割って出します。明細の期間（ご利用期間・書き出した期間）が分かれば、その期間に直してください。1か月分・3か月分の明細でも同じです（使った日より狭くはできません）。
+            </small>
           </div>
-          {pp !== null ? <p class="fatal">{pp}</p> : null}
+          {pp !== null ? <p class="st-err">{pp}</p> : null}
           {msg !== null ? (
             <p class="hs-msg st-msg" role="status" data-statement-msg>
               {msg}
@@ -723,7 +763,7 @@ export function ImportStep({ wh, log, office, host, readers, onLog, onOffice, on
                     〜
                     <input type="date" value={i.period.to} aria-label="期間の終わり" onChange={(e) => changePeriod(i.id, { from: i.period.from, to: (e.currentTarget as HTMLInputElement).value })} />
                     {periodMsg?.id === i.id ? (
-                      <p class="fatal" role="alert" data-statement-period-problem>
+                      <p class="st-err" role="alert" data-statement-period-problem>
                         {periodMsg.text}
                       </p>
                     ) : null}
@@ -835,6 +875,9 @@ function ReviewCard({ item, label, owners, onDecide }: { item: ReviewItem; label
           }}
         />
       ) : null}
+      <p class="st-now" data-statement-now={item.bucket}>
+        いまは「{BUCKET_BUTTONS[item.bucket]}」に入れています。変えるときは、下のボタンを押します。
+      </p>
       <div class="st-buckets" role="group" aria-label="どこに入れるか">
         {item.allowed.map((b) => (
           <button
@@ -930,7 +973,7 @@ function SheetSection({ wh, log, an, office, host, customerNo, onLog, onLearn }:
     const r = approveMarks(log, read, sel, office.dictionary, approvalTime());
     onLog(r.log);
     if (r.learn.length > 0) onLearn(r.learn);
-    setMsg(`お客さまの印 ${r.lines}行${r.decided !== r.lines ? `（明細の ${r.decided}行）` : ""}を仕分けに入れました${read.unmarked > 0 ? `（印の無い ${read.unmarked}行は迷う行のまま残っています）` : ""}`);
+    setMsg(`お客さまの印 ${r.lines}行${r.decided !== r.lines ? `（明細の ${r.decided}行）` : ""}を仕分けに入れました${read.unmarked > 0 ? `（印の無い ${read.unmarked}行は確認する行のまま残っています）` : ""}`);
     setRead(null);
   };
   const toggle = (no: number, on: boolean) =>
@@ -943,7 +986,7 @@ function SheetSection({ wh, log, an, office, host, customerNo, onLog, onLearn }:
   return (
     <section class="st-sec st-sheet" aria-label="確認シート" data-statement-sheet>
       <h3 class="st-h3">
-        確認シート（お客さまに前もって印を付けてもらう）<small>迷う行を表計算のファイル（.xlsx）に書き出し、お客さまが選んだ印を読み込みます。読み込んだ印は、ここで確認してから入れます</small>
+        確認シート（お客さまに前もって印を付けてもらう）<small>確認する行を表計算のファイル（.xlsx）に書き出し、お客さまが選んだ印を読み込みます。読み込んだ印は、ここで確認してから入れます</small>
       </h3>
       <div class="rp-actions">
         <button type="button" class="btn" disabled={busy || rest === 0} onClick={() => setAsking(true)} data-statement-sheet-export>
@@ -956,7 +999,7 @@ function SheetSection({ wh, log, an, office, host, customerNo, onLog, onLearn }:
       {asking ? (
         <div class="st-sheet-ask" role="alert" data-statement-sheet-warn>
           <IssueList issues={markSheetWarnings(plan)} info />
-          <p class="rp-note">シートには、日付・店・金額・口座の呼び名・お使いになった方と、選ぶ欄だけが載ります（お名前・世帯の番号は載りません）。迷う店は同じ店を1行にまとめ（期間・回数・合計）、答えはその店の行すべてに使います。高額の行などは1行ずつ載せます。</p>
+          <p class="rp-note">シートには、日付・店・金額・口座の呼び名・お使いになった方と、選ぶ欄だけが載ります（お名前・世帯の番号は載りません）。分からない店は同じ店を1行にまとめ（期間・回数・合計）、答えはその店の行すべてに使います。高額の行などは1行ずつ載せます。</p>
           <div class="rp-actions">
             <button type="button" class="btn primary" disabled={busy} onClick={() => void write()} data-statement-sheet-go>
               {busy ? "作っています…" : "わかりました。書き出す"}
@@ -967,7 +1010,7 @@ function SheetSection({ wh, log, an, office, host, customerNo, onLog, onLearn }:
           </div>
         </div>
       ) : null}
-      {err !== null ? <p class="fatal">書き出せませんでした（{err}）</p> : null}
+      {err !== null ? <p class="st-err">書き出せませんでした（{err}）</p> : null}
       {saved !== null ? (
         <p class={`rp-note${saved.syncFolder ? " warn" : ""}`} role="status" data-statement-sheet-saved={saved.saved ? "1" : "0"}>
           {saved.saved ? `「${saved.fileName ?? ""}」を保存しました。${saved.syncFolder ? "同期フォルダの中です。" : ""}お客さまに送ってください。返ってきたら「印の付いたシートを読み込む」から読みます。` : "保存しませんでした。"}
@@ -1047,7 +1090,7 @@ function SheetSection({ wh, log, an, office, host, customerNo, onLog, onLearn }:
           )}
           {read.memos.length > 0 ? (
             <>
-              <h3 class="st-h3">メモだけの行（迷う行のまま）</h3>
+              <h3 class="st-h3">メモだけの行（確認する行のまま）</h3>
               <ul class="hs-list">
                 {read.memos.map((m) => (
                   <li key={m.no}>
@@ -1057,7 +1100,7 @@ function SheetSection({ wh, log, an, office, host, customerNo, onLog, onLearn }:
               </ul>
             </>
           ) : null}
-          <p class="rp-note">メモは画面に出すだけで、保存しません。印の無い明細の行（{read.unmarked}行）は迷う行のまま残ります。同じ店をまとめた行の印は、書き出したときのその店の行すべてに入ります（書き出した後に取り込んだ行には入りません）。</p>
+          <p class="rp-note">メモは画面に出すだけで、保存しません。印の無い明細の行（{read.unmarked}行）は確認する行のまま残ります。同じ店をまとめた行の印は、書き出したときのその店の行すべてに入ります（書き出した後に取り込んだ行には入りません）。</p>
           <div class="rp-actions">
             <button type="button" class="btn primary" disabled={sel.size === 0} onClick={take} data-statement-marks-approve>
               承認して仕分けに入れる（{sel.size}行）
@@ -1072,7 +1115,7 @@ function SheetSection({ wh, log, an, office, host, customerNo, onLog, onLearn }:
   );
 }
 
-function ReviewStep({ wh, log, an, office, host, customerNo, onLog, onLearn, onNext }: { wh: WorkingHousehold; log: StatementLog; an: Analysis; office: StatementOfficeData; host: StatementHost; customerNo?: string; onLog: (l: StatementLog) => void; onLearn: (e: ReturnType<typeof decide>["learn"]) => void; onNext: () => void }) {
+function ReviewStep({ wh, log, an, office, host, customerNo, householdId, onLog, onLearn, onNext }: { wh: WorkingHousehold; log: StatementLog; an: Analysis; office: StatementOfficeData; host: StatementHost; customerNo?: string; householdId?: string; onLog: (l: StatementLog) => void; onLearn: (e: ReturnType<typeof decide>["learn"]) => void; onNext: () => void }) {
   const [asRule, setAsRule] = useState(false);
   const [showDecided, setShowDecided] = useState(false);
   const [rule, setRule] = useState<{ category: StatementCategory; owner: string; bucket: Bucket; share: string }>({ category: "communication", owner: "", bucket: "business", share: "50" });
@@ -1085,7 +1128,7 @@ function ReviewStep({ wh, log, an, office, host, customerNo, onLog, onLearn, onN
   const rest = an.review.length;
   const apply = (decisions: Parameters<typeof decide>[1], extra?: (l: StatementLog) => StatementLog) => {
     const at = approvalTime();
-    const r = decide(log, decisions, office.dictionary, at);
+    const r = decide(log, decisions, office.dictionary, at, householdId);
     onLog(extra !== undefined ? extra(r.log) : r.log);
     if (r.learn.length > 0) onLearn(r.learn);
   };
@@ -1098,7 +1141,7 @@ function ReviewStep({ wh, log, an, office, host, customerNo, onLog, onLearn, onN
   return (
     <div class="st-step" data-statement-step="review">
       <div class={`st-progress${rest === 0 ? " done" : ""}`} role="status" data-statement-rest={rest}>
-        {rest === 0 ? "迷う行はありません。「生活費の候補」で数を確認してください" : `迷う行 あと ${rest}行`}
+        {rest === 0 ? "確認する行はありません。「生活費の候補」で数を確認してください" : `確認する行 あと ${rest}行`}
         <small>（取り込んだ行 {an.rows.length}・決めた行 {decided.length}）</small>
       </div>
 
@@ -1151,7 +1194,7 @@ function ReviewStep({ wh, log, an, office, host, customerNo, onLog, onLearn, onN
       {an.unknown.length > 0 ? (
         <section class="st-sec" aria-label="辞書で分からない店">
           <h3 class="st-h3">
-            辞書で分からない店（{an.unknown.length}店）<small>項目を選ぶと、同じ店の行にまとめて入り、事務所の辞書が覚えます（店の名前と項目だけ）</small>
+            辞書で分からない店（{an.unknown.length}店）<small>項目を選ぶと、同じ店の行にまとめて入ります。次からこの事務所では、同じ店を同じ項目にします（使うのは店の名前と項目だけ）。区分（事業の経費など）を決める行は、項目を選んだ後に下に出ます</small>
           </h3>
           <ul class="st-items">
             {an.unknown.map((u) => (
@@ -1171,9 +1214,9 @@ function ReviewStep({ wh, log, an, office, host, customerNo, onLog, onLearn, onN
       ) : null}
 
       {others.length > 0 ? (
-        <section class="st-sec" aria-label="迷う行">
+        <section class="st-sec" aria-label="確認する行">
           <h3 class="st-h3">
-            迷う行（{others.length}行）<small>どこに入れるかをボタンで決めます</small>
+            確認する行（{others.length}行）<small>どこに入れるかをボタンで決めます</small>
           </h3>
           <label class="hs-check st-asrule">
             <input type="checkbox" checked={asRule} onChange={(e) => setAsRule((e.currentTarget as HTMLInputElement).checked)} data-statement-asrule />
@@ -1296,8 +1339,22 @@ function ReviewStep({ wh, log, an, office, host, customerNo, onLog, onLearn, onN
 
 // ---- 4 生活費の候補 ----
 
-function ResultStep({ wh, log, an, onApprove }: { wh: WorkingHousehold; log: StatementLog; an: Analysis; onApprove: (next: WorkingHousehold, n: number) => void }) {
+/** 数えたもの・数えなかったものの表の行（明細の期間の合計） */
+const TALLY_ROWS: readonly { key: keyof Analysis["summary"]["tally"]; counted: boolean; label: string }[] = [
+  { key: "living", counted: true, label: "基本生活費（月平均に入れた）" },
+  { key: "reference", counted: true, label: "住居・教育・保険・車・税（参考。それぞれの入力項目で入れる）" },
+  { key: "oneOff", counted: true, label: "一時的支出（月平均から外して、下の一時的支出に出す）" },
+  { key: "outside", counted: true, label: "家計の外（立替・事業の経費・会社の経費）" },
+  { key: "cardPayment", counted: false, label: "カード会社への引き落とし（カードの明細の行で数える）" },
+  { key: "deposit", counted: false, label: "入金（給与・振込・ATM の預け入れ・返金など）" },
+  { key: "transfer", counted: false, label: "振替・積立・証券など（除外にしたものも）" },
+  { key: "tax", counted: false, label: "税・社会保険料（計算で出すもの）" },
+  { key: "duplicate", counted: false, label: "二重の行・返品とその元の行の組" },
+];
+
+function ResultStep({ wh, log, an, office, onLog, onApprove }: { wh: WorkingHousehold; log: StatementLog; an: Analysis; office: StatementOfficeData; onLog: (l: StatementLog) => void; onApprove: (next: WorkingHousehold, n: number) => void }) {
   const s = an.summary;
+  const [allOneOffs, setAllOneOffs] = useState(false);
   const ref = useMemo(() => newId(), [s]);
   const list = useMemo(() => candidatesOf(wh, s, ref, newId), [wh, s, ref]);
   const [sel, setSel] = useState<Set<string>>(() => defaultCandidateSelection(list));
@@ -1319,9 +1376,35 @@ function ResultStep({ wh, log, an, onApprove }: { wh: WorkingHousehold; log: Sta
         <p class="st-lead">明細を取り込むと、ここに月平均と生活費の候補が出ます。</p>
       </div>
     );
+  const range = s.from !== null && s.to !== null ? { from: s.from, to: s.to } : null;
   return (
     <div class="st-step" data-statement-step="result">
       <IssueList issues={s.notices} />
+      {range !== null && s.shortAccounts.length > 0 ? (
+        <section class="st-sec st-short" aria-label="期間の短い口座" data-statement-short>
+          <h3 class="st-h3">
+            期間の短い口座・カード<small>何か月分の明細かで、月平均の割り方を選んでください</small>
+          </h3>
+          <ul class="st-items">
+            {s.shortAccounts.map((a) => {
+              const ch = shortAccountChoice(wh, office.dictionary, a.account, range);
+              return (
+                <li key={a.account} class="st-item" data-statement-short-account={a.account}>
+                  <p>
+                    「{a.label}」の明細は {monthsText(a.days)}か月分です。この口座の期間で割ると基本生活費は 月{yen(ch.own)}、ほかの明細と同じ期間（{dateText(range.from)}〜{dateText(range.to)}）で割ると 月{yen(ch.wide)}です。
+                  </p>
+                  <p class="rp-note">新しいカード・短い期間の明細だけをもらったときは、いまのまま（この口座の期間で割る）。ほとんど使っていないカードなら、ほかの明細と同じ期間で割ります。</p>
+                  <div class="rp-actions">
+                    <button type="button" class="btn small" onClick={() => onLog(widenAccountPeriod(log, a.account, range))} data-statement-short-widen>
+                      ほかの明細と同じ期間で割る
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ) : null}
       <div class="st-basis">
         期間 {dateText(s.from ?? "")}〜{dateText(s.to ?? "")}（{s.months}か月）
         <small>{s.coverage.map((c) => `${accounts.get(c.account) ?? ""} ${(c.days / 30.44).toFixed(1)}か月`).join("・")}・口座ごとの期間で割ってから足しています（使った日で数えます）</small>
@@ -1341,7 +1424,8 @@ function ResultStep({ wh, log, an, onApprove }: { wh: WorkingHousehold; log: Sta
                 </span>
                 <span class="v">{yen(l.monthly)}</span>
                 <small>
-                  {l.detail.map((d) => `${d.category === "unknown" ? "分からない店" : categoryShort(d.category)} ${d.monthly.toLocaleString("ja-JP")}`).join("・")}
+                  {/* 内訳が1つで、言葉も同じときは繰り返さない */}
+                  {l.detail.length === 1 && l.detail[0]?.category !== "unknown" && categoryShort(l.detail[0]?.category as StatementCategory) === LIVING_LABELS[l.category] ? null : l.detail.map((d) => `${d.category === "unknown" ? "分からない店" : categoryShort(d.category)} ${d.monthly.toLocaleString("ja-JP")}`).join("・")}
                   {/* 返品・取り消しが多く月平均が負になった行は 0円で数える（行の額と内訳の和が合わない訳を書く。0180 の4） */}
                   {l.negative !== undefined ? "（返品・取り消しが多く月平均が負のため、0円で数えています）" : null}
                 </small>
@@ -1349,6 +1433,21 @@ function ResultStep({ wh, log, an, onApprove }: { wh: WorkingHousehold; log: Sta
             ))}
           </ul>
           {s.unknownMonthly !== 0 ? <p class="rp-note warn">分からない店の月平均 {yen(s.unknownMonthly)} を「その他」に入れています（ヒアリングで決めると移ります）。</p> : null}
+          <h3 class="st-h3">
+            数えたもの・数えなかったもの<small>明細の期間の合計です。数え漏れ・数えすぎが無いかを見ます</small>
+          </h3>
+          <table class="st-tally" data-statement-tally>
+            <tbody>
+              {TALLY_ROWS.filter((t) => s.tally[t.key].rows > 0).map((t) => (
+                <tr key={t.key} class={t.counted ? "" : "off"} data-statement-tally-row={t.key}>
+                  <th>{t.counted ? "数えた" : "数えなかった"}</th>
+                  <td>{t.label}</td>
+                  <td class="num">{s.tally[t.key].rows}行</td>
+                  <td class="num">{yen(s.tally[t.key].total)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </section>
         <section class="st-side" aria-label="参考の値">
           <h3 class="st-h3">参考（それぞれの入力の欄で入れます）</h3>
@@ -1383,7 +1482,7 @@ function ResultStep({ wh, log, an, onApprove }: { wh: WorkingHousehold; log: Sta
             <>
               <h3 class="st-h3">一時的支出</h3>
               <ul class="st-oneoffs" data-statement-oneoffs>
-                {s.oneOffs.slice(0, 12).map((o) => (
+                {(allOneOffs ? s.oneOffs : s.oneOffs.slice(0, 12)).map((o) => (
                   <li key={o.durable === true ? `durable/${o.key}` : o.key}>
                     <span class="nm">{o.label}</span>
                     <span class="v">{yen(o.amount)}</span>
@@ -1391,6 +1490,11 @@ function ResultStep({ wh, log, an, onApprove }: { wh: WorkingHousehold; log: Sta
                   </li>
                 ))}
               </ul>
+              {s.oneOffs.length > 12 ? (
+                <button type="button" class="st-more" onClick={() => setAllOneOffs(!allOneOffs)} aria-expanded={allOneOffs} data-statement-oneoffs-all>
+                  {allOneOffs ? "▲ 12件だけにする" : `▼ すべて見る（${s.oneOffs.length}件）`}
+                </button>
+              ) : null}
             </>
           ) : null}
         </section>
@@ -1409,6 +1513,26 @@ function ResultStep({ wh, log, an, onApprove }: { wh: WorkingHousehold; log: Sta
               {c.status === "needsReview" ? <span class="hs-kind review">要確認</span> : null}
             </span>
             {beforeText(c) !== null ? <span class="st-before">{beforeText(c)}</span> : null}
+            {c.compare !== undefined && c.compare.length > 0 ? (
+              <table class="st-compare" data-statement-compare>
+                <thead>
+                  <tr>
+                    <th>内訳</th>
+                    <th class="num">今</th>
+                    <th class="num">入れる値</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {c.compare.map((r) => (
+                    <tr key={r.label} class={r.before !== r.after ? "chg" : ""}>
+                      <td>{r.label}</td>
+                      <td class="num">{r.before === null ? "—" : yen(r.before)}</td>
+                      <td class="num">{r.after === null ? "（外す）" : r.before === r.after ? "今のまま" : yen(r.after)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : null}
             {c.note !== null ? <span class="rp-note">{c.note}</span> : null}
           </label>
         ))}
@@ -1442,6 +1566,10 @@ export function StatementPanel({ wh, host, onLog, onApprove, onApproved, onClose
   const [office, setOffice] = useState<StatementOfficeData | null>(null);
   const [officeErr, setOfficeErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  // 読んだのに取り込んでいない明細があるか（閉じる前に聞く。手順を切り替えても、読んだ明細は残す）
+  const [pending, setPending] = useState(false);
+  const [askClose, setAskClose] = useState(false);
+  const close = () => (pending ? setAskClose(true) : onClose());
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let live = true;
@@ -1471,7 +1599,7 @@ export function StatementPanel({ wh, host, onLog, onApprove, onApproved, onClose
     document.documentElement.classList.add("panel-open");
     return () => document.documentElement.classList.remove("panel-open");
   }, []);
-  useEscClose(onClose);
+  useEscClose(askClose ? () => setAskClose(false) : close);
   useEffect(() => {
     panel.current?.querySelector(".ip-body")?.scrollTo({ top: 0 });
   }, [step]);
@@ -1483,7 +1611,7 @@ export function StatementPanel({ wh, host, onLog, onApprove, onApproved, onClose
   };
   return (
     <>
-      <div class="scrim" onClick={onClose} aria-hidden="true" />
+      <div class="scrim" onClick={close} aria-hidden="true" />
       <div
         ref={panel}
         class="ipanel wide st-panel"
@@ -1518,9 +1646,22 @@ export function StatementPanel({ wh, host, onLog, onApprove, onApproved, onClose
               </button>
             ))}
           </nav>
-          <CloseX onClose={onClose} />
+          <CloseX onClose={close} />
         </div>
         <div class="ip-body">
+          {askClose ? (
+            <div class="rp-note warn st-close-ask" role="alert" data-statement-close-ask>
+              <p>取り込んでいない明細があります。閉じると、読んだ明細と画像の横で直した行は消えます。閉じますか。</p>
+              <div class="rp-actions">
+                <button type="button" class="btn danger" onClick={onClose} data-statement-close-go>
+                  閉じる
+                </button>
+                <button type="button" class="btn" onClick={() => setAskClose(false)} data-statement-close-cancel>
+                  キャンセル
+                </button>
+              </div>
+            </div>
+          ) : null}
           {officeErr !== null ? <p class="rp-note warn">事務所で覚えた辞書と形を読めませんでした（{officeErr}）。同梱の辞書だけで仕分けます。</p> : null}
           {msg !== null ? (
             <p class="hs-msg st-msg" role="status">
@@ -1531,19 +1672,25 @@ export function StatementPanel({ wh, host, onLog, onApprove, onApproved, onClose
             <p class="rp-note">読み込んでいます…</p>
           ) : step === "accounts" ? (
             <AccountsStep wh={wh} log={log} onLog={onLog} onNext={() => setStep("import")} />
-          ) : step === "import" ? (
-            <ImportStep wh={wh} log={log} office={office} host={host} readers={readers} onLog={onLog} onOffice={setOffice} onNext={() => setStep("review")} onAccounts={() => setStep("accounts")} />
-          ) : step === "review" ? (
-            <ReviewStep wh={wh} log={log} an={an} office={office} host={host} {...(customerNo !== undefined ? { customerNo } : {})} onLog={onLog} onLearn={learn} onNext={() => setStep("result")} />
+          ) : step === "import" ? null : step === "review" ? (
+            <ReviewStep wh={wh} log={log} an={an} office={office} host={host} {...(customerNo !== undefined ? { customerNo } : {})} {...(householdId !== undefined ? { householdId } : {})} onLog={onLog} onLearn={learn} onNext={() => setStep("result")} />
           ) : (
             <ResultStep
               wh={wh}
               log={log}
               an={an}
+              office={office}
+              onLog={onLog}
               onApprove={(next, n) => {
                 // 承認した仕分けのうち、事務所の辞書と同じ項目の店を「この世帯でも覚えた」にする（ほかの世帯を完全削除しても残るように。0268）
                 if (householdId !== undefined && office !== null) learn(keepFromRows(an.rows, office.dictionary, householdId));
                 onApprove(next);
+                // 取り込んでいない明細があるときは、パネルを閉じずに知らせる（閉じると読んだ明細が消えるため。閉じるときに確認する。2026-12-05 の再点検）
+                if (pending) {
+                  setMsg(`${n}件を現状に入れました。取り込んでいない明細があるので、パネルを開いたままにしています（「明細の取り込み」で取り込むか、閉じるときに捨てるかを選べます）`);
+                  panel.current?.querySelector(".ip-body")?.scrollTo({ top: 0 });
+                  return;
+                }
                 if (onApproved !== undefined) {
                   onApproved(n);
                   return;
@@ -1553,10 +1700,16 @@ export function StatementPanel({ wh, host, onLog, onApprove, onApproved, onClose
               }}
             />
           )}
+          {/* 明細の取り込みの手順は、ほかの手順を見ている間も隠して残す（読んだ明細・画像の横で直した行を消さない） */}
+          {office !== null && an !== null ? (
+            <div hidden={step !== "import"}>
+              <ImportStep wh={wh} log={log} office={office} host={host} readers={readers} onLog={onLog} onOffice={setOffice} onNext={() => setStep("review")} onAccounts={() => setStep("accounts")} onPending={setPending} />
+            </div>
+          ) : null}
         </div>
         <div class="ip-foot">
-          <p class="ip-note">読む・仕分ける・数えるはこの PC の中だけで行い、明細を外へ送りません。元のファイルは保存しません（指紋と取り込んだ行だけを、暗号化した世帯ファイルに残します）。</p>
-          <button type="button" class="btn" onClick={onClose}>
+          <p class="ip-note">読む・仕分ける・数えるはこの PC の中だけで行い、明細を外へ送りません。元のファイルは保存しません（同じファイルを2回取り込まないための目印と、取り込んだ行だけを、暗号化した世帯ファイルに残します）。明細の取り込み・決めたことは、元に戻す・やり直すの対象ではありません（承認して入れた値は元に戻せます）。</p>
+          <button type="button" class="btn" onClick={close}>
             閉じる
           </button>
         </div>

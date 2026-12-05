@@ -170,3 +170,22 @@ html.big .st-buckets button { font-size: 1.15rem; }
 .st-unsure-why { flex-basis: 100%; font-weight: 400; }
 .st-edit-t td:first-child input { min-width: 8.6em; }
 .st-edit-t td.num input { min-width: 6em; }
+
+/* 欄の下の小さなエラーの文（呼び名・期間・書き出せなかった。画面全体の読み込みの失敗の .fatal の大きな余白を使わない。点検の追記 2026-12-05） */
+.st-err { margin: 4px 0 0; padding: 0; font-size: 0.86rem; font-weight: 700; color: var(--short-ink); }
+/* 確認する行の、いまの区分の文 */
+.st-now { margin: 4px 0 2px; font-size: 0.82rem; color: var(--ink-2); }
+/* 数えたもの・数えなかったもの（明細の期間の合計） */
+.st-tally { border-collapse: collapse; width: 100%; font-size: 0.86rem; margin-top: 4px; }
+.st-tally th, .st-tally td { border-bottom: 1px dotted var(--line-2); padding: 3px 4px; text-align: left; vertical-align: top; }
+.st-tally th { font-size: 0.78rem; color: var(--ink-2); white-space: nowrap; font-weight: 700; }
+.st-tally tr.off td { color: var(--ink-2); }
+.st-tally .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* 生活費の候補の、今の値 → 入れる値 */
+.st-compare { border-collapse: collapse; font-size: 0.85rem; margin: 4px 0; }
+.st-compare th, .st-compare td { border-bottom: 1px solid var(--line-2); padding: 2px 8px 2px 0; text-align: left; }
+.st-compare th { font-size: 0.78rem; color: var(--ink-2); }
+.st-compare .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.st-compare tr.chg td:last-child { font-weight: 700; }
+.st-close-ask { margin-bottom: 10px; }
+.st-close-ask p { margin: 0 0 6px; }

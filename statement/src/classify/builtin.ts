@@ -43,8 +43,10 @@ export const GENERIC_CARD_PAYMENT: readonly string[] = ["カード", "クレジ�
  * 辞書の版（中身を変えたら上げる。取り込みの記録の自動の仕分けの根拠に残す）。この辞書と、家計簿アプリの分類の言葉（dictionary.ts の
  * 大項目と中項目の組・大項目だけの言葉）と、項目から基本生活費の内訳への対応（categories.ts）を合わせた版。
  * 2: 基本生活費の新しい内訳（0100）への対応、家計簿アプリの書き出しの中項目を読む（0034 の 2026-10-31 の追記）
+ * 3: 大手の通販（何を買ったか店の名前から分からないので「その他の生活費」）、カード会社の名前を銀行の明細の行のどこでも探す、
+ *    「カード」「クレジット」だけの行は決めない（0034 の 2026-12-05 の追記）
  */
-export const BUILTIN_VERSION = 2;
+export const BUILTIN_VERSION = 3;
 
 export const BUILTIN: readonly BuiltinEntry[] = [
   // 食費（スーパー・コンビニ・外食・宅配）
@@ -86,6 +88,9 @@ export const BUILTIN: readonly BuiltinEntry[] = [
   ["生命保険", "insurance", "contains"], ["生命", "insurance", "contains"], ["損害保険", "insurance", "contains"], ["損保", "insurance", "contains"], ["共済", "insurance", "contains"], ["保険料", "insurance", "contains"], ["かんぽ", "insurance"], ["県民共済", "insurance"], ["都民共済", "insurance"],
   // 税・社会保険料（所得税・住民税・社会保険料は計算で出すので除外。固定資産税・自動車税は上で住居・車へ）
   ["住民税", "tax", "contains", ["engineTax"]], ["市民税", "tax", "contains", ["engineTax"]], ["県民税", "tax", "contains", ["engineTax"]], ["都民税", "tax", "contains", ["engineTax"]], ["所得税", "tax", "contains", ["engineTax"]], ["国民年金", "tax", "contains", ["engineTax"]], ["国民健康保険", "tax", "contains", ["engineTax"]], ["国保", "tax", "contains", ["engineTax"]], ["介護保険料", "tax", "contains", ["engineTax"]], ["後期高齢者医療", "tax", "contains", ["engineTax"]], ["国税", "tax", "contains", ["engineTax"]], ["税務署", "tax", "contains", ["engineTax"]], ["ふるさと納税", "social", "contains"],
+  // 大手の通販（何を買ったかは店の名前から分からない。FP が行ごとに直せる。定額の会員の配信は趣味・娯楽）
+  ["AMAZON PRIME", "recreation"], ["AMAZONプライム", "recreation"], ["アマゾンプライム", "recreation"], ["AMAZON", "otherLiving"], ["AMZN", "otherLiving"], ["アマゾン", "otherLiving"],
+  ["楽天市場", "otherLiving"], ["ラクテンイチバ", "otherLiving"], ["RAKUTEN ICHIBA", "otherLiving"],
   // 現金・振替・収入
   ["ATM", "cash", "contains"], ["現金引出", "cash", "contains"], ["カード引出", "cash", "contains"], ["引出", "cash", "exact"], ["セブン銀行", "cash"], ["イーネット", "cash"], ["ゆうちょATM", "cash"],
   ["給与", "income", "contains"], ["給料", "income", "contains"], ["賞与", "income", "contains"], ["利息", "income", "contains"], ["配当", "income", "contains"], ["年金", "income", "exact"], ["児童手当", "income", "contains"],

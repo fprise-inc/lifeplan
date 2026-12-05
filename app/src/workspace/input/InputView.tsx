@@ -469,7 +469,8 @@ export function InputView({ wh, onSave, level, initialOpen, tools, computeOne, s
   const backFromStatement = (approved?: number) => {
     setStatementOpen(false);
     setOpenId("living");
-    if (approved !== undefined) setToast(okToast(`明細から${approved}件を入れました`));
+    // 承認した値は、承認したときに現状に入れてある（このパネルの「保存」を押さなくても残る。元に戻すで戻せる）
+    if (approved !== undefined) setToast(okToast(`明細から${approved}件を現状に入れました（推定の値として。このパネルの「保存」は要りません）`));
   };
   // カードの上の1押し（現状を直す。プランの編集中は出さない）
   const cardActs: CardActions =

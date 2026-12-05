@@ -3,7 +3,11 @@
 //   写真の文字認識（段階3）も、欄の表を作る読み手として足す
 // - 列の対応付け（日付・店の名前・金額・支払い回数…がどの列か）は、見出しの並びの指紋で覚える（初回に FP が選んだものを次から使う）
 // - 見出しの言葉から対応付けを推し量る。カード会社ごとの決まった形（プリセット）は、公開された説明が見つかったものだけを足す
+import { categoryInfo } from "./classify/categories.ts";
+import { BUILTIN } from "./classify/builtin.ts";
+import { lookupBuiltin, lookupSourceCategory } from "./classify/dictionary.ts";
 import { issue, type Issue } from "./issues.ts";
+import { merchantKey } from "./merchant.ts";
 import { MASK, NUMBER_HEADER } from "./text/mask.ts";
 import { looseKey, nfkc } from "./text/normalize.ts";
 import { parseAmount, parseDate, parsePlan, parseUser, parseYearMonth, truthy, type PaymentPlan } from "./text/values.ts";
@@ -23,9 +27,11 @@ export interface Table {
 export type ColumnRole =
   | "date"
   | "merchant"
+  | "merchantDetail"
   | "amount"
   | "withdrawal"
   | "deposit"
+  | "direction"
   | "payAmount"
   | "payMonth"
   | "plan"
@@ -35,16 +41,19 @@ export type ColumnRole =
   | "category"
   | "subCategory"
   | "memo"
-  | "transfer";
+  | "transfer"
+  | "counted";
 
-export const COLUMN_ROLES: readonly ColumnRole[] = ["date", "merchant", "amount", "withdrawal", "deposit", "payAmount", "payMonth", "plan", "installmentCount", "installmentIndex", "user", "category", "subCategory", "memo", "transfer"];
+export const COLUMN_ROLES: readonly ColumnRole[] = ["date", "merchant", "merchantDetail", "amount", "withdrawal", "deposit", "direction", "payAmount", "payMonth", "plan", "installmentCount", "installmentIndex", "user", "category", "subCategory", "memo", "transfer", "counted"];
 
 export const ROLE_LABELS: Record<ColumnRole, string> = {
   date: "使った日",
   merchant: "店の名前（内容・摘要）",
-  amount: "金額（使った額）",
+  merchantDetail: "店の名前の続き（摘要内容・詳細2）",
+  amount: "金額（使った額。入出金が1つの欄の明細も）",
   withdrawal: "出金",
   deposit: "入金",
+  direction: "入金か支払いか（入払区分）",
   payAmount: "その月に払う額",
   payMonth: "払う月",
   plan: "支払い方法・回数",
@@ -55,6 +64,7 @@ export const ROLE_LABELS: Record<ColumnRole, string> = {
   subCategory: "中項目（家計簿アプリ）",
   memo: "メモ",
   transfer: "振替の印",
+  counted: "計算対象の印（0 の行は数えない）",
 };
 
 /** 列の対応付け */
@@ -62,7 +72,7 @@ export interface ColumnMapping {
   /** 見出しの行（表の何行目か。0始まり）。見出しが無い表は null */
   readonly headerRow: number | null;
   readonly columns: Readonly<Partial<Record<ColumnRole, number>>>;
-  /** 金額の向き: 支出が正（カード）か負（家計簿アプリに多い） */
+  /** 金額の符号: 支払いが正の数（カード）か負の数（家計簿アプリ・入出金が1つの欄の銀行に多い） */
   readonly sign: "expensePositive" | "expenseNegative";
 }
 
@@ -79,11 +89,17 @@ export interface LearnedFormat {
 
 /** 見出しの言葉（NFKC・記号を取った形で比べる）。先に書いたものほど強い */
 const HEADER_WORDS: Record<ColumnRole, { readonly exact: readonly string[]; readonly contains: readonly string[] }> = {
-  date: { exact: ["利用日", "ご利用日", "利用年月日", "ご利用年月日", "取引日", "お取引日", "日付", "年月日", "購入日", "売上日", "取扱日", "入出金日", "取引年月日", "計上日", "発生日", "DATE"], contains: ["利用日", "取引日", "年月日", "日付"] },
-  merchant: { exact: ["利用店名", "ご利用店名", "利用先", "ご利用先", "店名", "加盟店名", "利用店舗", "利用店名商品名", "ご利用店名及び商品名", "内容", "摘要", "お取引内容", "取引内容", "ご利用内容", "利用内容", "支払先", "店舗名", "品名", "DESCRIPTION", "MERCHANT"], contains: ["店名", "利用先", "摘要", "内容", "加盟店"] },
-  amount: { exact: ["利用金額", "ご利用金額", "金額", "利用額", "ご利用額", "購入金額", "金額円", "支出", "支出金額", "AMOUNT"], contains: ["利用金額", "利用額", "金額"] },
-  withdrawal: { exact: ["出金", "出金金額", "出金額", "お引出し", "お引出", "引出額", "お支払金額", "支払金額", "支払い金額"], contains: ["出金", "引出"] },
-  deposit: { exact: ["入金", "入金金額", "入金額", "お預入れ", "お預入", "預入額", "預入金額", "預り金額"], contains: ["入金", "預入"] },
+  date: { exact: ["利用日", "ご利用日", "利用年月日", "ご利用年月日", "取引日", "お取引日", "日付", "年月日", "購入日", "売上日", "取扱日", "入出金日", "取引年月日", "計上日", "発生日", "操作日", "利用日キャンセル日", "DATE"], contains: ["利用日", "取引日", "年月日", "日付"] },
+  merchant: {
+    exact: ["利用店名", "ご利用店名", "利用先", "ご利用先", "ご利用先など", "店名", "加盟店名", "利用店舗", "利用店名商品名", "ご利用店名及び商品名", "内容", "摘要", "お取引内容", "取引内容", "ご利用内容", "利用内容", "お取り扱い内容", "お取扱内容", "入出金内容", "入出金先内容", "ご利用箇所", "支払先", "店舗名", "お店", "品名", "詳細1", "DESCRIPTION", "MERCHANT"],
+    contains: ["店名", "利用先", "摘要", "内容", "加盟店"],
+  },
+  // 銀行の明細の、摘要（振込・口座振替・カードなどの取引の種類）の後ろの相手・店の名前の欄。店の名前の欄とつなげて読む
+  merchantDetail: { exact: ["摘要内容", "詳細2", "参考情報"], contains: ["摘要内容"] },
+  amount: { exact: ["利用金額", "ご利用金額", "金額", "利用額", "ご利用額", "購入金額", "金額円", "支出", "支出金額", "入出金", "入出金円", "入出金額", "AMOUNT"], contains: ["利用金額", "利用額", "金額"] },
+  withdrawal: { exact: ["出金", "出金金額", "出金額", "お引出し", "お引出", "お引出金額", "引出額", "お引き出し額", "払出金額", "お支払金額", "支払金額", "支払い金額", "お支払い金額"], contains: ["出金", "引出", "引き出し", "払出"] },
+  deposit: { exact: ["入金", "入金金額", "入金額", "お預入れ", "お預入", "お預入金額", "預入額", "預入金額", "預り金額", "お預り金額", "預かり金額", "お預かり金額", "お預け入れ額", "受入金額", "収入"], contains: ["入金", "預入", "預り", "預かり", "預け入れ", "受入"] },
+  direction: { exact: ["入払区分", "入出金区分", "取引区分", "取引名"], contains: ["入払区分", "入出金区分"] },
   payAmount: { exact: ["支払金額", "今回支払金額", "お支払金額", "今回お支払金額", "当月支払金額", "支払額", "今回支払額", "当月お支払金額", "請求金額", "今回請求額"], contains: ["支払金額", "支払額", "請求金額", "請求額"] },
   payMonth: { exact: ["支払月", "お支払月", "支払予定月", "請求月", "引落月", "引落日", "支払日", "お支払日", "支払予定日"], contains: ["支払月", "請求月", "引落"] },
   plan: { exact: ["支払区分", "支払方法", "お支払方法", "支払回数", "支払い回数", "回数", "払い方", "支払種別", "お支払区分"], contains: ["支払区分", "支払方法", "支払回数"] },
@@ -95,30 +111,61 @@ const HEADER_WORDS: Record<ColumnRole, { readonly exact: readonly string[]; read
   subCategory: { exact: ["中項目", "中分類", "小項目", "小分類", "カテゴリの内訳", "カテゴリー内訳", "内訳", "サブカテゴリ", "サブカテゴリー"], contains: ["中項目", "中分類", "内訳"] },
   memo: { exact: ["メモ", "備考", "MEMO"], contains: ["メモ", "備考"] },
   transfer: { exact: ["振替", "振替フラグ"], contains: ["振替"] },
+  counted: { exact: ["計算対象"], contains: ["計算対象"] },
 };
 
 /** 種類ごとに見る役割の順番（銀行は出金・入金、カードは使った額と払う額） */
 const ROLE_ORDER: Record<SourceKind, readonly ColumnRole[]> = {
   card: ["date", "merchant", "payAmount", "amount", "payMonth", "plan", "installmentCount", "installmentIndex", "user", "memo"],
-  bank: ["date", "merchant", "withdrawal", "deposit", "amount", "memo"],
-  app: ["date", "merchant", "amount", "category", "subCategory", "memo", "transfer", "withdrawal", "deposit"],
+  bank: ["date", "merchantDetail", "merchant", "withdrawal", "deposit", "amount", "direction", "memo"],
+  app: ["counted", "date", "merchant", "amount", "category", "subCategory", "memo", "transfer", "withdrawal", "deposit"],
 };
+
+/** 金額の役割（中身が金額の列だけに推し量る） */
+const MONEY_ROLES: readonly ColumnRole[] = ["amount", "withdrawal", "deposit", "payAmount"];
 
 function roleOf(cell: string, role: ColumnRole, contains: boolean): boolean {
   const k = looseKey(cell);
   if (k === "") return false;
+  // 「入出金」（1つの欄に入金と出金を符号で書く明細）は、出金・入金の言葉を含んでも出金・入金の欄にしない（金額の欄）
+  if ((role === "withdrawal" || role === "deposit") && k.includes(looseKey("入出金"))) return false;
   const w = HEADER_WORDS[role];
   return contains ? w.contains.some((x) => k.includes(looseKey(x))) : w.exact.some((x) => looseKey(x) === k);
 }
 
-/** 見出しの行の言葉から、対応付けを推し量る */
-export function guessFromHeader(header: readonly string[], kind: SourceKind): Partial<Record<ColumnRole, number>> {
+/** 列の中身の形（見出しの言葉だけで決めない。中身がほとんど空の列を店の名前に、文字の列を金額に推し量らない） */
+export interface ColumnShape {
+  /** 中身のある欄の割合（0〜1） */
+  readonly filled: number;
+  /** 中身のある欄のうち、金額として読める欄の割合（0〜1） */
+  readonly money: number;
+}
+
+/** 表の見出しより下の欄から、列ごとの中身の形を出す（最初の200行） */
+export function columnShapes(table: Table, headerRow: number | null): ColumnShape[] {
+  const rows = table.cells.slice((headerRow ?? -1) + 1, (headerRow ?? -1) + 201).filter((r) => r.some((c) => c.trim() !== ""));
+  const width = Math.max(0, ...rows.map((r) => r.length), ...(headerRow !== null ? [(table.cells[headerRow] ?? []).length] : []));
+  return Array.from({ length: width }, (_, j) => {
+    const vals = rows.map((r) => nfkc(r[j] ?? "")).filter((c) => c !== "" && c !== "-");
+    return { filled: rows.length === 0 ? 1 : vals.length / rows.length, money: vals.length === 0 ? 1 : vals.filter((c) => parseAmount(c) !== null).length / vals.length };
+  });
+}
+
+/** 見出しの行の言葉から、対応付けを推し量る（shapes を渡すと、中身がほとんど空の列を店の名前に、文字だけの列を金額の役割にしない） */
+export function guessFromHeader(header: readonly string[], kind: SourceKind, shapes?: readonly ColumnShape[]): Partial<Record<ColumnRole, number>> {
   const used = new Set<number>();
   const out: Partial<Record<ColumnRole, number>> = {};
+  const fits = (role: ColumnRole, j: number) => {
+    const sh = shapes?.[j];
+    if (sh === undefined) return true;
+    if (role === "merchant" && sh.filled < 0.1) return false;
+    if (MONEY_ROLES.includes(role) && sh.money < 0.5) return false;
+    return true;
+  };
   for (const contains of [false, true]) {
     for (const role of ROLE_ORDER[kind]) {
       if (out[role] !== undefined) continue;
-      const i = header.findIndex((c, j) => !used.has(j) && roleOf(c, role, contains));
+      const i = header.findIndex((c, j) => !used.has(j) && roleOf(c, role, contains) && fits(role, j));
       if (i >= 0) {
         out[role] = i;
         used.add(i);
@@ -246,8 +293,10 @@ export async function headerFingerprint(table: Table, headerRow: number | null, 
 
 /** 見出しの無い表の推し量り: 日付として読める列・金額として読める列・文字の列 */
 function guessFromContent(table: Table, kind: SourceKind): Partial<Record<ColumnRole, number>> {
-  const rows = table.cells.slice(0, 50);
-  const width = Math.max(0, ...rows.map((r) => r.length));
+  const head = table.cells.slice(0, 50);
+  const width = Math.max(0, ...head.map((r) => r.length));
+  // 欄の少ない行（明細の前の名義・カードの名前の行など）は見ない（見出しの無い三井住友カードの書き出しの1行目は3つの欄、明細の行は7つ）
+  const rows = head.filter((r) => r.length * 2 > width);
   const ratio = (j: number, f: (c: string) => boolean) => {
     const vals = rows.map((r) => r[j] ?? "").filter((c) => c.trim() !== "");
     return vals.length === 0 ? 0 : vals.filter(f).length / vals.length;
@@ -277,13 +326,43 @@ function guessFromContent(table: Table, kind: SourceKind): Partial<Record<Column
 /** 対応付けを推し量る（見出しがあれば見出しの言葉、無ければ欄の形から） */
 export function guessMapping(table: Table, kind: SourceKind): ColumnMapping {
   const headerRow = findHeaderRow(table, kind);
-  const columns = headerRow !== null ? guessFromHeader(table.cells[headerRow] as readonly string[], kind) : guessFromContent(table, kind);
+  const columns = headerRow !== null ? guessFromHeader(table.cells[headerRow] as readonly string[], kind, columnShapes(table, headerRow)) : guessFromContent(table, kind);
+  // 銀行の明細で、出金の列と「金額」の列があり入金の列が無いときは、その「金額」の列を入金とみなす（出金の列がある明細の残りの金額の列は入金。
+  // 「金額」を使った額として先に読むと、入金が支出になる）
+  // 「摘要」が無く「摘要内容」だけの銀行の明細は、摘要内容を店の名前にする（2026-12-05 の再点検）
+  if (columns.merchant === undefined && columns.merchantDetail !== undefined) {
+    columns.merchant = columns.merchantDetail;
+    delete columns.merchantDetail;
+  }
+  if (kind === "bank" && columns.withdrawal !== undefined && columns.amount !== undefined && columns.deposit === undefined) {
+    columns.deposit = columns.amount;
+    delete columns.amount;
+  }
   return { headerRow, columns, sign: guessSign(table, headerRow, columns, kind) };
 }
 
 function guessSign(table: Table, headerRow: number | null, columns: Partial<Record<ColumnRole, number>>, kind: SourceKind): ColumnMapping["sign"] {
   const j = columns.amount;
   if (j === undefined || kind === "card") return "expensePositive";
+  // 家計簿アプリの分類の欄があり、収入の分類の行とそれ以外の行の符号が逆のときは、収入の行の符号で決める（収入が正なら、支出は負の数）。
+  // 行の少ない書き出しでも取り違えない。収入も支出も正の数の書き出しは、この決め方を使わない（2026-12-05 の再点検）
+  const cj = columns.category;
+  if (kind === "app" && cj !== undefined) {
+    const body = table.cells.slice((headerRow ?? -1) + 1, (headerRow ?? -1) + 201);
+    const signOf = (rows: readonly (readonly string[])[]) => {
+      const v = rows.map((r) => parseAmount(r[j] ?? "")).filter((x): x is number => x !== null && x !== 0);
+      if (v.length === 0) return 0;
+      const pos = v.filter((x) => x > 0).length;
+      return pos * 2 > v.length ? 1 : pos * 2 < v.length ? -1 : 0;
+    };
+    const isIncome = (r: readonly string[]) => lookupSourceCategory(r[cj] ?? "") === "income";
+    const inc = signOf(body.filter(isIncome));
+    const rest = signOf(body.filter((r) => !isIncome(r)));
+    // 収入でない行の符号が同数（決まらない）ときも、収入の行の符号で決める（2回目の再点検）
+    if (inc !== 0 && rest !== inc) return inc > 0 ? "expenseNegative" : "expensePositive";
+  }
+  // 銀行の「入出金」の1つの欄は、出金が負の数（楽天銀行の形など）。家計簿アプリの「金額」も支出が負の数のことが多いが、中身で決める
+  if (kind === "bank" && headerRow !== null && looseKey(table.cells[headerRow]?.[j] ?? "").includes(looseKey("入出金"))) return "expenseNegative";
   const vals = table.cells.slice((headerRow ?? -1) + 1, (headerRow ?? -1) + 201).map((r) => parseAmount(r[j] ?? "")).filter((v): v is number => v !== null && v !== 0);
   if (vals.length === 0) return "expensePositive";
   return vals.filter((v) => v < 0).length / vals.length > 0.6 ? "expenseNegative" : "expensePositive";
@@ -359,12 +438,66 @@ export function isTotalRow(text: string): boolean {
 /** 振込・送金の相手の名前は残さない（0012。前の言葉だけ残す） */
 const TRANSFER_PREFIX = /^(振込|振替|送金|フリコミ|フリカエ|ソウキン|ﾌﾘｺﾐ|ﾌﾘｶｴ|仕送り|PAYPAY送金|ペイペイ送金)(?:[\s:：*＊/／]|$)/iu;
 
-/** 店の名前の欄の後始末（振込の相手の名前を外す） */
+/** 振込・送金の言葉（行のどこにあっても、その後ろは相手の名前として残さない。振替は口座振替の会社の名前を残すので前の言葉のときだけ） */
+const TRANSFER_WORD = /(振込|送金|フリコミ|ソウキン|仕送り)([A-Za-z0-9]*)/iu;
+const FEE_WORD = /手数料|テスウリヨウ|テスウリョウ/u;
+
+/**
+ * 店の名前の欄の後始末（振込の相手の名前を外す）。銀行・家計簿アプリの行で、振込・送金の言葉があれば、その言葉（と続く英数字。「振込IB1」）までを
+ * 残して後ろを外す（「ネット振込 ○○」「ことら送金 ○○」「振込1 ○○」も。2026-12-05 の再点検）。振込手数料の行はそのまま
+ */
 export function sanitizeMerchant(kind: SourceKind, text: string): string {
   const s = nfkc(text);
+  if (kind === "card" || FEE_WORD.test(s)) return s;
+  const w = TRANSFER_WORD.exec(s);
+  if (w !== null) return `${s.slice(0, w.index + w[0].length)}（相手の名前は残しません）`;
   const m = TRANSFER_PREFIX.exec(s);
-  if (m !== null && kind !== "card") return `${m[1] as string}（相手の名前は残しません）`;
+  if (m !== null) return `${m[1] as string}（相手の名前は残しません）`;
   return s;
+}
+
+/** 銀行・家計簿アプリの入金の行の店の名前（相手の名前を残さないときの言葉） */
+export const DEPOSIT_MERCHANT = "入金（相手の名前は残しません）";
+
+/**
+ * 銀行・家計簿アプリの入金（負の行）の店の名前。給与・振込の入金の相手は会社名・人の名前なので残さない（0012）。
+ * - そのまま残す: 同梱の辞書の支出の店（電気・ガスの返金など）、家計簿アプリの分類が支出の項目の行（返品・返金）、辞書の言葉だけの行（「ATM」「利息」）
+ * - 前の言葉だけ残す: 「給与 ○○商事」のように、前の言葉が同梱の辞書の収入・振替・現金の言葉 →「給与（相手の名前は残しません）」
+ * - ほかは「入金（相手の名前は残しません）」
+ */
+function depositName(merchant: string, kind: SourceKind, sourceCategory: string, sourceSub: string): string {
+  const spend = (c: Parameters<typeof categoryInfo>[0] | null) => c !== null && categoryInfo(c).group !== "income" && categoryInfo(c).group !== "transfer";
+  if (kind === "app" && spend(lookupSourceCategory(sourceCategory === "" ? undefined : sourceCategory, sourceSub === "" ? undefined : sourceSub))) return merchant;
+  const words = merchant.split(/[\s*:：/／]+/u).filter((w) => w !== "");
+  const head = words[0] ?? "";
+  // 支出の店の返金（電気・ガスなど）: 1語ならそのまま、後ろに言葉が続く行（「イオン ハナコ」）は前の言葉だけ
+  const hs = head === "" ? null : lookupBuiltin(merchantKey(head), false);
+  if (hs !== null && spend(hs.category) && hs.category !== "cash") return words.length === 1 ? merchant : `${head}（相手の名前は残しません）`;
+  // 収入・振替・現金の言葉: 辞書の言葉そのものの行（「ATM」「利息」）は残し、辞書の言葉で始まる行（「給与ヤマダショウジ」「給与 ○○」）は辞書の言葉だけ
+  const hk = merchantKey(head);
+  const word = DEPOSIT_WORDS().find((x) => hk.startsWith(x.key));
+  if (word !== undefined) return words.length === 1 && hk === word.key ? merchant : `${word.text}（相手の名前は残しません）`;
+  return DEPOSIT_MERCHANT;
+}
+
+/** 同梱の辞書の収入・振替・現金の言葉（店の鍵の形の長い順） */
+let depositWords: { key: string; text: string }[] | null = null;
+function DEPOSIT_WORDS(): { key: string; text: string }[] {
+  depositWords ??= BUILTIN.filter(([, c]) => c === "income" || c === "transfer" || c === "cash")
+    .map(([p]) => ({ key: merchantKey(p), text: p }))
+    .filter((x) => x.key !== "")
+    .sort((a, b) => b.key.length - a.key.length);
+  return depositWords;
+}
+
+/** 入金か支払いかの欄（入払区分・取引名）の値: 入金なら "in"、支払いなら "out"、分からなければ null */
+function directionOf(raw: string): "in" | "out" | null {
+  const s = nfkc(raw);
+  if (s === "") return null;
+  // 「購入」の「入」を入金と読まない（1文字の「入」と、入金の言葉だけ）
+  if (s === "入" || /入金|預入|預け入れ|受入/u.test(s)) return "in";
+  if (s === "払" || s === "出" || /支払|出金|払出|引出|引き出し|購入/u.test(s)) return "out";
+  return null;
 }
 
 /** 年の無い日付を補う年: 同じ表の年つきの日付のうち一番多い年（無ければ undefined。そのときは外の手がかりの年を使う） */
@@ -443,10 +576,14 @@ export function tableToRows(table: Table, m: ColumnMapping, kind: SourceKind, hi
     return j === undefined ? "" : nfkc(r[j] ?? "");
   };
   let missingYear = 0;
+  let reiwa = 0;
+  let notCounted = 0;
+  let noMerchant = 0;
   for (let i = start; i < table.cells.length; i++) {
     const r = table.cells[i] as readonly string[];
     const line = table.lines[i] ?? i + 1;
-    const merchantRaw = cell(r, "merchant");
+    // 店の名前: 店の名前の欄と、その続きの欄（摘要内容など）をつなげる。どちらも空ならメモの欄
+    const merchantRaw = [cell(r, "merchant"), cell(r, "merchantDetail")].filter((x) => x !== "" && x !== "-").join(" ") || cell(r, "memo");
     if (isTotalRow(merchantRaw) || isTotalRow(cell(r, "date"))) {
       skipped++;
       continue;
@@ -461,8 +598,12 @@ export function tableToRows(table: Table, m: ColumnMapping, kind: SourceKind, hi
     if (c.amount !== undefined) {
       const a = parseAmount(cell(r, "amount"));
       if (a !== null) amount = a * sgn;
+      // 入金か支払いかの欄があれば、金額（いつも正の数の明細）の向きをその欄で決める
+      const dir = c.direction !== undefined ? directionOf(cell(r, "direction")) : null;
+      if (amount !== null && dir !== null) amount = dir === "in" ? -Math.abs(amount) : Math.abs(amount);
     }
-    if (amount === null && (c.withdrawal !== undefined || c.deposit !== undefined)) {
+    // 金額の欄が空か 0 の行は、出金・入金の欄で読む（家計簿アプリの「支出」「収入」が別の欄の書き出しは、収入の行の支出が 0）
+    if ((amount === null || amount === 0) && (c.withdrawal !== undefined || c.deposit !== undefined)) {
       const w = parseAmount(cell(r, "withdrawal"));
       const dep = parseAmount(cell(r, "deposit"));
       if (w !== null || dep !== null) amount = (w ?? 0) - (dep ?? 0);
@@ -473,6 +614,16 @@ export function tableToRows(table: Table, m: ColumnMapping, kind: SourceKind, hi
       fromPayment = true;
     }
     if (d === null && amount === null) {
+      skipped++;
+      continue;
+    }
+    // 家計簿アプリの「計算対象」が 0 の行（アプリの中で集計から外した行）は数えない
+    if (c.counted !== undefined && d !== null && amount !== null && /^0$|^いいえ$|^FALSE$|^×$/iu.test(cell(r, "counted"))) {
+      notCounted++;
+      continue;
+    }
+    // 金額が 0 の行（振替だけの行・0円の調整）は明細として読まない
+    if (amount === 0) {
       skipped++;
       continue;
     }
@@ -500,11 +651,22 @@ export function tableToRows(table: Table, m: ColumnMapping, kind: SourceKind, hi
     const user = c.user !== undefined ? parseUser(cell(r, "user")) : null;
     const category = cell(r, "category");
     const subCategory = cell(r, "subCategory");
-    const memo = cell(r, "memo");
+    let memo = cell(r, "memo");
+    let merchant = sanitizeMerchant(kind, merchantRaw);
+    // 銀行・家計簿アプリの入金の行は、相手の名前（給与の会社・振込の人）を残さない（メモにも書かれることがあるので、メモも残さない）
+    if (kind !== "card" && amount < 0 && !merchant.endsWith("（相手の名前は残しません）")) {
+      const named = depositName(merchant, kind, category, subCategory);
+      if (named !== merchant) {
+        merchant = named;
+        memo = "";
+      }
+    }
+    if (merchant === "") noMerchant++;
+    if (d.reiwa === true) reiwa++;
     rows.push({
       line,
       date: d.date,
-      merchant: sanitizeMerchant(kind, merchantRaw),
+      merchant,
       amount,
       ...(fromPayment ? { fromPayment: true as const } : {}),
       ...(payMonth !== null ? { payMonth } : {}),
@@ -519,8 +681,41 @@ export function tableToRows(table: Table, m: ColumnMapping, kind: SourceKind, hi
     });
   }
   if (missingYear > 0) issues.push(issue("warning", "S_ROW_YEAR", `年の書かれていない日付が ${missingYear} 行あり、年を決められませんでした。明細の年を選んでから読み直してください`));
+  if (reiwa > 0) issues.push(issue("warning", "S_ROW_REIWA", `2桁の年の日付（${reiwa}行）を令和の年として読みました（例: 08 → 令和8年＝2026年）。西暦の年なら、4桁の年で書き出し直してください`));
+  if (notCounted > 0) issues.push(issue("info", "S_ROW_NOT_COUNTED", `「計算対象」が 0 の行を ${notCounted} 行、数えずに飛ばしました（家計簿アプリの中で集計から外した行）`));
+  if (noMerchant > 0 && noMerchant * 2 >= rows.length) issues.push(issue("warning", "S_ROW_NO_MERCHANT", `店の名前が空の行が ${noMerchant} 行あります。店の名前（内容・摘要）の列を確認してください`));
   if (rows.length === 0) issues.push(issue("error", "S_NO_ROWS", "明細の行を1行も読めませんでした。列の対応付けを確認してください"));
   return { rows, issues, skipped, ...(yearless !== null ? { yearless } : {}) };
+}
+
+/**
+ * 年・月・日が別の欄の日付（「操作日(年),操作日(月),操作日(日)」「取扱日付 年,取扱日付 月,取扱日付 日」（間は全角の空白））を、年の欄に「2026/10/03」の形で
+ * つなげる（見出しは「操作日」のように年の言葉を外す）。月・日の欄はそのまま残す（使わない）。最初の30行の見出しらしい行だけを見る
+ */
+export function joinSplitDates(cells: string[][]): string[][] {
+  const n = Math.min(cells.length, 30);
+  for (let h = 0; h < n; h++) {
+    const head = (cells[h] ?? []).map(looseKey);
+    const triples: { j: number; prefix: string }[] = [];
+    for (let j = 0; j + 2 < head.length; j++) {
+      const [a, b, c] = [head[j] as string, head[j + 1] as string, head[j + 2] as string];
+      if (!a.endsWith("年") || !b.endsWith("月") || !c.endsWith("日")) continue;
+      const p = a.slice(0, -1);
+      if (b.slice(0, -1) === p && c.slice(0, -1) === p) triples.push({ j, prefix: p });
+    }
+    if (triples.length === 0) continue;
+    const out = cells.map((r) => [...r]);
+    for (const { j, prefix } of triples) {
+      (out[h] as string[])[j] = prefix;
+      for (let i = h + 1; i < out.length; i++) {
+        const r = out[i] as string[];
+        const [y, m, d] = [nfkc(r[j] ?? ""), nfkc(r[j + 1] ?? ""), nfkc(r[j + 2] ?? "")];
+        if (/^\d{4}$/u.test(y) && /^\d{1,2}$/u.test(m) && /^\d{1,2}$/u.test(d)) r[j] = `${y}/${m}/${d}`;
+      }
+    }
+    return out;
+  }
+  return cells;
 }
 
 /** 列ごと消す列（見出しが口座番号・カード番号など、または全部の行が同じ7桁以上の数字）を消した表にする */

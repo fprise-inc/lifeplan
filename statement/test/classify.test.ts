@@ -150,14 +150,18 @@ describe("カードならではの扱い（二重に数えない）", () => {
     expect(one(run(log), b.patterns[0] as string).flags).toContain("cardPaymentExcluded");
   });
 
-  it("引き落としの頃をカードの明細が覆っていなければ除外しない（期間の外）", () => {
+  // 2026-12-05 の再点検: カードの明細の期間の外の引き落としも数えない（カードの支出はカードの明細の期間の月平均で1年を代表するので、
+  // 足すと二重に数える）。印を付けて知らせる
+  it("引き落としの頃をカードの明細が覆っていなくても、そのカードの明細があれば数えず、期間の外の印を付ける", () => {
     const log = synth([
       { id: "c", kind: "card", label: "カード", owner: SELF, rows: [{ date: "2026-01-05", merchant: "架空商店", amount: 1000 }], period: { from: "2026-01-01", to: "2026-01-31" } },
       { id: "b", kind: "bank", label: "銀行", owner: SELF, rows: [{ date: "2026-02-10", merchant: "アオバカード", amount: 1000 }, { date: "2026-06-10", merchant: "アオバカード", amount: 5000 }] },
     ]);
     const rows = run(log);
     expect(rows[1]?.flags).toContain("cardPaymentExcluded");
-    expect(rows[2]?.flags).toContain("cardPaymentKept");
+    expect(rows[1]?.flags).not.toContain("cardPaymentOutside");
+    expect(rows[2]?.flags).toEqual(expect.arrayContaining(["cardPaymentExcluded", "cardPaymentOutside"]));
+    expect(rows[2]?.review).toBe(false);
   });
 
   it("分割の2回目以降の行（月ごとの別の明細に同じ行）は二重に数えない", async () => {
