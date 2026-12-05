@@ -26,6 +26,8 @@
 // - 起動したときに最後に開いた世帯を開くか（openLast。0270）: 開くときだけ true を持つ（無ければ開かない。版 5 以前の事務所データも開かない）。世帯には写さない
 // - 削除したアプリの見本（removedSamples。0247 の 2026-12-03 の追記）: 見本の棚に出さないアプリの見本（セットの ID と見本の ID）。削除したときだけ持つ
 //   （無ければ全部出す。版 6 以前の事務所データも全部出す）。事務所の既定値と同じく、この PC の設定（共有フォルダには置かない）。世帯には写さない
+// - 結果の画面で出さないモードのボタン（hiddenModes。0287）: 「順番に説明」「モンテカルロ」のボタンを出さないときだけ、その鍵を持つ
+//   （無ければどちらも出す。版 7 以前の事務所データも出す）。見せ方だけなので世帯には写さず、変えるとどの世帯にもすぐ効く
 // - 読むときは形を確かめ、読めない値は既定（既定の値）にする
 import type { StageId } from "../input/form.ts";
 import { DEFAULT_LAYOUT, type CardLayout } from "../input/items.ts";
@@ -38,6 +40,7 @@ import { isEmptyPremiseChoice, isEmptySceneChoice, normalProtection, readPremise
 import { setOfficeNow, STANDARD_FEE_TABLE, type FeeTable } from "./current.ts";
 import { copyOfficePremises, fillLivePremises, PREMISE_DEFS, premiseOfId, type PremiseDef } from "../input/premiseDefaults.ts";
 import { officialPreset } from "../../../../hearing/src/presets.ts";
+import { MODE_NAMES, type ModeKey } from "../../presentation/modeNames.ts";
 import { GROWTH_RANGE, RETURN_RANGE, SLIDE_RANGE, type PctRange } from "../input/rateRanges.ts";
 import { readLivingLayout, setLivingLayoutNow, type LivingLayout } from "./livingLayout.ts";
 import type { OfficeHost } from "../../engine/host.ts";
@@ -120,8 +123,8 @@ export const DEFAULT_FEATURES: OfficeFeatures = { combinedBs: false };
 export type InheritLikelihood = "likely" | "uncertain";
 
 export interface OfficeSettings {
-  /** 形の版（この画面の側の形。1 から。0214 で 2、0215 で 3、0213 の段C で 4、0252 で 5、0270 で 6、0247 の追記で 7。前の版の事務所データもそのまま読み、読んだら 7） */
-  version: 7;
+  /** 形の版（この画面の側の形。1 から。0214 で 2、0215 で 3、0213 の段C で 4、0252 で 5、0270 で 6、0247 の追記で 7、0287 で 8。前の版の事務所データもそのまま読み、読んだら 8） */
+  version: 8;
   /** 入力項目の並び（null は標準） */
   layout: CardLayout | null;
   /** 新しい世帯で出す入力項目と、開いたときの入れ方（空は全部出す・全部標準。新しい世帯に写す） */
@@ -190,13 +193,15 @@ export interface OfficeSettings {
    * 世帯の一覧の「見本」のタブの「削除したファイナンシアの見本を戻す」で外す（最初の状態で戻る）。世帯には写さない
    */
   removedSamples?: readonly RemovedSample[];
+  /** 結果の画面で出さないモードのボタン（0287。「順番に説明」explain・「モンテカルロ」monteCarlo。出さないときだけ持つ。無ければどちらも出す。世帯には写さない） */
+  hiddenModes?: readonly ModeKey[];
 }
 
 /**
  * この版の画面が知っている事務所の既定値の欄（OfficeSettings の欄のすべて。欄を足したら、ここにも足す。0279 の3）。
  * ここに無い欄は、新しい版のアプリが足した欄として、読んだまま保存のときに書き戻す（unknownOfficeFields・storedOfficeSettings）
  */
-export const OFFICE_SETTINGS_KEYS = ["version", "layout", "items", "levers", "premises", "scenes", "protection", "care", "inheritLikelihood", "assumptions", "realEstateValuation", "assetReturns", "assetMix", "realEstateRatio", "endAge", "fee", "features", "changedOn", "living", "estimates", "hearingTemplates", "hearingTopics", "displayHistory", "display", "openLast", "removedSamples"] as const satisfies readonly (keyof OfficeSettings)[];
+export const OFFICE_SETTINGS_KEYS = ["version", "layout", "items", "levers", "premises", "scenes", "protection", "care", "inheritLikelihood", "assumptions", "realEstateValuation", "assetReturns", "assetMix", "realEstateRatio", "endAge", "fee", "features", "changedOn", "living", "estimates", "hearingTemplates", "hearingTopics", "displayHistory", "display", "openLast", "removedSamples", "hiddenModes"] as const satisfies readonly (keyof OfficeSettings)[];
 // 型の確認: OfficeSettings の欄がすべて一覧にあること（無ければ型の誤り）
 const _allOfficeKeys: [Exclude<keyof OfficeSettings, (typeof OFFICE_SETTINGS_KEYS)[number]>] extends [never] ? true : never = true;
 void _allOfficeKeys;
@@ -231,7 +236,7 @@ export interface RemovedSample {
 /** 削除したアプリの見本の数の上限（アプリに入っている見本の数より十分大きく） */
 export const REMOVED_SAMPLES_MAX = 200;
 
-export const DEFAULT_OFFICE_SETTINGS: OfficeSettings = { version: 7, layout: null, items: {}, levers: {}, premises: {}, scenes: {}, protection: {}, care: DEFAULT_CARE_DEFAULTS, inheritLikelihood: "likely", assumptions: {}, realEstateRatio: null, fee: STANDARD_FEE_TABLE, features: DEFAULT_FEATURES, changedOn: null };
+export const DEFAULT_OFFICE_SETTINGS: OfficeSettings = { version: 8, layout: null, items: {}, levers: {}, premises: {}, scenes: {}, protection: {}, care: DEFAULT_CARE_DEFAULTS, inheritLikelihood: "likely", assumptions: {}, realEstateRatio: null, fee: STANDARD_FEE_TABLE, features: DEFAULT_FEATURES, changedOn: null };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -298,7 +303,10 @@ function readCoreSettings(v: unknown): OfficeSettings {
   // 削除したアプリの見本（0247 の 2026-12-03 の追記。欄の無い版 6 以前の事務所データ・読めない行は持たない）
   const removed = readRemovedSamples(v.removedSamples);
   const removedSamples = removed.length > 0 ? { removedSamples: removed } : {};
-  return { version: 7, layout, items, levers, premises: premiseChoice, scenes, protection, care, inheritLikelihood, assumptions, realEstateRatio, fee, features, changedOn, ...(endAge !== undefined ? { endAge } : {}), ...premises, ...(assetMix !== null ? { assetMix } : {}), ...openLast, ...removedSamples };
+  // 出さないモードのボタン（0287。欄の無い版 7 以前の事務所データ・知らない鍵は出す）
+  const hidden = readHiddenModes(v.hiddenModes);
+  const hiddenModes = hidden.length > 0 ? { hiddenModes: hidden } : {};
+  return { version: 8, layout, items, levers, premises: premiseChoice, scenes, protection, care, inheritLikelihood, assumptions, realEstateRatio, fee, features, changedOn, ...(endAge !== undefined ? { endAge } : {}), ...premises, ...(assetMix !== null ? { assetMix } : {}), ...openLast, ...removedSamples, ...hiddenModes };
 }
 
 /** セットの ID（「作成者.名前」。0247 の3）と見本の ID（モデル世帯の名前）の形 */
@@ -474,7 +482,7 @@ export async function loadOfficeStart(office: Pick<OfficeHost, "defaults" | "fea
 
 /** 標準（既定の値）と同じか（基本生活費の内訳の並べ方の分は下の isDefaultSettings で見る） */
 function isDefaultCore(s: OfficeSettings): boolean {
-  return s.layout === null && isEmptyChoice(s.items) && isEmptyLeverChoice(s.levers) && isEmptyPremiseChoice(s.premises) && isEmptySceneChoice(s.scenes) && Object.keys(normalProtection(s.protection)).length === 0 && s.care.selfAndSpouse === "warn" && s.inheritLikelihood === "likely" && Object.keys(s.assumptions).length === 0 && s.realEstateValuation === undefined && s.assetReturns === undefined && s.assetMix === undefined && s.realEstateRatio === null && s.endAge === undefined && sameFee(s.fee, STANDARD_FEE_TABLE) && !s.features.combinedBs && s.openLast !== true;
+  return s.layout === null && isEmptyChoice(s.items) && isEmptyLeverChoice(s.levers) && isEmptyPremiseChoice(s.premises) && isEmptySceneChoice(s.scenes) && Object.keys(normalProtection(s.protection)).length === 0 && s.care.selfAndSpouse === "warn" && s.inheritLikelihood === "likely" && Object.keys(s.assumptions).length === 0 && s.realEstateValuation === undefined && s.assetReturns === undefined && s.assetMix === undefined && s.realEstateRatio === null && s.endAge === undefined && sameFee(s.fee, STANDARD_FEE_TABLE) && !s.features.combinedBs && s.openLast !== true && s.hiddenModes === undefined;
 }
 
 /**
@@ -638,4 +646,26 @@ export function withOpenLast(s: OfficeSettings, on: boolean): OfficeSettings {
   const { openLast: _old, ...rest } = s;
   void _old;
   return on ? { ...rest, openLast: true } : rest;
+}
+
+// ---- 結果の画面のモードのボタン（0287） ----
+
+/** 出さないモードのボタンを読む（知らない鍵・重なる鍵は捨てる） */
+export function readHiddenModes(v: unknown): ModeKey[] {
+  if (!Array.isArray(v)) return [];
+  const known = Object.keys(MODE_NAMES) as ModeKey[];
+  return known.filter((k) => v.includes(k));
+}
+
+/** そのモードのボタンを結果の画面に出すか（既定は出す） */
+export const showsMode = (s: OfficeSettings, k: ModeKey): boolean => !(s.hiddenModes ?? []).includes(k);
+
+/** モードのボタンを出す・出さないを置き換えた設定（どれも出すなら欄を外す） */
+export function withModeShown(s: OfficeSettings, k: ModeKey, on: boolean): OfficeSettings {
+  const { hiddenModes: old, ...rest } = s;
+  const set = new Set(old ?? []);
+  if (on) set.delete(k);
+  else set.add(k);
+  const hidden = readHiddenModes([...set]);
+  return hidden.length > 0 ? { ...rest, hiddenModes: hidden } : rest;
 }

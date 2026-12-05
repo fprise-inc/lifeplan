@@ -31,6 +31,9 @@ const browserGlobals = {
   HTMLDialogElement: "readonly",
   Element: "readonly",
   DOMException: "readonly",
+  Worker: "readonly",
+  HTMLCanvasElement: "readonly",
+  CanvasRenderingContext2D: "readonly",
 };
 
 export default tseslint.config(

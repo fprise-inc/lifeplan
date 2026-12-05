@@ -4,7 +4,7 @@
 // 聞かなかった外部 AI の同意を送られた内容に出さない
 import { h } from "preact";
 import { renderToString } from "preact-render-to-string";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { handleApi } from "../../hearing/relay/handler.ts";
 import { memoryStore } from "../../hearing/relay/store.ts";
 import { answersOf, draftKey, initialDraft, openRequest, sendDocuments, submitAnswers, unsentFiles, uploadFile, type Draft, type RelayTransport } from "../../hearing/src/web/index.ts";
@@ -87,6 +87,13 @@ describe("名前（0192 の追記）", () => {
 });
 
 describe("依頼の行の段階（0192 の追記）", () => {
+  // 画面の行は今の時刻で期限を見る。発行の時刻（NOW）から30日を過ぎた日に流すと期限切れの行になって落ちたので、時計を NOW に止める（2026-12-05）
+  beforeEach(() => {
+    vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
   it("届く前: 届いたかを確かめる・延長・案内文をコピー・取り消す。URL の取り消しの確認は押すまで出さない", async () => {
     const { t } = relayFor();
     const wh = blank();

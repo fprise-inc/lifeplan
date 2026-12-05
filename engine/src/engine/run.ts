@@ -44,6 +44,11 @@ export interface RunOptions {
   readonly preview?: boolean;
   /** 本体が形を確かめたパックの指紋（checkPacksJson の結果）。このパックは計算ごとには確かめない（0005・0017 の追記） */
   readonly packsChecked?: readonly string[];
+  /**
+   * 運用のばらつき（モンテカルロ。0287）専用: 資産運用の入れ方（0026）を重ねた後の入力を書き換える（1通りごとの利回り）。
+   * montecarlo.ts だけが渡す（JSON の入口からは渡せない）。部品は書き換えた後の入力を読むので、使い回しは読んだ値で正しく分かれる
+   */
+  readonly afterInvestment?: (input: EngineInput) => EngineInput;
 }
 
 /** 複数の要求をまとめて計算するときに1回だけ用意するもの */
@@ -459,7 +464,8 @@ function runCore(req: EngineRequest, packs: readonly unknown[], options: RunOpti
   const time = new TimeResolver(given.household.members, given.household.events);
   // 0026: 資産運用の入れ方と既定の値（積立の終わり・iDeCo の受け取りの始まり）を、ストレス・万一より先に重ねる
   const invested = applyInvestment(given, time, parseYm(given.baseMonth), decemberOf(given.endYear));
-  const stressed = applyStress(invested.input, time, (id) => (store as RegulationStore).estimate(id));
+  const investedInput = options.afterInvestment === undefined ? invested.input : options.afterInvestment(invested.input);
+  const stressed = applyStress(investedInput, time, (id) => (store as RegulationStore).estimate(id));
   const overlaid = applyContingency(stressed.input, time);
   // 0085: 働き方の置き換え（万一の重ねの後。就業不能・収入が減るの場面の配偶者の働き方）
   const input = applyWorkChanges(overlaid.input, time);

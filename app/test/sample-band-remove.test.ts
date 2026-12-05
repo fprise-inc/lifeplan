@@ -197,7 +197,7 @@ describe("削除したアプリの見本の持ち方（事務所の既定値の 
   it("読む: 欄の無い前の版（形の版 6）は何も削除していない。読めない行・重なる行は捨てる。上限まで。書き戻して読み直しても同じ", () => {
     const v6 = { ...DEFAULT_OFFICE_SETTINGS, version: 6 };
     const s6 = readOfficeSettings(JSON.parse(JSON.stringify(v6)));
-    expect(s6.version).toBe(7);
+    expect(s6.version).toBe(8);
     expect(s6.removedSamples).toBeUndefined();
     expect(
       readRemovedSamples([{ set: "official.basic", id: first.id }, { set: "official.basic", id: first.id }, { set: "Official", id: "x" }, { set: "official.basic", id: "" }, { set: "official.basic" }, "x", null, { set: "official.basic", id: "a/b" }]),

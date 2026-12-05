@@ -1,4 +1,4 @@
-// 案（差分・重ね・現状への反映・要確認）、動かす項目、配分から利回り、比較の数字、収支と資産・負債のグラフ、説明モード
+// 案（差分・重ね・現状への反映・要確認）、動かす項目、配分から利回り、比較の数字、収支と資産・負債のグラフ、「順番に説明」
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -450,7 +450,7 @@ describe("収支の推移・資産と負債", () => {
   });
 });
 
-describe("説明モード", () => {
+describe("「順番に説明」", () => {
   const { wh } = openDemo();
   const demo = demoHousehold("salariedCoupleTwoKids")!;
   const self = roles(wh.request).find((r) => r.key === "self")!.member;

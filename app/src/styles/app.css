@@ -1453,7 +1453,7 @@ html.big .chart .hv-dot { stroke-width: 3; }
 .explain-bar .ex-gap { flex: 1; }
 .explain-bar .ex-note { font-size: 0.8rem; color: var(--ink-2); }
 .explain-bar .ex-pos { font-weight: 700; font-variant-numeric: tabular-nums; font-size: 0.9rem; }
-/* 説明モードで段を進めても位置が動かないように: 文の箱は全部の段を重ねた高さ、凡例はまだの段の場所も取る、「次へ」「終わる」は同じ幅 */
+/* 「順番に説明」で段を進めても位置が動かないように: 文の箱は全部の段を重ねた高さ、凡例はまだの段の場所も取る、「次へ」「終わる」は同じ幅 */
 .ex-verdict .ex-says { display: grid; }
 .ex-verdict .ex-say { grid-area: 1 / 1; }
 .ex-verdict .ex-hide, .main-legend .ex-later { visibility: hidden; }
@@ -1711,7 +1711,7 @@ html.big .yc { min-width: 3.9rem; flex-basis: 3.9rem; }
 .chart .ml-end { font-weight: 700; font-size: 0.8rem; paint-order: stroke; stroke: var(--card); stroke-width: 3px; }
 .chart .ml-end-base { font-size: 0.68rem; fill: var(--base-ink); }
 .chart .fit-t { fill: var(--ink-2); font-size: 0.72rem; }
-/* 0の線の上と下が何か（収支の推移・説明モード）。グラフの面の上に小さく */
+/* 0の線の上と下が何か（収支の推移・「順番に説明」）。グラフの面の上に小さく */
 .chart .zero-t { fill: var(--ink-2); font-size: 0.72rem; }
 .chart .pl-mk { stroke-width: 1.5; }
 .chart .hv-mk { stroke-width: 2; }
@@ -2167,3 +2167,80 @@ html.big .help-pop { font-size: 0.92rem; }
 .pick-name { font-size: 0.95rem; }
 .pick-sub { font-size: 0.8rem; color: var(--ink-2); }
 .pick-list small.tag { font-size: 0.75rem; color: var(--ink-2); border: 1px solid var(--card-line); border-radius: 4px; padding: 0 4px; margin-left: 6px; font-weight: 400; }
+
+/* ---- 運用のばらつき（モンテカルロ。0287）: ほぼ全画面の大きなグラフと右の数字の欄 ---- */
+.mc-btn { border: 2px solid var(--prop); color: var(--prop-ink); background: var(--card); border-radius: 8px; padding: 3px 12px; font-weight: 700; cursor: pointer; white-space: nowrap; font-size: 0.9rem; display: inline-flex; align-items: center; gap: 6px; }
+.mc-btn[aria-pressed="true"] { background: var(--prop); color: var(--on-fill); }
+.mc-stage { position: fixed; inset: 10px; z-index: 60; background: var(--card); border-radius: 14px; box-shadow: 0 0 0 12px color-mix(in srgb, var(--bg) 92%, transparent), 0 20px 60px rgba(10, 20, 40, 0.35); display: flex; flex-direction: column; overflow: hidden; }
+.mc-head { display: flex; align-items: center; gap: 18px; padding: 12px 18px 10px; border-bottom: 1px solid var(--card-line); flex-wrap: wrap; }
+.mc-title { display: flex; flex-direction: column; gap: 2px; margin-right: auto; }
+.mc-title b { font-size: 1.15rem; color: var(--prop-ink); }
+.mc-sub { font-size: 0.85rem; color: var(--ink-2); }
+.mc-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 0.84rem; color: var(--ink-2); }
+.mc-lg { display: inline-flex; align-items: center; gap: 6px; }
+.mc-lg i { display: inline-block; width: 22px; height: 12px; border-radius: 3px; }
+.mc-lg-det i { height: 0; border-top: var(--lw-prop) solid var(--prop); border-radius: 0; }
+.mc-lg-mid i { background: color-mix(in srgb, var(--prop) 34%, var(--card)); }
+.mc-lg-wide i { background: color-mix(in srgb, var(--prop) 14%, var(--card)); border: 1px dashed color-mix(in srgb, var(--prop) 45%, transparent); }
+.mc-lg-paths i { width: 14px; height: 0; border-radius: 0; border-top: 2px solid var(--prop); }
+.mc-lg-paths i.down { border-top-color: var(--est); }
+.mc-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 360px; }
+.mc-chart { position: relative; min-height: 0; margin: 10px 4px 8px 8px; }
+.mc-svg { position: absolute; inset: 0; display: block; font-size: 13px; }
+.mc-svg text { fill: var(--ink-2); }
+.mc-grid line { stroke: var(--card-line); stroke-width: 1; }
+.mc-grid line.zero { stroke: var(--ink); stroke-width: 1.5; }
+.mc-unit { font-size: 12px; }
+.mc-age { font-size: 12px; }
+.mc-band { transition: opacity 0.4s; }
+.mc-wide { fill: color-mix(in srgb, var(--prop) 14%, transparent); stroke: color-mix(in srgb, var(--prop) 50%, transparent); stroke-width: 1; stroke-dasharray: 4 3; }
+.mc-mid { fill: color-mix(in srgb, var(--prop) 30%, transparent); }
+.mc-det { fill: none; stroke: var(--prop); stroke-width: var(--lw-prop); stroke-linejoin: round; }
+.mc-p50 { fill: none; stroke: color-mix(in srgb, var(--prop) 55%, transparent); stroke-width: 1.5; stroke-dasharray: 2 4; }
+.mc-thr line { stroke: var(--good); stroke-width: 2; stroke-dasharray: 8 5; }
+.mc-thr text { fill: var(--good); font-weight: 700; font-size: 13px; }
+.mc-canvas { position: absolute; inset: 0; pointer-events: none; transition: opacity 0.9s; }
+.mc-canvas.gone { opacity: 0; }
+.mc-top { cursor: default; }
+.mc-done .mc-top { cursor: ew-resize; }
+.mc-hit { fill: transparent; }
+.mc-age-mark line { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 3 3; }
+.mc-age-mark rect { fill: var(--ink); }
+.mc-age-mark text { fill: var(--card); font-weight: 700; font-size: 13px; }
+.mc-counter { position: absolute; top: 34px; left: 90px; display: grid; grid-template-columns: auto auto; align-items: baseline; column-gap: 10px; row-gap: 6px; padding: 14px 18px; background: color-mix(in srgb, var(--card) 88%, transparent); border: 1px solid var(--card-line); border-radius: 12px; box-shadow: 0 4px 16px rgba(20, 30, 50, 0.12); }
+.mc-count { font-size: 2.6rem; font-weight: 700; color: var(--prop-ink); font-variant-numeric: tabular-nums; min-width: 4.2ch; text-align: right; }
+.mc-of { font-size: 1rem; color: var(--ink-2); }
+.mc-bar { grid-column: 1 / -1; height: 8px; border-radius: 4px; background: var(--base-bg); overflow: hidden; }
+.mc-bar i { display: block; height: 100%; background: var(--prop); transition: width 0.15s linear; }
+.mc-run-note { grid-column: 1 / -1; font-size: 0.82rem; color: var(--ink-2); }
+.mc-side { border-left: 1px solid var(--card-line); padding: 14px 18px; overflow: auto; display: flex; flex-direction: column; gap: 14px; }
+.mc-pick { display: flex; flex-direction: column; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--card-line); }
+.mc-pick-row { display: flex; align-items: center; gap: 8px; }
+.mc-pick-row input[type="range"] { flex: 1; min-width: 0; accent-color: var(--prop); }
+.mc-k { font-size: 0.86rem; color: var(--ink-2); font-weight: 700; }
+.mc-pick-row .mc-k { width: 5.5em; flex: none; }
+.mc-age-v { font-size: 1.1rem; min-width: 3.5em; text-align: right; }
+.mc-amount input { width: 6.5em; text-align: right; padding: 3px 6px; border: 1.5px solid var(--field); border-radius: 6px; font: inherit; }
+.mc-amount span:last-child { font-size: 0.86rem; color: var(--ink-2); }
+.mc-stats { display: flex; flex-direction: column; gap: 14px; }
+.mc-stat { display: flex; flex-direction: column; gap: 4px; }
+.mc-big { font-size: 2.6rem; font-weight: 700; line-height: 1.1; color: var(--ink); font-variant-numeric: tabular-nums; }
+.mc-stats.live .mc-big { color: var(--ink-2); }
+.mc-of2 { font-size: 0.9rem; color: var(--ink-2); }
+.mc-range dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 2px 0 0; }
+.mc-range dt { font-size: 0.88rem; color: var(--ink-2); }
+.mc-range dd { margin: 0; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.mc-low10 { font-weight: 700; padding: 8px 10px; border-radius: 8px; background: var(--base-bg); line-height: 1.5; }
+.mc-bridge { margin: 0; font-size: 0.9rem; line-height: 1.6; padding: 8px 10px; border-left: 3px solid var(--prop); background: var(--prop-bg); }
+.mc-notes { font-size: 0.8rem; color: var(--ink-2); line-height: 1.6; border-top: 1px dashed var(--card-line); padding-top: 8px; }
+.mc-notes p { margin: 0 0 6px; }
+.mc-error { color: var(--short-ink); font-weight: 700; }
+.mc-wait { color: var(--ink-2); }
+@media (max-width: 1000px) {
+  .mc-body { grid-template-columns: 1fr; grid-template-rows: minmax(360px, 1fr) auto; }
+  .mc-side { border-left: none; border-top: 1px solid var(--card-line); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mc-band, .mc-canvas, .mc-bar i { transition: none; }
+}
+.mc-lg-p50 i { height: 0; border-radius: 0; border-top: 2px dotted color-mix(in srgb, var(--prop) 70%, transparent); }

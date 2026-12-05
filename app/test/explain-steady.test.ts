@@ -1,4 +1,4 @@
-// 説明モードで「次へ」を押しても、画面の位置が動かない（文の箱・凡例・ボタン・目盛り）
+// 「順番に説明」で「次へ」を押しても、画面の位置が動かない（文の箱・凡例・ボタン・目盛り）
 import { describe, expect, it } from "vitest";
 import { h } from "preact";
 import { renderToString } from "preact-render-to-string";
@@ -30,7 +30,7 @@ const shape = (html: string) =>
     .replace(/ data-(verdict|ex-later)(="[^"]*")?/g, "")
     .replace(/ disabled(="[^"]*")?/g, "");
 
-describe("説明モードの位置を動かさない", () => {
+describe("「順番に説明」の位置を動かさない", () => {
   const card = (step: number) => renderToString(h(ResultCard, { model, verdict: model.result, provisional: false, mode: "assets", onMode: noop, explain: { model: ex, step }, onExplain: noop, ageMark: null, pinnedYear: null, onSelectYear: noop }));
 
   it("説明の文の箱: 全部の段の文を同じ場所に重ね、今の段だけ見せる（箱の高さはいちばん長い段で決まり、段で変わらない）", () => {

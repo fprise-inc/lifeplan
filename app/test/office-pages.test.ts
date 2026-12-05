@@ -136,7 +136,7 @@ describe("全部の画面をまとめて1回で保存する中身", () => {
     d = { ...d, s: { ...d.s, inheritLikelihood: "uncertain", features: { combinedBs: true } } };
     d = { ...d, est: withOfficeValue(d.est, "preset.living.single", 150000, null, "2026-11-25") };
     const next = settingsToSave(d, "2026-11-25");
-    expect(next.version).toBe(7);
+    expect(next.version).toBe(8);
     expect(next.assumptions).toEqual({ inflation: "0.02" });
     expect(next.fee.oneTime).toBe(250000);
     expect(next.inheritLikelihood).toBe("uncertain");

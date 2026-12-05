@@ -3,7 +3,7 @@
 // - 「!」はできごとの丸の段のすぐ上の専用の段に置く（できごとと同じ年でも上下に分かれて重ならない。いつも同じ高さ）。できごとの丸の段の大きさは変えない
 // - 線が0を切る所から「!」まで赤い点線。同じ年の「!」は横にずらす。足りなくならなければ何も出さない
 // - 点線の上端と「!」の横の位置は、線が実際に0を切る所（前の年と足りなくなる年の金額を直線で結んで0になる所）。札の文の年・年齢は初めて足りなくなる年
-// - 札の文は「○歳（○年）で金融資産が足りなくなります」。説明モード・全部のプランを重ねる表示（プランの色）・左右に並べる表示・万一のときのグラフでも同じ形
+// - 札の文は「○歳（○年）で金融資産が足りなくなります」。「順番に説明」・全部のプランを重ねる表示（プランの色）・左右に並べる表示・万一のときのグラフでも同じ形
 import { describe, expect, it } from "vitest";
 import { h } from "preact";
 import { renderToString } from "preact-render-to-string";
@@ -145,7 +145,7 @@ describe("金融資産が足りなくなる所の印（主画面のグラフ）"
     expect(shorts(html)[0]!.x).toBeGreaterThan(shorts(draw(m0))[0]!.x);
   });
 
-  it("説明モード（お客さまに見せる画面）も同じ形: 選んだプランの「!」。金融資産の段から点線を引く", () => {
+  it("「順番に説明」（お客さまに見せる画面）も同じ形: 選んだプランの「!」。金融資産の段から点線を引く", () => {
     const ex: ExplainModel = { title: "説明", years: m0.chart.years, ages: m0.chart.ages, steps: [{ key: "income", title: "収入", sentence: [] }, { key: "assets", title: "資産", sentence: [] }], work: [], pension: [], living: [], education: [], housing: [], financial: m0.chart.current };
     const model = bothShort(DEP);
     const first = renderToString(h(MainChart, { model, mode: "assets", explain: { model: ex, step: 0 }, ageMark: null, pinnedYear: null, onSelectYear: noop }));

@@ -149,7 +149,7 @@ describe("グラフを左右に並べる表示（表示の設定）", () => {
     expect(html).toMatch(/収入 [\d,▲]+万円・支出 [\d,▲]+万円（プランB）/);
   });
 
-  it("説明モードと、選んだ案が基準の案のときは重ねる表示（1つのグラフ）のまま", () => {
+  it("「順番に説明」と、選んだ案が基準の案のときは重ねる表示（1つのグラフ）のまま", () => {
     const ex = { model: { title: "説明", years: [], ages: [], steps: [{ key: "income" as const, title: "収入", sentence: [] }], work: [], pension: [], living: [], education: [], housing: [], financial: [] }, step: 0 };
     const a = renderToString(h(MainChart, { model: model(), mode: "assets", explain: ex, ageMark: null, pinnedYear: null, onSelectYear: noop, layout: "side" }));
     expect(a.match(/<svg/g)).toHaveLength(1);

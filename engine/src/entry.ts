@@ -19,3 +19,6 @@ export function createSession(packsJson: string, optionsJson?: string): Session 
 export function checkPacks(packsJson: string): string {
   return checkPacksJson(packsJson);
 }
+
+/** 運用のばらつき（モンテカルロ。0287）: 1つの範囲の通りを少しずつ計算する（画面の Web Worker が呼ぶ）。next は {"years", "paths", "done"} の JSON */
+export { createMonteCarloJson as createMonteCarlo } from "./engine/montecarlo.ts";

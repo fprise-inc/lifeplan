@@ -247,7 +247,7 @@ describe("見本の世帯のプランE（黒字の6割）", () => {
     for (const y of p.years) expect(y.totalAssets).toBe(y.totalLiabilities + y.netWorth);
   });
 
-  it("根拠の一言（何を差し引いたか）と説明モードの一文", async () => {
+  it("根拠の一言（何を差し引いたか）と「順番に説明」の一文", async () => {
     const { req: er } = await withPlanE();
     const f = full(er);
     const years = displayYears(er);

@@ -321,10 +321,22 @@ describe("配置の部品の組み立て", () => {
     // グラフは2本だけ（選んだ案の実線・基準の案の点線）
     expect(html.match(/class="line-prop"/g)).toHaveLength(1);
     expect(html.match(/class="line-base"/g)).toHaveLength(1);
-    // 切り替えと説明モード
-    for (const t of ["資産の推移", "収支の推移", "説明モード"]) expect(html).toContain(t);
+    // 切り替えと「順番に説明」
+    for (const t of ["資産の推移", "収支の推移", "順番に説明"]) expect(html).toContain(t);
     // 左の「目標」の欄は出さない
     expect(html).not.toContain("<h2>目標</h2>");
+  });
+
+  it("「モンテカルロ」のボタンは「順番に説明」の右。事務所の設定で「順番に説明」を外すと出さない（0287）", () => {
+    const card = (p: Record<string, unknown>) => renderToString(h(ResultCard, { model: m, verdict: m.result, provisional: false, mode: "assets", onMode: noop, explain: null, onExplain: noop, ageMark: null, pinnedYear: null, onSelectYear: noop, ...p }));
+    const both = card({ onMonteCarlo: noop });
+    expect(both.indexOf("data-explain-open")).toBeGreaterThan(0);
+    expect(both.indexOf("data-mc-open")).toBeGreaterThan(both.indexOf("data-explain-open"));
+    expect(both).toContain(">モンテカルロ<");
+    const noExplain = card({ onMonteCarlo: noop, showExplain: false });
+    expect(noExplain).not.toContain("data-explain-open");
+    expect(noExplain).toContain("data-mc-open");
+    expect(card({ onMonteCarlo: null })).not.toContain("data-mc-open");
   });
 
   it("FP用のメモの目印も物の ID も、配置した部品に出ない（0016 の2）", () => {

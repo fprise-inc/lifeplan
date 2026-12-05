@@ -129,6 +129,8 @@ export function pageChanges(base: OfficeDraft, d: OfficeDraft): Record<OfficePag
   if (json(d.s.levers) !== json(base.s.levers)) results++;
   if (json(officeDisplayOf(d.s.display)) !== json(officeDisplayOf(base.s.display))) results++;
   if (json(d.s.scenes) !== json(base.s.scenes)) results++;
+  // 結果の画面のモードのボタン（0287）
+  if (json(d.s.hiddenModes ?? []) !== json(base.s.hiddenModes ?? [])) results++;
   if (json(d.s.premises) !== json(base.s.premises)) results++;
   const prot = protectionFrom(d.s.protection, d.texts);
   if (prot === undefined || json(prot) !== json(protectionFrom(base.s.protection, base.texts) ?? base.s.protection)) results++;

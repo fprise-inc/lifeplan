@@ -18,7 +18,7 @@ describe("この版が知らない事務所の既定値の欄", () => {
     expect(saved.openLast).toBe(true);
     expect(saved.inheritLikelihood).toBe("uncertain");
     // 古い版が書いたと分かるよう、版の番号はこの版の番号（新しい版は、読んだ欄の意味を版の番号で見分けられる）
-    expect(saved.version).toBe(7);
+    expect(saved.version).toBe(8);
     // もう一度読んで書いても同じ
     expect(storedOfficeSettings(readOfficeSettings(saved), unknownOfficeFields(saved))).toEqual(saved);
   });
@@ -50,6 +50,7 @@ describe("この版が知らない事務所の既定値の欄", () => {
       display: undefined as unknown as Required<OfficeSettings>["display"],
       openLast: true,
       removedSamples: [],
+      hiddenModes: [],
     };
     expect([...OFFICE_SETTINGS_KEYS].sort()).toEqual(Object.keys(all).sort());
     expect(unknownOfficeFields(all)).toEqual({});
