@@ -17,7 +17,7 @@ use serde_json::{json, Value};
 pub const NOT_RUNNING_ERROR_LOG: &str = "アプリが起動していないか、AI接続がオフのため、エラーの記録を読めません。FP に、アプリの「要望・不具合を送る」の「エラーの記録」で「記録を写す」を押して、この会話に貼ってもらってください（記録には世帯の中身は入っていません）。";
 
 /// エラーの記録の読み方（AI に添える）
-const ERROR_LOG_NOTE: &str = "この PC のアプリで起きたエラーの記録です（新しい順。同じエラーは1件にまとめ、count が回数）。日時・アプリの版・OS・画面（place）・操作（action）・種類（kindLabel）・文（message）だけで、お客さまの名前・金額・生年月日・メモ・ファイルの場所は入っていません（文の中の日本語・数字・引用符の中・場所はアプリが伏せています: … # <場所>）。どの世帯で起きたかは分かりません。報告に入れるときは line をそのまま写してください。";
+const ERROR_LOG_NOTE: &str = "この PC のアプリで起きたエラーの記録です（新しい順。同じエラーは1件にまとめ、count が回数）。日時・アプリの版・OS・画面（place）・操作（action）・種類（kindLabel）・文（message）だけで、お客さまの名前・金額・生年月日・メモ・ファイルの場所は入っていません（文の中の日本語・数字・引用符の中・場所はアプリが伏せています: … # <場所>）。どの世帯で起きたかは分かりません。操作「画面の表示」は画面を描く途中の例外（画面に「この画面でエラーが起きました」と出て、その画面の中身が止まった物）、「画面の処理」はボタンを押したときなどの処理の例外です。FP が今どの画面・どの世帯・どのプランを開いているかは入っていないので、FP に聞いてください。報告に入れるときは line をそのまま写してください。";
 
 /// FP の送り方（報告文には入れず、答えの `howToSend` で AI に渡す。報告文はフォームの内容の欄に貼る物なので、送り方の案内は混ぜない。0259）
 pub const HOW_TO_SEND: &str = "送り方: アプリが起動していて AI接続がオンなら、propose_issue_report の items に kind: bug・screen・text（この文）の1件として入れ（ほかに話された要望・不具合があれば、1件ずつに分けて同じ items に並べ）、アプリの「送る報告の確認画面」に出せます。FP が中身を確認して「送る」を押すと、アプリが文をクリップボードに写して、ブラウザでフォームを開きます（FP はフォームの内容の欄に貼り付けて送ります）。出せないときは、FP がアプリの「要望・不具合を送る」で「報告の文を書いて送る」を押し、この文を貼ります。アプリと AI は何も送りません。";
@@ -54,7 +54,8 @@ pub struct IssueReportArgs {
     pub expected: Option<String>,
     /// 実際の値（見本の世帯の値か、言葉で）
     pub actual: Option<String>,
-    /// AI の見立て: input＝入力が原因（ここを直せば戻る）・calculation＝計算の仕組みの不具合の疑い・unknown＝まだ分からない
+    /// AI の見立て: input＝入力が原因（ここを直せば戻る）・calculation＝計算の仕組みの不具合の疑い・screen＝画面の不具合の疑い
+    /// （表示が崩れる・ボタンが反応しない・画面が止まる・エラーで画面が出ないなど、計算の数字は合っている）・unknown＝まだ分からない
     pub diagnosis: String,
     /// 見立ての根拠（道具の名前と、答えの要点。例「check_inputs: 住宅ローンの残高が空（確認の一覧の行）」「explain_value: 2035年の所得税の式に…」）。1〜20件
     pub evidence: Vec<String>,
@@ -194,7 +195,7 @@ pub fn error_log_answer(log: &Value, limit: Option<u8>) -> Value {
         "entries": shown,
         "note": ERROR_LOG_NOTE,
         "next": if all.is_empty() {
-            "エラーの記録はありません。画面で何が起きたかを FP に聞き、calculate・check_inputs・explain_value で調べてください。"
+            "エラーの記録はありません。画面で何が起きたか（どの画面・どの世帯・どのプランで、何をしたら）を FP に聞き、数字がおかしいなら calculate・check_inputs・explain_value で、表示が崩れる・ボタンが反応しないなど画面だけの不具合なら search_app_guide の手引きの本来の動きと比較して調べてください（画面だけの不具合は例外にならないことが多く、記録に残りません）。"
         } else {
             "関係する行を、draft_issue_report の error_log_lines に line のまま入れてください。"
         },
@@ -210,10 +211,11 @@ pub fn draft(a: &IssueReportArgs, version: &str) -> Result<Value, String> {
     let label = match a.diagnosis.trim() {
         "input" => "入力が原因（ここを直せば戻る）",
         "calculation" => "計算の仕組みの不具合の疑い",
+        "screen" => "画面の不具合の疑い（表示・操作）",
         "unknown" => "まだ分からない",
         other => {
             return Err(format!(
-                "diagnosis は input・calculation・unknown のどれかです（{other} は使えません）。"
+                "diagnosis は input・calculation・screen・unknown のどれかです（{other} は使えません）。"
             ))
         }
     };
@@ -343,6 +345,9 @@ pub fn draft(a: &IssueReportArgs, version: &str) -> Result<Value, String> {
     if a.diagnosis.trim() == "calculation" && sample_title.is_none() {
         cautions.push("計算の仕組みの不具合の疑いは、見本の世帯に変更を足して再現できると、直す側が確認しやすくなります。".into());
     }
+    if a.diagnosis.trim() == "screen" && sample_title.is_none() {
+        cautions.push("画面の不具合の疑いは、FP に見本の世帯で同じ画面・同じ操作をしてもらい、同じことが起きるかを reproduce_steps に書くと、直す側が確認しやすくなります。".into());
+    }
     Ok(json!({
         "text": t,
         "cautions": cautions,
@@ -427,6 +432,27 @@ mod tests {
         );
     }
 
+    /// 画面だけの不具合（表示が崩れる・ボタンが反応しない・画面が止まる）は、計算の仕組みと分けて書ける（0234 の追記 2026-12-04）
+    #[test]
+    fn screen_only_problems_have_their_own_diagnosis() {
+        let mut a = args();
+        a.diagnosis = "screen".into();
+        a.sample_household_id = None;
+        a.reproduce_steps = Some(vec![
+            "見本の棚から見本の世帯を開く".into(),
+            "結果のタブを開く".into(),
+        ]);
+        let v = draft(&a, "0.1.0").unwrap();
+        let t = v["text"].as_str().unwrap();
+        assert!(
+            t.contains("AI の見立て: 画面の不具合の疑い（表示・操作）"),
+            "{t}"
+        );
+        let c = v["cautions"].to_string();
+        assert!(c.contains("同じ操作"), "{c}");
+        assert!(!c.contains("calculate"), "{c}");
+    }
+
     #[test]
     fn share_ids_are_hidden_and_full_dates_are_flagged() {
         let mut a = args();
@@ -455,7 +481,7 @@ mod tests {
         a.diagnosis = "bug".into();
         assert!(draft(&a, "0.1.0")
             .unwrap_err()
-            .contains("input・calculation・unknown"));
+            .contains("input・calculation・screen・unknown"));
         let mut a = args();
         a.evidence = vec![" ".into()];
         assert!(draft(&a, "0.1.0").unwrap_err().contains("evidence"));
@@ -510,5 +536,17 @@ mod tests {
         let empty = error_log_answer(&json!({ "entries": [], "max": 100 }), None);
         assert_eq!(empty["count"], 0);
         assert!(empty["next"].as_str().unwrap().contains("check_inputs"));
+        // 場面ごとの読み方（0234 の追記 2026-12-04）: 画面の表示の例外の意味・今の画面は入っていないので FP に聞く・
+        // 記録に残らない画面だけの不具合は手引きと比較する
+        let note = v["note"].as_str().unwrap();
+        assert!(
+            note.contains("「画面の表示」") && note.contains("FP に聞いて"),
+            "{note}"
+        );
+        let next = empty["next"].as_str().unwrap();
+        assert!(
+            next.contains("どのプラン") && next.contains("search_app_guide"),
+            "{next}"
+        );
     }
 }
