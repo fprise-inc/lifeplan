@@ -15,6 +15,7 @@
 //! どのファイルも 0011 の1 と同じ容器（識別の印・容器の版・見出しの長さ・見出しの JSON・暗号文）で、見出し全体を改ざん検出の対象にする。
 //! 鍵は事務所の親鍵から用途ごとに導く（0013 の2）。この部品はファイルの形だけを扱い、どこに書くかは [`crate::Store`] が決める。
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -24,7 +25,8 @@ use zeroize::Zeroizing;
 use crate::container;
 use crate::crypto::{self, purpose, Key, KEY_LEN, NONCE_LEN};
 use crate::member::{self, MemberKeys, Wrap};
-use crate::numbering::{Category, Label};
+
+use crate::numbering::{Category, Label, SerialMode};
 use crate::StoreError;
 
 /// 選んだフォルダの中に作る事務所のフォルダの名前
@@ -339,6 +341,10 @@ pub struct Roster {
     pub usage: Option<String>,
     /// 顧客番号の区分（事務所全体で1つ。0033）。無ければ各 PC の設定を使う
     pub categories: Option<Vec<Category>>,
+    /// 通し番号の振り方（事務所全体で1つ。0284）。区分があって振り方が無ければ区分をまたいで1本
+    pub serial_mode: Option<SerialMode>,
+    /// 区分ごとの次の通し番号（事務所全体で1つ。区分ごとの通し番号のとき、振るたびに進める。0284）
+    pub next_by_category: Option<BTreeMap<String, u32>>,
     pub updated_at: String,
     pub updated_by: Option<String>,
     /// この版が知らない本文の欄（MINOR の新しいアプリが足した欄。書き直すときに残す）
@@ -433,6 +439,12 @@ struct MembersBody {
     /// 顧客番号の区分（足した欄。0033）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     categories: Option<Vec<Category>>,
+    /// 通し番号の振り方（足した欄。0284。知らない版のアプリは知らない欄として残す）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    serial_mode: Option<SerialMode>,
+    /// 区分ごとの次の通し番号（足した欄。0284）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    next_by_category: Option<BTreeMap<String, u32>>,
     updated_at: String,
     updated_by: Option<String>,
     #[serde(flatten, default)]
@@ -488,6 +500,8 @@ pub fn encode_roster(r: &Roster, master: &[u8; KEY_LEN]) -> Result<Vec<u8>, Stor
             closed: r.closed.clone(),
             usage: r.usage.clone(),
             categories: r.categories.clone(),
+            serial_mode: r.serial_mode,
+            next_by_category: r.next_by_category.clone(),
             updated_at: r.updated_at.clone(),
             updated_by: r.updated_by.clone(),
             extra: r.extra.clone(),
@@ -547,6 +561,8 @@ pub fn open_roster_with_master(bytes: &[u8], master: &[u8; KEY_LEN]) -> Result<R
         closed: b.closed,
         usage: b.usage,
         categories: b.categories,
+        serial_mode: b.serial_mode,
+        next_by_category: b.next_by_category,
         updated_at: b.updated_at,
         updated_by: b.updated_by,
         extra: b.extra,
@@ -1045,6 +1061,8 @@ mod tests {
             closed: None,
             usage: None,
             categories: None,
+            serial_mode: None,
+            next_by_category: None,
             updated_at: "2026-10-19T00:00:00Z".into(),
             updated_by: None,
             extra: Default::default(),
@@ -1198,6 +1216,7 @@ mod tests {
                 branch: None,
                 sample: None,
                 fictional: false,
+                former_nos: vec![],
             },
             extra: Default::default(),
         };
@@ -1367,6 +1386,36 @@ mod tests {
         let plain = roster(&crypto::new_uuid(), vec![member_of(&a, "Aさん")]);
         let text = serde_json::to_string(&plain.members[0]).unwrap();
         assert!(!text.contains("extra"));
+    }
+
+    #[test]
+    fn serial_mode_and_former_numbers_round_trip() {
+        // 名簿の通し番号の振り方と区分ごとの次の番号（0284）: 書いて読める。欄の無い名簿は無し（区分をまたいで1本として読む）
+        let a = MemberKeys::generate();
+        let mut r = roster(&crypto::new_uuid(), vec![member_of(&a, "Aさん")]);
+        let m = crypto::random_key();
+        let plain = open_roster_with_master(&encode_roster(&r, &m).unwrap(), &m).unwrap();
+        assert!(plain.serial_mode.is_none() && plain.next_by_category.is_none());
+        r.serial_mode = Some(SerialMode::PerCategory);
+        r.next_by_category = Some([("A".to_owned(), 15), ("C".to_owned(), 43)].into());
+        let back = open_roster_with_master(&encode_roster(&r, &m).unwrap(), &m).unwrap();
+        assert_eq!(back.serial_mode, Some(SerialMode::PerCategory));
+        assert_eq!(back.next_by_category, r.next_by_category);
+        // 前の版のアプリ（この欄を知らない）が読むと知らない欄として残り、書き直しても落ちない（0023 の追記 2026-11-04）
+        let body = serde_json::json!({"serialMode": "perCategory", "nextByCategory": {"A": 15}});
+        let extra: Extra = serde_json::from_value(body.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&extra).unwrap(), body);
+        // 一覧の欄のファイル: 前の番号の並びは番号の中身の欄（知らない欄には入らない）。無ければ書かない
+        let json = serde_json::json!({
+            "customerNo": "A0015", "summary": "本人", "createdAt": "x", "updatedAt": "y",
+            "generation": 2, "category": "A", "serial": 15, "formerNos": ["C0042"]
+        });
+        let c: Card = serde_json::from_value(json).unwrap();
+        assert_eq!(c.label.former_nos, ["C0042"]);
+        assert!(c.extra.is_empty());
+        let mut none = c.clone();
+        none.label.former_nos.clear();
+        assert!(!serde_json::to_string(&none).unwrap().contains("formerNos"));
     }
 
     #[test]
