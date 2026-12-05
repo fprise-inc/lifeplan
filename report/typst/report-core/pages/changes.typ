@@ -1,4 +1,4 @@
-// 12. 提案での変更点の一覧（現状との差）と、FP顧問料込みの効果（顧問料を除いた場合との差。0008 の FP顧問料）
+// 12. 提案での変更点の一覧（現状との差）と、FP顧問料を払わなかった場合との比較（0008 の FP顧問料・0288）
 #import "../parts/format.typ": *
 #import "../parts/layout.typ": *
 
@@ -19,12 +19,13 @@
       (m.label, man-unit(m.current), man-unit(m.proposal), man-diff(m.diff))
     }).flatten(),
   )
-  if ch.fee != none {
+  // FP顧問料は入れたら現状にも提案にも入る（0288）。上の表の差は顧問料を払った後の差なので、ここでは提案の顧問料ありと顧問料なしを比較する
+  if ch.fee != none and ch.fee.diffWithoutFee != none {
     let f = ch.fee
-    section("FP顧問料込みの効果")
+    let d = f.diffAtTarget - f.diffWithoutFee
+    section("FP顧問料を払わなかった場合との比較")
     callout[
-      FP顧問料を#if f.diffAtTarget >= 0 [払っても] else [含めると]、#data.summary.target.label の金融資産は現状より *#man-diff(f.diffAtTarget)* です。
-      #if f.diffWithoutFee != none [（顧問料を除くと #man-diff(f.diffWithoutFee)）]
+      提案は FP顧問料を含めて計算しています。顧問料を払わなかった場合と比較すると、#data.summary.target.label の金融資産は#if to-man(d) == 0 [ *変わりません* 。] else [ *#man-unit(calc.abs(d))#if d > 0 [多く] else [少なく]* なります。]
     ]
   }
   if ch.steps != none {

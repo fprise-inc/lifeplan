@@ -149,12 +149,20 @@ describe("提案書の材料: 章の選び方", () => {
 
 describe("FP顧問料つきの世帯", () => {
   const o = open("advisoryFeeProposal");
-  it("顧問料を入れた提案では、顧問料を除いた提案も計算し、変更点に「顧問料を除くと」が入る", () => {
-    expect(o.cat.byKey.has("lever:fee")).toBe(true);
+  it("顧問料の契約がある世帯では、提案から顧問料だけを外した計算もし、変更点に顧問料を払わなかった場合との差が入る（0288。現状にも顧問料が入る）", () => {
+    expect(o.cat.byKey.has("lever:fee")).toBe(false);
     const plan = planReport(o.ctx, choice(o, { chapters: ["changes"], compare: [] }));
     expect(plan.requests.withoutFee).toBeDefined();
-    const input = reportInput(plan.bundle(run(plan)));
-    expect(input.changes.fee?.diffWithoutFee).not.toBeNull();
+    expect(plan.requests.withoutFee!.input.household.advisoryFees!.every((c) => c.enabled === false)).toBe(true);
+    expect(plan.requests.current!.input.household.advisoryFees!.every((c) => c.enabled !== false)).toBe(true);
+    const results = run(plan);
+    const input = reportInput(plan.bundle(results));
+    const fee = input.changes.fee!;
+    expect(fee.diffWithoutFee).not.toBeNull();
+    // 顧問料を払った提案は、払わなかった提案より目標の年の金融資産が少ない（差は顧問料の影響）
+    expect(fee.diffAtTarget - fee.diffWithoutFee!).toBeLessThan(0);
+    // 変更点の章を載せないなら計算しない
+    expect(planReport(o.ctx, choice(o, { chapters: ["summary"], compare: [] })).requests.withoutFee).toBeUndefined();
   });
 });
 

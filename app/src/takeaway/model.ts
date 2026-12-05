@@ -86,8 +86,6 @@ export interface TakeawayPayload {
     self: string;
     reemployment: TakeawayReemployment | null;
     items: TakeawayLever[];
-    /** FP顧問料の入れる・入れないを顧客が切り替えられるとき（契約の要約） */
-    fee: { note: string } | null;
   };
   /** 載せる画面（結果のグラフはいつも載せる）。moneyThree（お金の3つの分け方。0032）は後から足した任意の欄（無ければ載せない） */
   views: { balance: boolean; table: boolean; moneyThree?: boolean };

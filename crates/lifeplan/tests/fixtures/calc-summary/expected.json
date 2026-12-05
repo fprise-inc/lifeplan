@@ -1256,17 +1256,17 @@
           {
             "age": 95,
             "year": 2067,
-            "amount": 125695868
+            "amount": 120465208
           }
         ],
         "depletion": null,
         "minimum": {
           "year": 2027,
-          "amount": 29108283,
+          "amount": 28787935,
           "selfAge": 55
         },
         "lifetimeTakeHome": 218195175,
-        "lifetimeExpense": 126184105,
+        "lifetimeExpense": 131004105,
         "loanRepayment": 0,
         "loanInterest": 0,
         "pension": {

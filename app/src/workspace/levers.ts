@@ -2,7 +2,6 @@
 // いまは「現状の世帯に打ち手を当てた要求」を直接作る。0008 の5 のプランの層（提案＝差分の列）ができたら、
 // ここは「打ち手 → 差分」を作る部品に置き換える（作る差分の中身はここと同じ）。
 import type { Account, EmploymentPeriod, EngineRequest, Household, LivingExpense, Member, Timepoint } from "../engine/types.ts";
-import { group } from "../presentation/format.ts";
 import { resolveTimepoint } from "./timepoint.ts";
 
 export interface LeverValues {
@@ -342,63 +341,20 @@ function applyRest(req: EngineRequest, memberId: string, values: Partial<LeverVa
   return req;
 }
 
-/** FP顧問料の契約があるか（主画面の対策「FP顧問料」を出すか） */
+/** FP顧問料の契約があるか（結論の下の「FP顧問料の一文」・提案書の顧問料の比較を出すか） */
 export function hasAdvisoryFee(req: EngineRequest): boolean {
   return (req.input.household.advisoryFees ?? []).length > 0;
 }
 
-/** 顧問料を入れているか（入れる契約が1件でもあるか。持ち帰りのつまみ・提案書の顧問料なしの比較に使う） */
-export function advisoryFeeInCurrent(req: EngineRequest): boolean {
-  return (req.input.household.advisoryFees ?? []).some((c) => c.enabled !== false);
-}
-
 /**
- * 対策「FP顧問料」の今の値（0177）: すべての契約を入れていれば true（入れる）、どれも入れていなければ false（入れない）、
- * 一部だけ（「現状にも入れる」の契約と提案の側だけの契約がある）なら null（今の契約だけ）。null のときは「入れる」も「入れない」も
- * 現状と違う値なので、プランの差分になる（提案の側だけの契約をプランに入れられる）
+ * 顧問料を払わなかった場合の要求（0288）: すべての契約を計算に入れない（enabled: false）。元の要求は変えない。
+ * 契約は入れたらどのプランにも入る（現状を含む）ので、これは結論の下の「FP顧問料の一文」と提案書の「顧問料を払わなかった場合」の比較の
+ * ためだけに使う（プランの差分にはしない）
  */
-export function advisoryFeeState(req: EngineRequest): boolean | null {
-  const list = req.input.household.advisoryFees ?? [];
-  const on = list.filter((c) => c.enabled !== false).length;
-  return on === list.length ? true : on === 0 ? false : null;
-}
-
-/** 対策「FP顧問料」の値の言い方 */
-export const feeStateText = (v: boolean | null): string => (v === true ? "入れる" : v === false ? "入れない" : "今の契約だけ");
-
-/**
- * FP顧問料の ON/OFF を提案の要求に当てる（0008 の追記: 既定では提案の側にだけ入れる。契約の enabled で案ごとに切り替える）。
- * ON はすべての契約を入れ、OFF はすべての契約を外す。元の要求は変えない
- */
-export function applyAdvisoryFee(req: EngineRequest, on: boolean): EngineRequest {
+export function withoutAdvisoryFee(req: EngineRequest): EngineRequest {
   const list = req.input.household.advisoryFees;
   if (list === undefined || list.length === 0) return req;
   const out = structuredClone(req);
-  for (const c of out.input.household.advisoryFees ?? []) {
-    if (on) delete c.enabled;
-    else c.enabled = false;
-  }
+  for (const c of out.input.household.advisoryFees ?? []) c.enabled = false;
   return out;
-}
-
-const manYen = (n: number) => (n % 10000 === 0 ? `${group(n / 10000)}万円` : `${group(n)}円`);
-
-/** 対策「FP顧問料」の下の一文: 契約の中身の要約（例: 単発30万円＋年額12万円（2027年1月から））。料金表の写しの印（menu）は使わない */
-export function feeSummary(req: EngineRequest): string {
-  return (req.input.household.advisoryFees ?? [])
-    .map((c) => {
-      const parts: string[] = [];
-      const one = (c.terms?.oneTime ?? []).reduce((s, o) => s + o.amount, 0);
-      if (one > 0) parts.push(`単発${manYen(one)}`);
-      const r = c.terms?.recurring;
-      if (r !== undefined) {
-        const at = resolveTimepoint(req.input.household, r.from);
-        const from = at !== null ? `（${Number(at.slice(0, 4))}年${Number(at.slice(5))}月から）` : "";
-        if (r.annual !== undefined) parts.push(`年額${manYen(r.annual)}${from}`);
-        if (r.monthly !== undefined) parts.push(`月額${manYen(r.monthly)}${from}`);
-      }
-      return parts.join("＋");
-    })
-    .filter((x) => x !== "")
-    .join("、");
 }

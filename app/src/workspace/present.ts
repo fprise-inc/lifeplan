@@ -363,32 +363,26 @@ export function resultVerdict(names: SeriesNames, self: Role | undefined, depP: 
   return { tone: better, parts: w.parts("result:main/verdict", { plan: names.selected, status: st(depP) }), sub: w.parts("result:main/verdictBase", { basePlan: names.base, baseStatus: st(depC) }) };
 }
 
-/** FP顧問料の ON/OFF の材料（顧問料の契約があるときだけ） */
+/** 「FP顧問料の一文」の材料（顧問料の契約があるときだけ。0288） */
 export interface FeeInput {
-  on: boolean;
-  /** ON と OFF を入れ替えた案の結果（差を一文に出すため。まだ無ければ null） */
+  /** 選んだプランから顧問料を払わなかった場合の結果（差を一文に出すため。まだ無ければ null） */
   alt: PreviewResult | null;
 }
 
-/** FP顧問料の一文: 「FP顧問料を払っても、ご本人95歳時点の資産は現状より○万円多い」。顧問料の累計の額は出さない（額は入力・提案書の顧問料の欄で見る） */
-export function feeLine(input: { fee: FeeInput; targetYear: number; targetLabel: string; finP: Map<number, number>; finC: Map<number, number>; baseLabel?: string }): FeeLine {
-  const { fee, targetYear, targetLabel, finP, finC } = input;
-  const than = input.baseLabel ?? "現状";
-  const diffOf = (fin: Map<number, number>) => (fin.get(targetYear) ?? 0) - (finC.get(targetYear) ?? 0);
-  const word = (d: number) => `${man(Math.abs(d))}万円${d >= 0 ? "多い" : "少ない"}`;
-  const alt = fee.alt === null ? null : diffOf(financialOf(fee.alt.table));
-  const d = diffOf(finP);
-  if (fee.on) {
-    const parts: VerdictPart[] = [
-      { text: `FP顧問料を${d >= 0 ? "払っても" : "含めると"}、${targetLabel}時点の資産は${than}より ` },
-      { text: word(d), strong: true },
-    ];
-    if (alt !== null) parts.push({ text: `（顧問料を除くと${word(alt)}）` });
-    return { on: true, parts };
-  }
-  const parts: VerdictPart[] = [{ text: "FP顧問料を含めない試算です。" }];
-  if (alt !== null) parts.push({ text: `含めると、${targetLabel}時点の資産は${than}より ` }, { text: word(alt), strong: true });
-  return { on: false, parts };
+/**
+ * FP顧問料の一文（0288）: 「FP顧問料を含めた試算です。顧問料を払わなかった場合と比較すると、ご本人95歳時点の資産は ○万円少ない」。
+ * 契約は入れたらどのプランにも入る（現状を含む）ので、選んだプランの顧問料ありと顧問料なしを比較する。顧問料の累計の額は出さない
+ * （額は入力・提案書の顧問料の欄で見る）
+ */
+export function feeLine(input: { fee: FeeInput; targetYear: number; targetLabel: string; finP: Map<number, number> }): FeeLine {
+  const { fee, targetYear, targetLabel, finP } = input;
+  const parts: VerdictPart[] = [{ text: "FP顧問料を含めた試算です。" }];
+  if (fee.alt === null) return { parts };
+  const d = (finP.get(targetYear) ?? 0) - (financialOf(fee.alt.table).get(targetYear) ?? 0);
+  const head = `顧問料を払わなかった場合と比較すると、${targetLabel}時点の資産は`;
+  if (man(Math.abs(d)) === man(0)) parts.push({ text: `${head}` }, { text: "変わりません", strong: true });
+  else parts.push({ text: `${head} ` }, { text: `${man(Math.abs(d))}万円${d > 0 ? "多い" : "少ない"}`, strong: true });
+  return { parts };
 }
 
 export interface PresentInput {
@@ -401,7 +395,7 @@ export interface PresentInput {
   targetAge: number;
   selectedYear: number | null;
   provisional: boolean;
-  /** FP顧問料の ON/OFF（契約が無ければ省略） */
+  /** FP顧問料の一文の材料（契約が無いか、表示の設定で出さないときは省略。0288） */
   fee?: FeeInput;
   /** 線の呼び方（主画面: 選んだ案「B案」・基準の案「A案」）。省略は「提案」と「現状」 */
   names?: SeriesNames;
@@ -499,7 +493,7 @@ export function toPresentation(input: PresentInput): PresentationModel {
       (id) => roles(proposal).find((r) => r.member.id === id)?.label ?? "子",
       (v) => (input.wording ?? OFFICIAL_WORDING).text("result:dreamsAndPlans/childRepaid", { ...v }),
     ),
-    fee: input.fee === undefined ? null : feeLine({ fee: input.fee, targetYear, targetLabel: self !== undefined ? `${self.label}${age(targetYear)}歳` : `${targetYear}年`, finP, finC, ...(custom ? { baseLabel: `${names.base}（基準）` } : {}) }),
+    fee: input.fee === undefined ? null : feeLine({ fee: input.fee, targetYear, targetLabel: self !== undefined ? `${self.label}${age(targetYear)}歳` : `${targetYear}年`, finP }),
     provisional: input.provisional,
   };
 }

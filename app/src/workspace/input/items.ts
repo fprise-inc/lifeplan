@@ -375,15 +375,15 @@ function careSummary(wh: WorkingHousehold): Summary | null {
   return k > 0 ? { main: String(k), unit: parents === k ? "人（親）" : "人（世帯の外の家族）" } : null;
 }
 
-/** FP顧問料の要約の下の1行（「FP顧問料: 単発30万円＋月1万円（提案の側）」。前提条件の入力項目の札。0041 の追記 2026-11-06） */
+/** FP顧問料の要約の下の1行（「FP顧問料: 単発30万円＋月1万円」。前提条件の入力項目の要約。0041 の追記 2026-11-06。0288 で「（提案の側）」を外した） */
 export function feeNote(list: readonly AdvisoryFee[]): string | null {
   if (list.length === 0) return null;
-  if (list.length > 1) return `FP顧問料: ${list.length}件（提案の側）`;
+  if (list.length > 1) return `FP顧問料: ${list.length}件`;
   const c = list[0] as AdvisoryFee;
   const one = (c.terms?.oneTime ?? []).reduce((s, o) => s + o.amount, 0);
   const r = c.terms?.recurring;
   const parts = [...(one > 0 ? [`単発${manText(one)}万円`] : []), ...(r?.monthly !== undefined ? [`月${manText(r.monthly)}万円`] : r?.annual !== undefined ? [`年${manText(r.annual)}万円`] : [])];
-  return parts.length === 0 ? null : `FP顧問料: ${parts.join("＋")}（提案の側）`;
+  return parts.length === 0 ? null : `FP顧問料: ${parts.join("＋")}`;
 }
 
 function feeSummary(list: AdvisoryFee[]): Summary | null {

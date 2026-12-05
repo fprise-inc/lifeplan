@@ -165,7 +165,7 @@ export interface PresentationModel {
   table: CashflowTableModel;
   /** 子が返す貸与の奨学金の書き添え（世帯の収支に入れていない返済。子ごとに1文。無ければ空。0104。結果の画面の区画「夢と予定」の下に出す） */
   childRepaid: string[];
-  /** FP顧問料を対策で ON/OFF しているときの一文（顧問料の契約が無ければ null） */
+  /** FP顧問料の一文（顧問料の契約が無いか、表示の設定で出さなければ null。0288） */
   fee: FeeLine | null;
   /** 数字が確定前（画面側の先出し）か。0005 の5: 控えめに示す */
   provisional: boolean;
@@ -188,9 +188,8 @@ export interface EvidenceView {
   note: string | null;
 }
 
-/** FP顧問料の ON/OFF（主画面の対策）の一文。顧客に見せてよい項目だけ（料金表の写しの印などは含めない） */
+/** FP顧問料の一文（顧問料を含めた試算であることと、顧問料を払わなかった場合との差。0288）。顧客に見せてよい項目だけ（料金表の写しの印などは含めない） */
 export interface FeeLine {
-  on: boolean;
   parts: VerdictPart[];
 }
 

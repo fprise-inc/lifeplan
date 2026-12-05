@@ -164,6 +164,9 @@
 //   空欄は払った保険料の合計）。足すだけ。本体の変換の段は版だけを書き換える（前の版の世帯は欄が無い＝空欄）
 //   0.96 から: 構成員の付加年金 members[].additionalPension（0283。計算基準月より前に付加保険料を納めた月数 paidMonths と、これから納めるか paying）。
 //   足すだけ。本体の変換の段は版だけを書き換える（前の版の世帯は欄が無い＝付加年金なし）
+//   0.97 から: FP顧問料の契約は入れたら現状にもどのプランにも入る（0288）。形は変えない（advisoryFees[].enabled はエンジンの入力に残る）。
+//   本体の変換の段が、今の世帯の契約の enabled を外し、プランと AI からの候補の advisoryFee.enabled の差分（対策「FP顧問料」・欄「現状にも入れる」）を
+//   外す（前の版の提案の側だけの契約は、現状にも入る。控え・sampleInitial の中は書き換えない）
 //   0.72 から: Web のヒアリングの依頼の記録 hearing.web の1件の受け取った書類のファイル files[] に、見た日時 viewedAt・自分のフォルダに保存した
 //   日時 savedAt（0191）。足すだけ。本体の変換の段は版だけを書き換える（前の版の記録は欄が無い＝まだ見ていない・まだ保存していない）
 //   0.71 から: Web のヒアリングの依頼の記録の選び方の書類 record.selection.documents[] に、書類の持ち主 owner（self・spouse。省略は選んでいない。
@@ -237,7 +240,7 @@ import { fromStoredBody, OUTSIDE_KEPT, toStoredBody } from "./format017.ts";
 import { readDisplayPair, readFollowOffice, type StoredDisplay } from "../settings.ts";
 
 /** 本文の形式の版（本体の household-store の migrate::CURRENT と同じ） */
-export const BODY_FORMAT_VERSION = "0.96";
+export const BODY_FORMAT_VERSION = "0.97";
 
 type StoredProposal = Omit<Proposal, "name"> & { title: string };
 

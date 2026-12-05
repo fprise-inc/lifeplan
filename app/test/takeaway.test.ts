@@ -26,10 +26,10 @@ const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 
 /**
  * 中身の文字の欄（計算の要求の外）。どれも出どころが決まっている: 作成日・制度データの版・必須の記載・帯の文字・プランの名前（FP が付けた名前）・
- * 宛名と事務所名（書き出すときに入れた物）・つまみの名前と補足（続柄だけ）・FP顧問料の要約（金額と時期だけ）。欄が増えたら、呼び名やメモが
+ * 宛名と事務所名（書き出すときに入れた物）・つまみの名前と補足（続柄だけ）。欄が増えたら、呼び名やメモが
  * 入らないかを確かめてからここに足す
  */
-const TAKEAWAY_TEXT_FIELDS = ["/addressee", "/base", "/createdOn", "/dataSet", "/format", "/levers/fee/note", "/levers/items/*/key", "/levers/items/*/kind", "/levers/items/*/label", "/levers/items/*/note", "/levers/items/*/per", "/levers/reemployment/type", "/levers/self", "/moneyThree/wording", "/notices/*", "/office", "/plans/*/letter", "/plans/*/name", "/proposal"].sort();
+const TAKEAWAY_TEXT_FIELDS = ["/addressee", "/base", "/createdOn", "/dataSet", "/format", "/levers/items/*/key", "/levers/items/*/kind", "/levers/items/*/label", "/levers/items/*/note", "/levers/items/*/per", "/levers/reemployment/type", "/levers/self", "/moneyThree/wording", "/notices/*", "/office", "/plans/*/letter", "/plans/*/name", "/proposal"].sort();
 
 /** HTML から塊を取り出す */
 function block(html: string, id: string): string {
@@ -231,9 +231,10 @@ describe("持ち帰り用のレポート: つまみと制度データ", () => {
     const tried = applyTry(prop, cfg, { levers: { retireAge: 65, livingMonthly: (v.livingMonthly ?? 0) + 10000 } });
     expect(tried).toEqual(applyLevers(prop, cfg.self, { retireAge: 65, livingMonthly: (v.livingMonthly ?? 0) + 10000 }, cfg.reemployment !== null ? { reemployment: cfg.reemployment } : {}));
     // 範囲の外の値は範囲に収める・許していないつまみは当てない
-    const excluded = payloadFor("salariedCoupleTwoKids", { excluded: new Set(["retireAge", "fee"]) }).payload;
+    const excluded = payloadFor("salariedCoupleTwoKids", { excluded: new Set(["retireAge"]) }).payload;
     expect(excluded.levers.items.map((i) => i.key)).not.toContain("retireAge");
-    expect(excluded.levers.fee).toBeNull();
+    // FP顧問料の入れる・入れないのつまみは無い（0288）
+    expect("fee" in excluded.levers).toBe(false);
     const p2 = excluded.plans.find((p) => p.letter === excluded.proposal)!.request;
     expect(applyTry(p2, excluded.levers, { levers: { retireAge: 70 } })).toEqual(p2);
   });
@@ -242,7 +243,7 @@ describe("持ち帰り用のレポート: つまみと制度データ", () => {
     const { payload } = payloadFor("salariedCoupleTwoKids");
     const { engine, packs } = realEngine();
     const probes = probeRequests(payload);
-    expect(probes.length).toBe(payload.plans.length + 2 * payload.levers.items.length + (payload.levers.fee !== null ? 2 : 0));
+    expect(probes.length).toBe(payload.plans.length + 2 * payload.levers.items.length);
     const c = choosePacks(engine, packs, probes);
     expect(c.pruned).toBe(true);
     expect(c.kept).toBeLessThan(c.total);

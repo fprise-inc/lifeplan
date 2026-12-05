@@ -43,11 +43,11 @@ export function Verdict({ model }: { model: VerdictModel }) {
   );
 }
 
-/** FP顧問料の ON/OFF の一文（対策で切り替える） */
+/** FP顧問料の一文（顧問料を含めた試算。顧問料を払わなかった場合との差。0288） */
 export function FeeNote({ model }: { model: FeeLine }) {
   return (
-    <div class={`fee-note${model.on ? " on" : ""}`} data-fee-note>
-      <span class="fee-tag">{model.on ? "顧問料込み" : "顧問料なし"}</span>
+    <div class="fee-note on" data-fee-note>
+      <span class="fee-tag">顧問料込み</span>
       <span>{model.parts.map((p, i) => (p.strong === true ? <b key={i}>{p.text}</b> : <span key={i}>{p.text}</span>))}</span>
     </div>
   );

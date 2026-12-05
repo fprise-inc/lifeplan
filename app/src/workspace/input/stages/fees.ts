@@ -1,7 +1,9 @@
 // FP顧問料（入力の項目「前提条件」の中の欄のまとまり「FP顧問料（単発・継続）」）: 契約ごとに、単発（相談料・プラン作成料の額と年月）・継続（月額か年額・始まりと終わり）・
 // 料金の段階（その月からの額。0070）・万一のときの扱い。エンジンの advisoryFees（0008 の追記）をそのまま読み書きする。
-// 既定では提案の側にだけ入れる（契約は enabled: false で現状に入れ、見通しの対策「FP顧問料」で提案の側を ON にする）。
-// 標準の欄は単発の料金・継続の顧問料の額・終わり（と現状にも入れるか）だけ。払う人（本人）・払い方・始まり（単発の料金の12か月後）・料金の段階・
+// 契約を入れたら、現状にもどのプランにも入る（0288。以前の「現状にも入れる」の欄〔advisoryFee.enabled〕と、結果の画面の対策「FP顧問料」の
+// 入れる・入れないの切り替えはなくした。契約は enabled を持たない＝計算に入れる。提案の側で減らすときは、結果の画面の対策「FP顧問料」で
+// 単発の料金と継続の顧問料の額をそれぞれ減額・0にする〔この欄から作る動かす項目〕。顧問料を払わなかった場合との比較は「FP顧問料の一文」と提案書）。
+// 標準の欄は単発の料金・継続の顧問料の額・終わりだけ。払う人（本人）・払い方・始まり（単発の料金の12か月後）・料金の段階・
 // 万一のときの扱いは、契約を足すときに事務所の料金表（office/current.ts の FeeTable。0073 の追記）から写し、詳細で直す。
 // 値上げの率は入れる欄を出さない（以前に入れた率は計算に使い続け、詳細で見る・外す。顧客の画面には率を出さない）。
 // 顧客に見せる画面にも出してよい項目だが、事務所の内部の情報（料金表の写しの印など）は画面に出さない
@@ -49,22 +51,7 @@ export function feeGroups(wh: WorkingHousehold, c: AdvisoryFee, n: number): Grou
   // 払う人は本人（本人の支出として計算する）。本人のほかの人が払う契約（以前に入れた物）だけ、詳細に払う人の欄を出す
   const self = wh.request.input.household.members.find((m) => m.kind === "self");
   const byOther = self === undefined || c.payer !== self.id;
-  const main: FieldDef[] = [
-    ...(byOther ? [plain({ key: `${k}/payer`, item: "advisoryFee.payer", label: "払う人", level: "detail", kind: "select", options: memberOptions(wh), find, path: ["payer"], help: "顧問料はご本人の支出として計算するのが標準です" })] : []),
-    plain({
-      key: `${k}/inCurrent`,
-      item: "advisoryFee.enabled",
-      label: "現状にも入れる",
-      level: "simple",
-      kind: "bool",
-      find,
-      path: ["enabled"],
-      optional: true,
-      fallback: true,
-      help: "すでに契約しているときに入れます。まだのときは入れなくて構いません（結果の画面で、入れた場合と比較できます）",
-      hint: (v) => (v === true ? null : "今は、結果の画面の対策で「入れる」にしたプランだけで計算します"),
-    }),
-  ];
+  const main: FieldDef[] = byOther ? [plain({ key: `${k}/payer`, item: "advisoryFee.payer", label: "払う人", level: "detail", kind: "select", options: memberOptions(wh), find, path: ["payer"], help: "顧問料はご本人の支出として計算するのが標準です" })] : [];
   const ones = c.terms?.oneTime ?? [];
   const groups: GroupDef[] = [
     {
@@ -338,7 +325,7 @@ function shiftSteps(h: Household, rec: Record<string, unknown>, before: Timepoin
 }
 
 /**
- * 新しい契約（提案の側だけ）。事務所の料金表（既定: 単発30万円・継続は月1万円）から写す。払う人は本人、
+ * 新しい契約（現状にもどのプランにも入る。enabled は持たない。0288）。事務所の料金表（既定: 単発30万円・継続は月1万円）から写す。払う人は本人、
  * 継続の始まりは単発の料金の12か月後、万一のときは料金表の扱い（標準は止める）。後で料金表を変えても、足した契約は変わらない
  */
 export function addAdvisoryFee(wh: WorkingHousehold, id: () => string = newId, table: FeeTable = officeNow().fee): WorkingHousehold {
@@ -351,7 +338,6 @@ export function addAdvisoryFee(wh: WorkingHousehold, id: () => string = newId, t
     (hh.advisoryFees ??= []).push({
       id: contract,
       payer: payer.id,
-      enabled: false,
       terms: {
         ...(table.oneTime > 0 ? { oneTime: [{ at: { at: oneAt }, amount: table.oneTime }] } : {}),
         recurring: recurringFrom(table, table.oneTime > 0 ? addMonths(oneAt, 12) : oneAt, id),
@@ -367,7 +353,7 @@ export function feeSections(wh: WorkingHousehold): SectionDef[] {
     {
       key: "ev/fees",
       title: "FP顧問料",
-      note: "FP への相談料・顧問料です。生活費とは別に計算します。まだ契約していなければ、結果の画面で、顧問料を入れた場合と比較できます",
+      note: "FP への相談料・顧問料です。入れると、現状にもどのプランにも入ります（生活費とは別に計算します）。プランで減額・0にするときは、結果の画面の対策「FP顧問料」で変えます",
       level: "simple",
       groups: list.flatMap((c, i) => feeGroups(wh, c, i)),
       actions: [{ key: "ev/addFee", label: "＋ FP顧問料の契約", level: "simple", run: (w) => addAdvisoryFee(w) }],

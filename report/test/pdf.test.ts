@@ -130,12 +130,16 @@ describe.skipIf(bin === null)("見本の PDF", () => {
         if (fee !== undefined) expect(all).toContain(`累計は${yenText(fee)}`);
       });
 
-      it("提案での変更点の章には FP顧問料の累計を出さない（顧問料込みの効果の一文だけ）", () => {
-        const page = r.pages.find((p) => normalize(p).includes(normalize("提案での変更点")) && normalize(p).includes(normalize("FP顧問料込みの効果")));
+      it("提案での変更点の章には FP顧問料の累計を出さない（顧問料を払わなかった場合との比較の一文だけ。0288）", () => {
+        const page = r.pages.find((p) => normalize(p).includes(normalize("提案での変更点")) && normalize(p).includes(normalize("FP顧問料を払わなかった場合との比較")));
+        if (bundle.proposalWithoutFee !== undefined && bundle.proposal.result.summary.advisoryFee !== undefined) expect(page).toBeDefined();
         if (page === undefined) return;
         expect(normalize(page)).not.toContain(normalize("FP顧問料の累計"));
         expect(normalize(page)).not.toMatch(/までの累計/);
-        expect(normalize(page)).toContain(normalize("FP顧問料を払っても"));
+        expect(normalize(page)).toContain(normalize("提案は FP顧問料を含めて計算しています"));
+        expect(normalize(page)).toMatch(/顧問料を払わなかった場合と比較すると、.*の金融資産は.*(万円少なく|万円多く|変わりません)/);
+        // 前の言い方（現状は顧問料を払わない前提）は使わない
+        expect(normalize(page)).not.toContain(normalize("FP顧問料を払っても"));
       });
 
       it("運用の期間の帯: 積立額の段の額がすべて文字として出る（箱に入らない段は帯の下の凡例に年といっしょに出す）", () => {

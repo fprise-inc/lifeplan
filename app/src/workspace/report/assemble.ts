@@ -16,9 +16,9 @@ import { adults, baseRequest, defaultYear, occursMonth, scenarioRequest, scenari
 import { premiseFor } from "../contingency/planPremise.ts";
 import type { WorkingHousehold } from "../input/household.ts";
 import { inputItems } from "../input/items.ts";
-import { hasAdvisoryFee } from "../levers.ts";
+import { hasAdvisoryFee, withoutAdvisoryFee } from "../levers.ts";
 import { CURRENT } from "../plans/band.ts";
-import type { Catalog } from "../plans/items.ts";
+import { isFeeAmountKey, type Catalog } from "../plans/items.ts";
 import { applyValues, changesOfValues, type Values } from "../plans/plans.ts";
 import { METHODS, methodOf } from "../input/savings/model.ts";
 import { rentalProperties } from "../input/stages/rental.ts";
@@ -99,10 +99,10 @@ interface Plan {
 
 const ymText = (s: string) => `${Number(s.slice(0, 4))}年${Number(s.slice(5, 7))}月`;
 
-/** 打ち手を1件ずつ足す順: ふつうの打ち手（項目の一覧の順）→ FP顧問料 → 運用の前提の変更 */
+/** 打ち手を1件ずつ足す順: ふつうの打ち手（項目の一覧の順）→ FP顧問料（単発・継続の額。0288）→ 運用の前提の変更 */
 function stepOrder(values: Values, cat: Catalog): string[] {
   const keys = cat.items.map((it) => it.key).filter((k) => Object.hasOwn(values, k));
-  const rank = (k: string) => (isInvestmentKey(k) ? 2 : k === "lever:fee" ? 1 : 0);
+  const rank = (k: string) => (isInvestmentKey(k) ? 2 : isFeeAmountKey(k) ? 1 : 0);
   return keys.map((k, i) => ({ k, i })).sort((a, b) => rank(a.k) - rank(b.k) || a.i - b.i).map((x) => x.k);
 }
 
@@ -116,7 +116,7 @@ export function planReport(ctx: ReportContext, choice: ReportChoice): Plan {
   const proposal = applyValues(wh, values, cat);
   const requests: Record<string, EngineRequest> = { current, proposal };
 
-  // 変更点: 変える内容・打ち手ごとの効果・FP顧問料を除いた提案
+  // 変更点: 変える内容・打ち手ごとの効果・顧問料を払わなかった場合の提案
   const changes = changesOfValues(values, wh, cat);
   const stepKeys = on.has("changes") ? stepOrder(values, cat).filter((k) => changes.some((c) => c.key === k)) : [];
   const steps: { key: string; label: string; investment: boolean }[] = [];
@@ -128,9 +128,8 @@ export function planReport(ctx: ReportContext, choice: ReportChoice): Plan {
     // 最後の打ち手は提案と同じ要求（計算し直さない）
     if (i < stepKeys.length - 1) requests[`step${i}`] = applyValues(wh, { ...acc }, cat);
   });
-  // 「今の契約だけ」（値が null・入れていない）は、現状の「現状にも入れる」の契約を入れている（0177）
-  const feeOn = values["lever:fee"] === true || (values["lever:fee"] !== false && (current.input.household.advisoryFees ?? []).some((c) => c.enabled !== false));
-  if (on.has("changes") && hasAdvisoryFee(current) && feeOn) requests.withoutFee = applyValues(wh, { ...values, "lever:fee": false }, cat);
+  // 顧問料を払わなかった場合の提案（0288。契約は入れたら現状にも提案にも入るので、提案から顧問料だけを外して比較する）
+  if (on.has("changes") && hasAdvisoryFee(proposal)) requests.withoutFee = withoutAdvisoryFee(proposal);
   // ご家族の夢の要約の1文: 夢を全部外した提案（計算に入れた夢があるときだけ。0103）
   if (on.has("dreams")) {
     const nd = withoutDreams(proposal);

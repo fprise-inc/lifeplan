@@ -3399,12 +3399,12 @@ mod tests {
         assert_eq!(file["meta"]["origin"]["createdAs"], "fictional");
         assert_eq!(file["meta"]["origin"]["connector"], "test-ai 1.0");
         assert_eq!(file["meta"]["origin"]["approvedBy"], "fp");
-        // 今の形式の版で書く（付加年金を足して〔0283〕0.96 になった。版を上げたら、この確認の数も上げる）。開き直しても閲覧だけにならない
+        // 今の形式の版で書く（FP顧問料の契約を現状に入る形にそろえて〔0288〕0.97 になった。版を上げたら、この確認の数も上げる）。開き直しても閲覧だけにならない
         assert_eq!(
             file["meta"]["formatVersion"],
             household_store::migrate::CURRENT
         );
-        assert_eq!(file["meta"]["formatVersion"], "0.96");
+        assert_eq!(file["meta"]["formatVersion"], "0.97");
         assert!(!pc1.store.open(&o.id).unwrap().read_only);
         assert!(file.get("consents").is_none());
         assert_eq!(file["household"]["request"]["input"], model_input());

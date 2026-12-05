@@ -609,7 +609,6 @@
         {
           "id": "c0aab62d-4c08-4094-9095-41ba5d77dc4d",
           "payer": "d0dab131-3b00-44a7-8a62-a29d8c5928c5",
-          "enabled": false,
           "terms": {
             "oneTime": [
               {

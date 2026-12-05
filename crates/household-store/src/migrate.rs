@@ -36,8 +36,13 @@ pub const ANNUITY_DEATH_BEFORE_START: &str = "0.95";
 /// 付け直す（変換の段 `add_additional_pension` は版の番号を持たない）
 pub const ADDITIONAL_PENSION: &str = "0.96";
 
+/// FP顧問料の契約を、入れたら現状にも入る形にそろえた版（0288）。契約の `enabled` を外し、プランと AI からの候補の差分のうち
+/// 対策「FP顧問料」（`advisoryFee.enabled` を動かす差分）を外す。ほかの変更と版の番号がぶつかったら、この1つの定数と、見本のフォルダ
+/// （`tests/fixtures/household-format/<版>/`）の名前と、テスト・画面の版の確認の数を付け直す（変換の段 `fee_always_current` は版の番号を持たない）
+pub const FEE_ALWAYS_CURRENT: &str = "0.97";
+
 /// 今の形式の版（保存は常にこの版）
-pub const CURRENT: &str = ADDITIONAL_PENSION;
+pub const CURRENT: &str = FEE_ALWAYS_CURRENT;
 
 /// これまでのすべての形式の版（古い順）。消さない
 /// - 0.1: 最初の版（2026-10-18）
@@ -383,6 +388,11 @@ pub const CURRENT: &str = ADDITIONAL_PENSION;
 ///   これから第1号の月に付加保険料を納めるか `paying`。0283）を足した（足すだけの MINOR）。前の版のアプリは計算の入力の検査で知らない欄を通さないので、
 ///   版を上げて閲覧だけにする。変換の段は形式の版だけを書き換える（前の版の世帯は欄が無い＝付加年金なし）。控え・`sampleInitial` の中は書き換えない
 ///   （0.87 の決まり）。0.95 の段の後に積む
+/// - 0.97（`FEE_ALWAYS_CURRENT`）: FP顧問料の契約は入れたら現状にもどのプランにも入る（0288。入力の欄「現状にも入れる」と結果の画面の対策
+///   「FP顧問料」をなくした）。形は変えない（`enabled` はエンジンの入力に残る）が、前の版の世帯の `enabled: false`（提案の側だけの契約）を
+///   現状に入る形にそろえるので、版を上げる（前の版のアプリは閲覧だけ）。変換の段は、今の世帯の契約の `enabled` を外し、プランと AI からの
+///   候補の差分のうち `advisoryFee.enabled` の差分（対策「FP顧問料」・欄「現状にも入れる」）を外し、契約を足す・外す差分の値と前の値の
+///   `enabled` を外す。控え・`sampleInitial` の中は書き換えない（0.87 の決まり）。0.96 の段の後に積む
 pub const KNOWN: &[&str] = &[
     "0.1",
     "0.2",
@@ -480,6 +490,7 @@ pub const KNOWN: &[&str] = &[
     LIVING_CATEGORY_TOTAL,
     ANNUITY_DEATH_BEFORE_START,
     ADDITIONAL_PENSION,
+    FEE_ALWAYS_CURRENT,
 ];
 
 /// 1段分の変換
@@ -965,6 +976,11 @@ pub const STEPS: &[Step] = &[
         from: ANNUITY_DEATH_BEFORE_START,
         to: ADDITIONAL_PENSION,
         apply: add_additional_pension,
+    },
+    Step {
+        from: ADDITIONAL_PENSION,
+        to: FEE_ALWAYS_CURRENT,
+        apply: fee_always_current,
     },
 ];
 
@@ -3247,6 +3263,102 @@ fn add_additional_pension(mut body: Value) -> Result<Value, StoreError> {
     Ok(body)
 }
 
+/// 差分が FP顧問料を計算に入れるか（`advisoryFee.enabled`）を動かすか（対策「FP顧問料」の向き先 `{lever: "advisoryFee"}` も含む）
+fn is_fee_enabled_diff(d: &Value) -> bool {
+    d["item"] == "advisoryFee.enabled" || d["target"]["lever"] == "advisoryFee"
+}
+
+/// 契約の物から `enabled` を外す（物でなければ何もしない）
+fn drop_fee_enabled(v: &mut Value) {
+    if let Some(o) = v.as_object_mut() {
+        o.remove("enabled");
+    }
+}
+
+/// `ADDITIONAL_PENSION`（0.96）→ `FEE_ALWAYS_CURRENT`（0.97）: FP顧問料の契約を、入れたら現状にも入る形にそろえる（0288）。
+/// - 今の世帯（`household.request.input.household.advisoryFees[]`）: 契約の `enabled` を外す（`false` だった提案の側だけの契約も現状に入る。
+///   黙って数字が変わる世帯がある。0288 の2）
+/// - プランの差分と AI からの候補の差分（`proposals[].diffs`・`candidates[].diffs`）: `advisoryFee.enabled` を動かす差分（対策「FP顧問料」と
+///   欄「現状にも入れる」）を外す。契約を足す・外す差分（向き先 `{collection: "advisoryFee"}`・物の向き先の外す差分）の値と前の値の `enabled` を外す
+/// - 控え（`snapshots`）・自分で作った見本の最初の状態（`sampleInitial`）の中身は変えない（0011 の5・0247。控えは作った時点の結果のまま）
+fn fee_always_current(mut body: Value) -> Result<Value, StoreError> {
+    let obj = body.as_object_mut().ok_or(StoreError::BODY)?;
+    if let Some(list) = obj
+        .get_mut("household")
+        .and_then(|h| h.get_mut("request"))
+        .and_then(|r| r.get_mut("input"))
+        .and_then(|i| i.get_mut("household"))
+        .and_then(|h| h.get_mut("advisoryFees"))
+        .and_then(Value::as_array_mut)
+    {
+        for c in list.iter_mut() {
+            drop_fee_enabled(c);
+        }
+    }
+    // 契約の ID（今の世帯の契約と、プラン・候補で足した契約）。物の向き先の外す差分が契約を外すかを、この ID で見分ける
+    let mut fee_ids: Vec<String> = obj
+        .get("household")
+        .and_then(|h| h.get("request"))
+        .and_then(|r| r.get("input"))
+        .and_then(|i| i.get("household"))
+        .and_then(|h| h.get("advisoryFees"))
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|c| c.get("id").and_then(Value::as_str).map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    for (k, v) in obj.iter() {
+        if k != "proposals" && k != "candidates" {
+            continue;
+        }
+        for x in v.as_array().into_iter().flatten() {
+            for d in x
+                .get("diffs")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
+                if d["target"]["collection"] == "advisoryFee" {
+                    if let Some(id) = d["value"].get("id").and_then(Value::as_str) {
+                        fee_ids.push(id.to_string());
+                    }
+                }
+            }
+        }
+    }
+    for (k, v) in obj.iter_mut() {
+        if k != "proposals" && k != "candidates" {
+            continue;
+        }
+        for x in v.as_array_mut().into_iter().flatten() {
+            let Some(diffs) = x.get_mut("diffs").and_then(Value::as_array_mut) else {
+                continue;
+            };
+            diffs.retain(|d| !is_fee_enabled_diff(d));
+            for d in diffs.iter_mut() {
+                let to_fee = d["target"]["collection"] == "advisoryFee"
+                    || d["target"]["object"]
+                        .as_str()
+                        .is_some_and(|id| fee_ids.iter().any(|f| f == id));
+                if !to_fee || d["item"].is_string() {
+                    continue;
+                }
+                for key in ["value", "before"] {
+                    if let Some(b) = d.get_mut(key) {
+                        drop_fee_enabled(b);
+                    }
+                }
+            }
+        }
+    }
+    if let Some(meta) = obj.get_mut("meta").and_then(Value::as_object_mut) {
+        meta.insert("formatVersion".into(), FEE_ALWAYS_CURRENT.into());
+    }
+    Ok(body)
+}
+
 /// 預金の利回りの既定の値（app/src/workspace/input/household.ts の DEFAULT_ASSUMPTIONS と同じ。0137）
 const DEPOSIT_RETURN_DEFAULT: &str = "0.001";
 
@@ -4253,7 +4365,8 @@ mod tests {
             Access::ReadWrite
         );
         assert_eq!(access(ADDITIONAL_PENSION).unwrap(), Access::ReadWrite);
-        assert_eq!(access("0.97").unwrap(), Access::ReadOnly);
+        assert_eq!(access(FEE_ALWAYS_CURRENT).unwrap(), Access::ReadWrite);
+        assert_eq!(access("0.98").unwrap(), Access::ReadOnly);
         assert_eq!(access("0.99").unwrap(), Access::ReadOnly);
         assert_eq!(access("1.0").unwrap_err(), StoreError::FORMAT_TOO_NEW);
         assert_eq!(
@@ -4266,7 +4379,7 @@ mod tests {
         let b = serde_json::json!({"a": 1});
         assert_eq!(upgrade(CURRENT, b.clone()).unwrap(), b);
         assert_eq!(
-            upgrade("0.97", b.clone()).unwrap(),
+            upgrade("0.98", b.clone()).unwrap(),
             b,
             "新しい MINOR は閲覧だけ（変換しない）"
         );
@@ -4331,6 +4444,77 @@ mod tests {
     }
 
     #[test]
+    fn fee_always_current_puts_every_contract_in_the_current() {
+        // 0288: 契約の enabled を外し（提案の側だけの契約も現状に入る）、対策「FP顧問料」と欄「現状にも入れる」の差分を外す。
+        // 契約を足す・外す差分の値と前の値の enabled も外す。ほかの差分・控え・最初の状態はそのまま
+        let fee = |id: &str, on: bool| serde_json::json!({"id": id, "payer": "m", "enabled": on, "terms": {"oneTime": [{"at": {"at": "2027-01"}, "amount": 300000}]}});
+        let b = serde_json::json!({
+            "meta": {"formatVersion": ADDITIONAL_PENSION},
+            "household": {"request": {"input": {"household": {"members": [{"id": "m", "kind": "self"}], "advisoryFees": [fee("f1", false), fee("f2", true)]}}}},
+            "proposals": [
+                {"id": "p1", "diffs": [
+                    {"id": "d1", "op": "set", "target": {"lever": "advisoryFee", "object": "f1"}, "item": "advisoryFee.enabled", "at": [], "value": {"state": "confirmed", "value": true}, "before": {"state": "confirmed", "value": false}, "enabled": true},
+                    {"id": "d2", "op": "set", "target": {"object": "f2"}, "item": "advisoryFee.enabled", "at": [], "value": {"state": "confirmed", "value": false}, "before": {"state": "confirmed", "value": true}, "enabled": true},
+                    {"id": "d3", "op": "add", "target": {"collection": "advisoryFee"}, "item": null, "at": [], "value": fee("f3", false), "before": null, "enabled": true},
+                    {"id": "d4", "op": "set", "target": {"object": "f1"}, "item": "advisoryFee.terms", "at": ["oneTime", 0, "amount"], "value": {"state": "confirmed", "value": 200000}, "before": {"state": "confirmed", "value": 300000}, "enabled": true},
+                    {"id": "d5", "op": "set", "target": {"lever": "retireAge", "member": "m"}, "item": "employment.to", "at": [], "value": {"state": "confirmed", "value": 65}, "before": null, "enabled": true}
+                ]},
+                {"id": "p2", "diffs": [
+                    {"id": "d6", "op": "remove", "target": {"object": "f3"}, "item": null, "at": [], "value": null, "before": fee("f3", false), "enabled": true},
+                    {"id": "d7", "op": "remove", "target": {"object": "f2"}, "item": null, "at": [], "value": null, "before": fee("f2", true), "enabled": true}
+                ]}
+            ],
+            "candidates": [{"id": "c1", "diffs": [{"op": "set", "target": {"object": "f1"}, "item": "advisoryFee.enabled", "at": [], "value": false}]}],
+            "snapshots": [{"id": "s", "inputs": {"request": {"input": {"household": {"advisoryFees": [fee("f1", false)]}}}}}],
+            "sampleInitial": {"formatVersion": "0.96", "sections": {"household": {"request": {"input": {"household": {"advisoryFees": [fee("f1", false)]}}}}}}
+        });
+        let u = upgrade(ADDITIONAL_PENSION, b.clone()).unwrap();
+        assert_eq!(u["meta"]["formatVersion"], FEE_ALWAYS_CURRENT);
+        let fees = &u["household"]["request"]["input"]["household"]["advisoryFees"];
+        assert_eq!(fees.as_array().unwrap().len(), 2);
+        for c in fees.as_array().unwrap() {
+            assert!(c.get("enabled").is_none(), "{c}");
+            assert!(c.get("terms").is_some());
+        }
+        let ids = |p: &Value| -> Vec<String> {
+            p["diffs"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|d| d["id"].as_str().unwrap().to_string())
+                .collect()
+        };
+        assert_eq!(ids(&u["proposals"][0]), ["d3", "d4", "d5"]);
+        assert_eq!(ids(&u["proposals"][1]), ["d6", "d7"]);
+        assert!(u["proposals"][0]["diffs"][0]["value"]
+            .get("enabled")
+            .is_none());
+        assert_eq!(u["proposals"][0]["diffs"][0]["value"]["id"], "f3");
+        assert_eq!(
+            u["proposals"][0]["diffs"][1], b["proposals"][0]["diffs"][3],
+            "値を変える差分はそのまま"
+        );
+        assert_eq!(u["proposals"][0]["diffs"][2], b["proposals"][0]["diffs"][4]);
+        assert!(u["proposals"][1]["diffs"][0]["before"]
+            .get("enabled")
+            .is_none());
+        assert!(u["proposals"][1]["diffs"][1]["before"]
+            .get("enabled")
+            .is_none());
+        assert_eq!(u["candidates"][0]["diffs"].as_array().unwrap().len(), 0);
+        assert_eq!(u["snapshots"], b["snapshots"], "控えはそのまま");
+        assert_eq!(
+            u["sampleInitial"], b["sampleInitial"],
+            "最初の状態はそのまま"
+        );
+        // 顧問料の契約が無い世帯は版だけ
+        let plain = serde_json::json!({"meta": {"formatVersion": ADDITIONAL_PENSION}, "household": {"request": {"input": {"household": {"members": []}}}}});
+        let mut want = plain.clone();
+        want["meta"]["formatVersion"] = FEE_ALWAYS_CURRENT.into();
+        assert_eq!(upgrade(ADDITIONAL_PENSION, plain).unwrap(), want);
+    }
+
+    #[test]
     fn add_additional_pension_only_bumps_the_version() {
         // 0283: 付加年金は任意の欄。前の版の世帯に書き足さない（構成員・控え・最初の状態はそのまま）
         let b = serde_json::json!({
@@ -4341,7 +4525,7 @@ mod tests {
         });
         let u = upgrade(ANNUITY_DEATH_BEFORE_START, b.clone()).unwrap();
         let mut want = b;
-        want["meta"]["formatVersion"] = ADDITIONAL_PENSION.into();
+        want["meta"]["formatVersion"] = CURRENT.into();
         assert_eq!(u, want);
         assert!(
             u["household"]["request"]["input"]["household"]["members"][0]

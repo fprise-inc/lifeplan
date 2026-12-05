@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { REPO_DIR } from "../scripts/lib.ts";
 import type { EngineRequest } from "../src/engine/types.ts";
 import { fromRequest, type WorkingHousehold } from "../src/workspace/input/household.ts";
-import { applyAdvisoryFee, applyLevers, LEVER_KEYS, type LeverValues } from "../src/workspace/levers.ts";
+import { applyLevers, LEVER_KEYS, type LeverValues } from "../src/workspace/levers.ts";
 import { writeAt, type PlanDiff } from "../src/workspace/plans/diffs.ts";
 import { buildCatalog, reemploymentFor, type Catalog, type ItemValue } from "../src/workspace/plans/items.ts";
 import { applyPlan, applyValues, changesOf, dropChange, effectiveValues, overwritePlan, reflectPlan, savePlan, type Proposal, type Values } from "../src/workspace/plans/plans.ts";
@@ -48,7 +48,7 @@ describe("当て先で書いた値が、0.16 の欄の書き方と同じ", () =>
   });
 });
 
-/** 0.16 の当て方（動かす項目のキーで、欄 → 対策 → FP顧問料）。差分の当て方を作り直す前の plans.ts の applyValues と同じ */
+/** 0.16 の反映の仕方（動かす項目のキーで、欄 → 対策。対策「FP顧問料」の入れる・入れないは 0288 でなくした）。差分の当て方を作り直す前の plans.ts の applyValues と同じ */
 function legacyApply(wh: WorkingHousehold, values: Values, cat: Catalog): EngineRequest {
   let w = wh;
   for (const it of cat.items) if (it.phase === "field" && Object.hasOwn(values, it.key)) w = it.apply(w, values[it.key] ?? null);
@@ -58,10 +58,7 @@ function legacyApply(wh: WorkingHousehold, values: Values, cat: Catalog): Engine
     if (typeof v === "number" && cat.byKey.has(`lever:${k}`)) lv[k] = v;
   }
   const r = reemploymentFor(wh, cat.selfId);
-  let req = Object.keys(lv).length > 0 ? applyLevers(w.request, cat.selfId, lv, r !== undefined ? { reemployment: r } : {}) : w.request;
-  const fee = values["lever:fee"];
-  if (typeof fee === "boolean" && cat.byKey.has("lever:fee")) req = applyAdvisoryFee(req, fee);
-  return req;
+  return Object.keys(lv).length > 0 ? applyLevers(w.request, cat.selfId, lv, r !== undefined ? { reemployment: r } : {}) : w.request;
 }
 
 describe("動かす項目の値を当て先の差分で当てても、0.16 の当て方と同じ要求になる", () => {

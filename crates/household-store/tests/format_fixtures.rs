@@ -383,6 +383,29 @@ fn every_format_version_has_a_fixture_and_opens() {
                 "{v}: 信託報酬の無い配分に fees を書き足さない"
             );
         }
+        // 0.97 から: FP顧問料の契約は入れたら現状に入る（0288）。どの版の見本も、変換した後は契約に enabled を持たず、
+        // プラン・候補に advisoryFee.enabled の差分が無い。0.97 の見本は本人が払う契約を1つ持つ
+        let fees = now["household"]["request"]["input"]["household"]["advisoryFees"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        assert!(
+            fees.iter().all(|c| c.get("enabled").is_none()),
+            "{v}: 契約に enabled を残さない"
+        );
+        for k in ["proposals", "candidates"] {
+            for x in now[k].as_array().into_iter().flatten() {
+                for d in x["diffs"].as_array().into_iter().flatten() {
+                    assert!(
+                        d["item"] != "advisoryFee.enabled" && d["target"]["lever"] != "advisoryFee",
+                        "{v}: 対策「FP顧問料」の差分を残さない"
+                    );
+                }
+            }
+        }
+        if migrate::parse(v).unwrap() >= migrate::parse(migrate::FEE_ALWAYS_CURRENT).unwrap() {
+            assert_eq!(fees.len(), 1, "{v}: 0.97 からの見本は FP顧問料の契約を持つ");
+        }
         // 0.96 から: 構成員の付加年金 members[].additionalPension（0283）。変換で書き足さない（前の版の世帯は付加年金なし）。
         // 0.96 の見本は配偶者（自営業の期間がある）に、これまで60か月・これから納める
         let additional: Vec<&Value> = now["household"]["request"]["input"]["household"]["members"]

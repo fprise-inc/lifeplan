@@ -18,7 +18,6 @@ import { INHERIT_AFTER_MONTHS } from "../src/workspace/input/stages/inheritance.
 import { donorOptions, memberLabel as memberLabelOf } from "../src/workspace/input/labels.ts";
 import { addAdvisoryFee } from "../src/workspace/input/stages/fees.ts";
 import { buildStage } from "../src/workspace/input/stages/index.ts";
-import { fieldStatus } from "../src/workspace/input/valueState.ts";
 import { addMonths } from "../src/workspace/levers.ts";
 import { EstimatesSection } from "../src/workspace/office/EstimatesSection.tsx";
 import { EMPTY_ESTIMATES } from "../src/workspace/office/estimates.ts";
@@ -354,16 +353,12 @@ describe("FP顧問料", () => {
     expect(labels).toEqual(expect.arrayContaining(["単発の料金 1", "単発の料金 2"]));
   });
 
-  it("継続の顧問料の下に「2027年11月から（単発の料金の12か月後）」、「現状にも入れる」の印が無いときの1行", () => {
+  it("継続の顧問料の下に「2027年11月から（単発の料金の12か月後）」。「現状にも入れる」の欄は無い（0288）", () => {
     const wh = addAdvisoryFee(couple(), seq());
     const fee = hh(wh).advisoryFees![0]!;
     const rec = fieldOf("assumptions", wh, `ev/fee/${fee.id}/rec/monthly`)!;
     expect(rec.get(wh).hint).toBe("2027年11月から（単発の料金の12か月後）");
-    const cur = fieldOf("assumptions", wh, `ev/fee/${fee.id}/inCurrent`)!;
-    expect(cur.get(wh).hint).toBe("今は、結果の画面の対策で「入れる」にしたプランだけで計算します");
-    expect(fieldStatus(cur, wh).status).not.toBe("missing");
-    const on = cur.set(wh, true);
-    expect(fieldOf("assumptions", on, `ev/fee/${fee.id}/inCurrent`)!.get(on).hint ?? null).toBeNull();
+    expect(fieldOf("assumptions", wh, `ev/fee/${fee.id}/inCurrent`)).toBeUndefined();
   });
 });
 

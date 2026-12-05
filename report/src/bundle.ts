@@ -162,7 +162,7 @@ export interface ProposalBundle {
   proposal: Run;
   /** 目標の年を決める本人の年齢（省略は表の最後の年） */
   targetAge?: number;
-  /** FP顧問料を除いた提案（「顧問料を除くと」の比較。0008 の FP顧問料） */
+  /** 顧問料を払わなかった場合の提案（提案から FP顧問料だけを外した計算。「顧問料を払わなかった場合との比較」。0008 の FP顧問料・0288） */
   proposalWithoutFee?: Run;
   /** 夢プランの夢を全部外した提案（ご家族の夢の章の要約の1文。計算に入れた夢があるときだけ。0103） */
   proposalWithoutDreams?: Run;

@@ -278,9 +278,9 @@ export interface ProposalInput {
       total: Yen;
       /** 目標の年までの累計 */
       totalToTarget: Yen;
-      /** 顧問料を払った後の提案と現状の、目標の年の金融資産の差 */
+      /** 顧問料を払った後の提案と現状の、目標の年の金融資産の差（0288 から現状も顧問料を含む） */
       diffAtTarget: Yen;
-      /** 顧問料を除いた提案と現状の差（顧問料なしの提案の計算があるときだけ） */
+      /** 顧問料を払わなかった場合の提案と現状の差（顧問料なしの提案の計算があるときだけ。diffAtTarget との差が顧問料の影響） */
       diffWithoutFee: Yen | null;
     } | null;
     steps: { label: string; investment: boolean; effect: Yen; cumulative: Yen }[] | null;
