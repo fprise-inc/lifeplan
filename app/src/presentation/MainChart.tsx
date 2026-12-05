@@ -1,6 +1,6 @@
 // 主画面のグラフ（提示層の部品）: 幅いっぱい・上下を大きく。重ねるのは基準の案（灰の点線）と選んだ案（藍の実線）の2本だけ。
 // 切り替え: 資産の推移／収支の推移（選んだ案の積み上げ＋年間収支の線2本）（資産と負債の推移は「資産と負債」のタブ。BalanceTab.tsx）、
-// 説明モード（収入 → 年金 → 支出 → 教育 → 住宅 → 資産の推移を1段ずつ足す）。
+// 「順番に説明」（収入 → 年金 → 支出 → 教育 → 住宅 → 資産の推移を1段ずつ足す）。
 // 数字が変わると、線と面は前の形から新しい形へ補間して動く（tween.ts）。受け取るのは提示用の値だけ（0016 の2）。
 // 年の選び方（yearPick.ts）: カーソルを合わせた年に、線の上の○（選んだ案＝藍の塗り、基準の案＝灰の白抜き）と小さな表示を出す。クリックで固定。
 // 比較の仕方（表示の設定）: 重ねる（既定。1つのグラフに2本）／左右に並べる（基準の案と選んだ案を2つのグラフにし、縦の目盛り・年の選択をそろえる）／
@@ -8,6 +8,7 @@
 // 収支は年間収支の線で比較する）。
 // x 軸の上の丸は年のイベント。カーソルを合わせるかキーボードで選ぶと、年と中身の小さな表示を出す。
 // 金融資産が足りなくなる所は、できごとの丸の段のすぐ上の「!」の段に丸を置き、線が0を切る所から赤い点線でつなぐ（ShortMark.tsx）
+import { MODE_NAMES } from "./modeNames.ts";
 import type { RefObject } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { areaAbove, areaBelow, eventRows, linePath, multiDomain, scale, scaleOf, spreadX, type Frame, type Scale } from "./chart.ts";
@@ -48,7 +49,7 @@ export interface MainChartModel {
   invest?: InvestChartModel;
 }
 
-/** 全部の案を色分けで重ねる表示か（説明モードでは今のまま1本で説明する。線が1本も計算できていなければ重ねる表示） */
+/** 全部の案を色分けで重ねる表示か（「順番に説明」では今のまま1本で説明する。線が1本も計算できていなければ重ねる表示） */
 export function multiOn(layout: ChartLayout, explain: unknown, model: MainChartModel): boolean {
   return layout === "all" && explain === null && (model.plans ?? []).some((p) => p.financial !== null);
 }
@@ -160,7 +161,7 @@ function flowParts(m: MainChartModel, t: Series, n: number) {
   return { inc: withValues(m.flows.income, t, "fi", n), exp: withValues(m.flows.expense, t, "fe", n), net: pick(t, "f.net", n), bnet: pick(t, "f.bnet", n) };
 }
 
-/** 縦の目盛りを決める系列（説明モードの外）。左右に並べる表示では、もう一方の案の分も足して目盛りをそろえる */
+/** 縦の目盛りを決める系列（「順番に説明」の外）。左右に並べる表示では、もう一方の案の分も足して目盛りをそろえる */
 export function scaleInputs(m: MainChartModel, t: Series, mode: ChartMode, n: number): number[][] {
   const same = m.names.same;
   if (mode === "flows") {
@@ -197,7 +198,7 @@ const eventRowTop = (f: Frame, short: boolean, fs: number) => f.height - f.botto
 const firstShort = (v: readonly number[]) => v.findIndex((x) => x < 0);
 
 /**
- * 「!」を出すもの（金融資産が足りなくなる所）。説明モードは選んだプランだけ、全部のプランを重ねる表示は各プラン（プランの色。隠したプランは出さない）、
+ * 「!」を出すもの（金融資産が足りなくなる所）。「順番に説明」は選んだプランだけ、全部のプランを重ねる表示は各プラン（プランの色。隠したプランは出さない）、
  * それ以外は選んだプランと基準のプラン（基準は白抜き。同じプランのときは1つ）
  */
 export function shortSources(model: MainChartModel, opt: { explain: boolean; multi: MultiState | null }): ShortSource[] {
@@ -308,7 +309,7 @@ export interface MainChartProps {
   pinnedYear: number | null;
   /** 年を固定する・外す（null） */
   onSelectYear: (year: number | null) => void;
-  /** 比較の仕方（省略は重ねる）。説明モードと、選んだ案が基準の案のときは重ねる表示（1つのグラフ） */
+  /** 比較の仕方（省略は重ねる）。「順番に説明」と、選んだ案が基準の案のときは重ねる表示（1つのグラフ） */
   layout?: ChartLayout;
   /** 高さ（px）を決めて描く（小窓の中の表示）。省略は画面の高さに合わせる */
   height?: number;
@@ -413,7 +414,7 @@ export function MainChart({ model, mode, explain, ageMark, pinnedYear, onSelectY
     return () => document.removeEventListener("keydown", onDoc);
   }, [pinned, explain, onSelectYear]);
 
-  const modeLabel = explain !== null ? "説明モードのグラフ" : all ? MULTI_WHAT[mode].caption : (CHART_MODES.find((m) => m.id === mode)?.label ?? "グラフ");
+  const modeLabel = explain !== null ? `${MODE_NAMES.explain}のグラフ` : all ? MULTI_WHAT[mode].caption : (CHART_MODES.find((m) => m.id === mode)?.label ?? "グラフ");
   // 年の選択・固定・カーソルは、左右に並べたときも2つのグラフで同じ年にそろえる
   const common = {
     mode,
@@ -533,7 +534,7 @@ function ChartPlot({ model, t, mode, explain, ageMark, pinned, shown, size, scal
   const years = model.chart.years;
   const ages = model.chart.ages;
   const showMark = ageMark !== null && mode === "assets" && explain === null;
-  // 資産運用（資産の推移のときだけ。説明モード・全部のプランを重ねる表示では出さない）
+  // 資産運用（資産の推移のときだけ。「順番に説明」・全部のプランを重ねる表示では出さない）
   const inv = mode === "assets" && explain === null && multi === null ? model.invest : undefined;
   const bandOn = inv !== undefined && inv.band !== null && inv.view.band && !compact;
   const fs = size.fs;
@@ -1099,7 +1100,7 @@ export function MainLegend({ model, mode, explain, side = false }: { model: Main
     <div class="legend main-legend">
       {items}
       {explain !== null ? (
-        <span class="hint">説明モード: 「次へ」で1段ずつ足します</span>
+        <span class="hint">{MODE_NAMES.explain}: 「次へ」で1段ずつ足します</span>
       ) : side ? (
         <span class="hint">2つのグラフは縦の目盛りをそろえています</span>
       ) : null}
@@ -1107,7 +1108,7 @@ export function MainLegend({ model, mode, explain, side = false }: { model: Main
   );
 }
 
-/** 説明モードの帯（段の印・戻る・次へ）。キーの ← → と Esc でも動く */
+/** 「順番に説明」の帯（段の印・戻る・次へ）。キーの ← → と Esc でも動く */
 export function ExplainBar({ model, step, onStep, onClose }: { model: ExplainModel; step: number; onStep: (i: number) => void; onClose: () => void }) {
   const last = model.steps.length - 1;
   const cur = Math.max(0, Math.min(last, step));

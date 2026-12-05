@@ -1,5 +1,5 @@
 // 比較の仕方「全部のプランを色分けで重ねる」: プランごとの線の色（実線・同じ丸。色はプランの内部 ID ごとに固定）、資産・収支の2つのグラフ（資産と負債の推移は「資産と負債」のタブ）、
-// 凡例の強調と一時的に隠す（縦の目盛りはできるだけ動かさない）、年の表示（全部のプランの値を帯の順に）、帯のカードの印、説明モードでは1本のまま、
+// 凡例の強調と一時的に隠す（縦の目盛りはできるだけ動かさない）、年の表示（全部のプランの値を帯の順に）、帯のカードの印、「順番に説明」では1本のまま、
 // 提示層に渡すのはプランの名前と色の番号と数字だけ
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -334,7 +334,7 @@ describe("全部のプランを色分けで重ねるグラフ", () => {
     expect(hid).not.toContain('data-tip-plan="D"');
   });
 
-  it("説明モードでは今のまま1本で説明する。線が1本も計算できていなければ重ねる表示", () => {
+  it("「順番に説明」では今のまま1本で説明する。線が1本も計算できていなければ重ねる表示", () => {
     const ex = { model: { title: "説明", years: [], ages: [], steps: [{ key: "income" as const, title: "収入", sentence: [] }], work: [], pension: [], living: [], education: [], housing: [], financial: [] }, step: 0 };
     const html = renderToString(h(MainChart, { model: model(), mode: "assets", explain: ex, ageMark: null, pinnedYear: null, onSelectYear: noop, layout: "all" }));
     expect(html).not.toContain("multi-line");

@@ -136,7 +136,7 @@ describe("事務所の既定値の「起動したときに、最後に開いた�
     expect("openLast" in readOfficeSettings({ openLast: "yes" })).toBe(false);
     expect(opensLast(readOfficeSettings({}))).toBe(false);
     expect(opensLast(readOfficeSettings({ version: 5, features: { combinedBs: true } }))).toBe(false);
-    expect(readOfficeSettings({}).version).toBe(7);
+    expect(readOfficeSettings({}).version).toBe(8);
     // 保存した値を読み直しても同じ
     const on = withOpenLast(DEFAULT_OFFICE_SETTINGS, true);
     expect(readOfficeSettings(JSON.parse(JSON.stringify(on)))).toEqual(on);

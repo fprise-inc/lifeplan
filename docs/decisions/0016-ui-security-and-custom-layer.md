@@ -445,3 +445,9 @@ Mac（Apple M5、WKWebView、Tauri 2.12.1）で確かめた。
 
 - 世帯をまとめて AI に渡す命令（0248: `ai_share_bulk_check`・`ai_share_bulk_start`・`ai_share_bulk_stop`）と、メモと面談の履歴を AI に渡す命令（0249: `ai_notes_preview`・`ai_set_notes_policy`・`ai_set_notes_default`）は、本体の `generate_handler!` には入っていたが、`build.rs` の `COMMANDS` と `capabilities/main.json` に無かった。権限（`allow-<命令>`）が作られず、実際のアプリでは「not allowed. Command not found」で呼べなかった。6つを両方に足した（どれも世帯の内部IDと真偽だけを受け取り、パスを受け取らない・返さない。1）。
 - 二度と起きないよう、`app/test/command-permissions.test.ts` で、`lib.rs` の `generate_handler!`・`build.rs` の `COMMANDS`・`capabilities/main.json` の3つの一覧が過不足なく一致すること、画面の `engine/host.ts` が `invoke` で呼ぶ命令がすべて本体が受け付けて画面に許している命令であることを調べる。命令を足すときは3か所すべてに書く。
+
+## 追記（2026-12-05）: 「説明モード」を「順番に説明」に・同じ所の Web Worker を許す（0287）
+
+- 提示層の「説明モード」の呼び名を「順番に説明」にした。呼び名は `app/src/presentation/modeNames.ts` の1か所に置く（ボタン・ヒントの文・グラフの読み上げの名前・事務所の設定の文が読む）。この記録の本文の「説明モード」は、その時点の記録として書き換えない。
+- 結果の画面に、運用のばらつき（モンテカルロ）のモードを足した（提示層 `presentation/MonteCarloView.tsx`。作業の層から提示用の値と計算の終わった通りだけを受け取る）。
+- 画面の CSP の `worker-src` を `'none'` から `'self'` にした（`app/src-tauri/tauri.conf.json` の csp・devCsp）。モンテカルロの計算を画面と同じ所のファイル（`/engine/montecarlo-worker.js` が同じ所の `engine.js` を読み込む）の Web Worker で並べて行い、画面を止めないため。外の所・blob: の Worker は今までどおり許さない。持ち帰り用のレポートとお客さまのページの CSP（`worker-src 'none'`）は変えない。

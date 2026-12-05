@@ -19,11 +19,11 @@ const p = (id: string, value: number | string, unit: PresetUnit, group: string, 
  * （預金の種類は前提条件の預金の利回りで計算する）。値を変えたら、その行の rev を上げる（p の最後の引数）
  */
 const INVEST_CLASS_ROWS: readonly (readonly [string, string, string | null, string, string, string, string])[] = [
-  ["equity.domestic", "国内株式", "0.05", "0.18", "0.0015", "仮の値", "仮の値（国内株式のインデックス型の投資信託のよくある信託報酬の目安。商品の公表の値で確認していない）"],
-  ["equity.global", "先進国株式", "0.06", "0.2", "0.001", "仮の値", "仮の値（先進国株式のインデックス型の投資信託のよくある信託報酬の目安。商品の公表の値で確認していない）"],
+  ["equity.domestic", "国内株式", "0.05", "0.1919", "0.0015", "仮の値", "仮の値（国内株式のインデックス型の投資信託のよくある信託報酬の目安。商品の公表の値で確認していない）"],
+  ["equity.global", "先進国株式", "0.06", "0.2035", "0.001", "仮の値", "仮の値（先進国株式のインデックス型の投資信託のよくある信託報酬の目安。商品の公表の値で確認していない）"],
   ["equity.emerging", "新興国株式", "0.07", "0.25", "0.002", "仮の値（先進国株式より高い期待リターンと値動きの相場の目安。統計で確認していない）", "仮の値（新興国株式のインデックス型の投資信託のよくある信託報酬の目安。商品の公表の値で確認していない）"],
-  ["bond.domestic", "国内債券", "0.01", "0.03", "0.0015", "仮の値（国内の長期金利の水準の相場の目安。統計で確認していない）", "仮の値（国内債券のインデックス型の投資信託のよくある信託報酬の目安。商品の公表の値で確認していない）"],
-  ["bond.global", "先進国債券", "0.01", "0.05", "0.0015", "仮の値", "仮の値（先進国債券のインデックス型の投資信託のよくある信託報酬の目安。商品の公表の値で確認していない）"],
+  ["bond.domestic", "国内債券", "0.01", "0.026", "0.0015", "仮の値（国内の長期金利の水準の相場の目安。統計で確認していない）", "仮の値（国内債券のインデックス型の投資信託のよくある信託報酬の目安。商品の公表の値で確認していない）"],
+  ["bond.global", "先進国債券", "0.01", "0.0972", "0.0015", "仮の値", "仮の値（先進国債券のインデックス型の投資信託のよくある信託報酬の目安。商品の公表の値で確認していない）"],
   ["bond.emerging", "新興国債券", "0.03", "0.12", "0.0025", "仮の値（先進国債券より高い金利と為替の値動きの相場の目安。統計で確認していない）", "仮の値（新興国債券のインデックス型の投資信託のよくある信託報酬の目安。商品の公表の値で確認していない）"],
   ["reit.domestic", "国内REIT", "0.04", "0.18", "0.002", "仮の値（外国REIT と同じ水準の目安。統計で確認していない）", "仮の値（国内REIT のインデックス型の投資信託のよくある信託報酬の目安。商品の公表の値で確認していない）"],
   ["reit.global", "外国REIT", "0.04", "0.18", "0.0025", "仮の値", "仮の値（外国REIT のインデックス型の投資信託のよくある信託報酬の目安。商品の公表の値で確認していない）"],
@@ -32,32 +32,40 @@ const INVEST_CLASS_ROWS: readonly (readonly [string, string, string | null, stri
   ["cash.foreign", "外貨預金", null, "0.1", "0", "", "外貨預金に信託報酬はかからない（為替の手数料は利回りに含めて入れる）"],
 ];
 
+/** GPIF の第5期の基本ポートフォリオの値動きの大きさの出典（0287。4つの資産の種類の値動きの大きさと相関に使う） */
+export const GPIF_5TH_SOURCE = "GPIF「第5期中期目標期間における基本ポートフォリオについて（詳細）」p.10（2025年。過去30年間の政策ベンチマークの月次リターンから推計したリスク〔標準偏差〕と相関係数）";
+/** 値動きの大きさを GPIF の第5期の値にした資産の種類（0287。rev 2） */
+const GPIF_VOL_CLASSES: ReadonlySet<string> = new Set(["equity.domestic", "equity.global", "bond.domestic", "bond.global"]);
+
 function investClassPresets(): PresetDef[] {
   const out: PresetDef[] = [];
   for (const [key, name, ret, vol, fee, retBasis, feeBasis] of INVEST_CLASS_ROWS) {
     if (ret !== null) out.push(p(`preset.invest.${key}.return`, ret, "pct", "前提条件・資産運用", `資産の種類の期待リターン: ${name}`, "fill", retBasis, "market"));
-    out.push(p(`preset.invest.${key}.volatility`, vol, "pct", "前提条件・資産運用", `資産の種類の値動きの大きさ: ${name}`, "fill", "仮の値（相場の目安。統計で確認していない）", "market"));
+    const gpif = GPIF_VOL_CLASSES.has(key);
+    out.push(p(`preset.invest.${key}.volatility`, vol, "pct", "前提条件・資産運用", `資産の種類の値動きの大きさ: ${name}`, "fill", gpif ? GPIF_5TH_SOURCE : "仮の値（相場の目安。統計で確認していない）", gpif ? "statistic" : "market", gpif ? 2 : 1));
     out.push(p(`preset.invest.${key}.fee`, fee, "pct", "前提条件・資産運用", `資産の種類の信託報酬（年）: ${name}`, "template", feeBasis, "market"));
   }
   return out;
 }
 
 /**
- * 資産の種類の間の相関の目安（0252。資産配分の表の「値動きの大きさ」を組み合わせるときだけに使う。計算には使わない）。原本の統計で確かめていない
- * 仮の値（相場の目安）で、事務所の推定の値では変えられない（55組あるため。docs/estimates-review.md の「一覧に入れていない値」）。書いていない組は0
+ * 資産の種類の間の相関の目安（0252。資産配分の表の「値動きの大きさ」を組み合わせるときと、運用のばらつき〔モンテカルロ。0287〕に使う。ふだんの計算には
+ * 使わない）。国内株式・先進国株式・国内債券・先進国債券の6組は GPIF の第5期の基本ポートフォリオの相関係数（GPIF_5TH_SOURCE。0287）、ほかは原本の
+ * 統計で確かめていない仮の値（相場の目安）。事務所の推定の値では変えられない（55組あるため。docs/estimates-review.md の「一覧に入れていない値」）。書いていない組は0
  */
 const INVEST_CORRELATIONS: Readonly<Record<string, number>> = {
-  "equity.domestic|equity.global": 0.6,
+  "equity.domestic|equity.global": 0.692,
   "equity.domestic|equity.emerging": 0.5,
   "equity.global|equity.emerging": 0.8,
-  "equity.domestic|bond.domestic": -0.1,
-  "equity.domestic|bond.global": 0.1,
-  "equity.global|bond.global": 0.2,
+  "equity.domestic|bond.domestic": -0.254,
+  "equity.global|bond.domestic": -0.125,
+  "equity.domestic|bond.global": 0.271,
+  "equity.global|bond.global": 0.56,
   "equity.emerging|bond.global": 0.3,
   "equity.domestic|bond.emerging": 0.3,
   "equity.global|bond.emerging": 0.5,
   "equity.emerging|bond.emerging": 0.6,
-  "bond.domestic|bond.global": 0.2,
+  "bond.domestic|bond.global": 0.073,
   "bond.domestic|bond.emerging": 0.1,
   "bond.global|bond.emerging": 0.6,
   "equity.domestic|reit.domestic": 0.6,

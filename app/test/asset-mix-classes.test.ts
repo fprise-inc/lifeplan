@@ -224,7 +224,7 @@ describe("事務所の既定の割合（0252。事務所データの形の版 5�
     expect(readOfficeAssetMix([...ok, { assetClass: "equity.global", share: "0" }])).toBeNull();
     expect(readOfficeAssetMix("x")).toBeNull();
     const s = readOfficeSettings({ version: 4, assetMix: ok });
-    expect(s.version).toBe(7);
+    expect(s.version).toBe(8);
     expect(s.assetMix).toEqual(ok);
     expect(readOfficeSettings({ version: 4 }).assetMix).toBeUndefined();
     expect(withOfficeAssetMix(s, null).assetMix).toBeUndefined();

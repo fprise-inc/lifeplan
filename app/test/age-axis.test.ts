@@ -95,7 +95,7 @@ describe("年齢の段（主画面のグラフ）", () => {
     expect(ageTexts(html, 1).at(-1)!.y).toBeLessThanOrEqual(300);
   });
 
-  it("全部のプランを重ねる・左右に並べる・説明モードも同じ2段", () => {
+  it("全部のプランを重ねる・左右に並べる・「順番に説明」も同じ2段", () => {
     const side = draw({ ...couple, names: { selected: "プランB", base: "プランA", same: false } }, { layout: "side" });
     expect(side.match(/data-age-rows="2"/g)).toHaveLength(2);
     const ex = { model: { title: "説明", years: couple.chart.years, ages: couple.chart.ages, steps: [{ key: "assets" as const, title: "資産", sentence: [] }], work: [], pension: [], living: [], education: [], housing: [], financial: couple.chart.proposal }, step: 0 };

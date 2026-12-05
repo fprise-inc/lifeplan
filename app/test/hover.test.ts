@@ -160,7 +160,7 @@ describe("グラフの年: カーソルで○と表示、クリックで固定",
     expect(rule(".tip-btn::after")).toContain("pointer-events: none");
   });
 
-  it("説明モードでは年を選ばない（○・表示・選ぶ枠を出さない）", () => {
+  it("「順番に説明」では年を選ばない（○・表示・選ぶ枠を出さない）", () => {
     const html = renderToString(
       h(MainChart, { model: model(), mode: "assets", explain: { model: { title: "説明", years: [], ages: [], steps: [{ key: "income", title: "収入", sentence: [] }], work: [], pension: [], living: [], education: [], housing: [], financial: [] }, step: 0 }, ageMark: null, pinnedYear: 2041, onSelectYear: noop }),
     );

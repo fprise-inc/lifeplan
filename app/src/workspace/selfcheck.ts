@@ -316,7 +316,7 @@ const selLine = () => document.querySelector(".main-chart .line-prop")?.getAttri
 
 /**
  * 案の自己確認（URL の #selfcheck=plans）: 動かす項目を足して動かす（先出しの時間）→ 案として保存（5案まで）→ 6案目（帯から1つ外れる）→
- * 案の切り替え（補間）→ 基準の切り替え → 収支 → 資産と負債 → 説明モード → 差を表示 → 表示の設定 → 比較の表（5案の比較の時間）。開発用のサーバーのときだけ
+ * 案の切り替え（補間）→ 基準の切り替え → 収支 → 資産と負債 → 「順番に説明」 → 差を表示 → 表示の設定 → 比較の表（5案の比較の時間）。開発用のサーバーのときだけ
  */
 export async function runPlansCheck(dual: () => DualEngine | null, host: string, compare: () => { ms: number; hostMs: number; slots: number }[]): Promise<void> {
   const report: Record<string, unknown> = { host, kind: "plans", userAgent: navigator.userAgent };
@@ -435,7 +435,7 @@ export async function runPlansCheck(dual: () => DualEngine | null, host: string,
     tabBtn("結果")?.click();
     await sleep(900);
     await click('[data-chart-tab="assets"]');
-    // 8. 説明モード（3段目まで進める）
+    // 8. 「順番に説明」（3段目まで進める）
     await click("[data-explain-open]");
     await click("[data-explain-next]");
     await click("[data-explain-next]");

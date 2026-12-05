@@ -1,5 +1,6 @@
 // 画面のビルドの前に流す（npm run prepare-assets。dev・build・typecheck・lint・test が先に呼ぶ）
-// 1. 計算エンジンのまとめた JS（engine/dist/engine.js）を public/engine/ に写す。本体（Rust）が埋め込むものと同じファイル（0005 の5: 二本立て）
+// 1. 計算エンジンのまとめた JS（engine/dist/engine.js）を public/engine/ に写す。本体（Rust）が埋め込むものと同じファイル（0005 の5: 二本立て）。
+//    運用のばらつき（モンテカルロ。0287）の計算の側（scripts/montecarlo-worker.js）も同じ所に写す（同じ所の engine.js を読み込む Web Worker）
 // 2. 登録簿（registry/rows.yaml・params.yaml・items.yaml）から、表の行・制度の値・入力項目の名前の表（src/generated/labels.ts）を作る
 //    入力項目の場所と読み替え表（registry/items.yaml・readings.yaml）から src/generated/readings.ts を作る（0035 の9）
 // 3. 持ち帰り用のレポートの画面の部品を1つの JS・CSS にまとめる（scripts/build-takeaway.ts）
@@ -22,6 +23,7 @@ if (!existsSync(engineJs)) {
 }
 mkdirSync(join(APP_DIR, "public", "engine"), { recursive: true });
 copyFileSync(engineJs, join(APP_DIR, "public", "engine", "engine.js"));
+copyFileSync(join(APP_DIR, "scripts", "montecarlo-worker.js"), join(APP_DIR, "public", "engine", "montecarlo-worker.js"));
 
 // 6. pdf.js の文字の形（入っていなければ写す。版が変わったら写し直す）。CMap（Adobe の BSD-3-Clause）と標準のフォントのうち Foxit の物（BSD-3-Clause）だけ。
 //    Liberation のフォント（GPL-2.0 と例外）は同梱しない（0021。無ければ pdf.js は OS のフォントで代わりに描く）

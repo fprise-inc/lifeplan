@@ -1,4 +1,4 @@
-// 説明モードの提示用の値（ExplainModel）: 面談で、グラフを1段ずつ積み上げて見せる。
+// 「順番に説明」の提示用の値（ExplainModel）: 面談で、グラフを1段ずつ積み上げて見せる。
 // 順番: 収入 → 年金 → 支出 → 教育 → 住宅 → 資産の推移。各段の一文の数字は計算の結果から作る。
 // 提示層の約束（0016 の2）: 許可した数字と構成員の呼び方だけを写す（FPのメモ・案の名前・物の ID は写さない）
 import type { EngineRequest, PreviewResult, TableCell } from "../engine/types.ts";

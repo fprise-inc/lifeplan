@@ -25,6 +25,12 @@ export default tseslint.config(
     files: ["src/sdk/**/*.ts"],
     rules: { "financia/no-compatibility": "error" },
   },
+  // 0287: 運用のばらつき（モンテカルロ）の乱数と対数正規の分布は、お金の計算ではない（年の利回りの率を作るだけ。お金は今までどおり規則IDつきの計算）。
+  // 乱数・指数・対数に小数と Math の関数を使うので、この1つのファイルだけ 0002・0005 の数の禁止を外す
+  {
+    files: ["src/engine/montecarlo.ts"],
+    rules: { "no-restricted-properties": "off", "no-restricted-syntax": "off" },
+  },
   {
     files: ["scripts/**/*.ts", "scripts/**/*.js", "test/**/*.ts", "eslint-plugin/**/*.js", "*.js", "*.ts"],
     languageOptions: { globals: { process: "readonly", console: "readonly", URL: "readonly" } },

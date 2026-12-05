@@ -1,7 +1,7 @@
 // 黒字のうち貯まる割合（ゆとりの支出。0031）の、画面の側の読み書きと説明の材料（作業の層）。
 // - 前提の読み書き（assumptions.surplusSaving）。空にすると前提ごと外す（今まで通りの計算に戻る）
 // - 時期で割合を変える目安（ずっと同じ・子育て中と子の独立後・退職の前後）: その世帯の末子の独立・退職の時点で期間を入れる
-// - 根拠・説明モードの文の材料（その年の黒字・貯まる額・ゆとりの支出）
+// - 根拠・「順番に説明」の文の材料（その年の黒字・貯まる額・ゆとりの支出）
 // - 控えから実際の貯まり方を出す: 控えの時点の金融資産＋その間の見込みの黒字と、今の実際の金融資産を比較する（自動では入れない）
 import type { EngineRequest, SurplusSavingRule, SurplusSavingSetting, TableCell, Timepoint } from "../engine/types.ts";
 import { addMonths, ageReachedMonth, parseYm } from "./levers.ts";

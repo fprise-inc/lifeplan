@@ -361,7 +361,7 @@ export interface CompareTableModel {
   rows: { key: string; label: string; cells: CompareCell[] }[];
 }
 
-// ---- 説明モード（面談で、グラフを1段ずつ積み上げて見せる）----
+// ---- 「順番に説明」（面談で、グラフを1段ずつ積み上げて見せる）----
 
 export type ExplainStepKey = "income" | "pension" | "expense" | "education" | "housing" | "assets";
 

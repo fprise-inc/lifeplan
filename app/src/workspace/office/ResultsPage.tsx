@@ -1,5 +1,5 @@
 // 事務所の既定値の画面「結果と万一の画面」（0261）: 対策に最初から出す項目（0084）・結果のタブと資産と負債のタブの表示の設定（0213 の段C・0216）・
-// 万一のときのタブ（0085。場面の帯・開いたときの場面・想定の前提に最初から出す項目・必要保障額の数え方）。
+// 万一のときのタブ（0085。場面の帯・開いたときの場面・想定の前提に最初から出す項目・必要保障額の数え方）・結果の画面のモードのボタン（「順番に説明」「モンテカルロ」を出すか。0287）。
 // AI からの表示の設定の案（0215）も、この画面のいちばん上に出す
 import type { ComponentChildren } from "preact";
 import { HORIZON_KINDS, PROTECTION_METHODS } from "../contingency/inputs.ts";
@@ -10,7 +10,8 @@ import { officeDisplayOf } from "../settings.ts";
 import { DisplayDefaultsSection } from "./DisplayDefaultsSection.tsx";
 import { protectionAge } from "./formText.ts";
 import { CheckField, NumField, OfficeGroup, OfficeSection, SelectField } from "./OfficeFields.tsx";
-import { withOfficeDisplay, type OfficeSettings } from "./settings.ts";
+import { MODE_NAMES, type ModeKey } from "../../presentation/modeNames.ts";
+import { showsMode, withModeShown, withOfficeDisplay, type OfficeSettings } from "./settings.ts";
 
 export interface ResultsPageProps {
   s: OfficeSettings;
@@ -67,6 +68,19 @@ export function ResultsPage({ s, texts, onS, onText, proposals }: ResultsPagePro
         </p>
       </OfficeSection>
       <DisplayDefaultsSection value={officeDisplayOf(s.display)} onChange={(d) => onS((x) => withOfficeDisplay(x, d))} />
+      <OfficeSection
+        id="os-modes"
+        title="結果の画面のボタン"
+        help={`「${MODE_NAMES.explain}」は、グラフを収入・年金・支出…と1段ずつ積み上げて、お客さまと一緒に読むためのボタンです。「${MODE_NAMES.monteCarlo}」は、運用の成績を毎年ばらつかせて1,000通り計算し、資産の推移の幅を見せるボタンです。使わないボタンは外せます（計算の結果は変わりません）。`}
+        lead="結果のタブのグラフの右上に出すボタンです（どの世帯にもすぐ効きます）。"
+        data={{ "data-office-modes": "" }}
+      >
+        <div class="os-checks">
+          {(Object.keys(MODE_NAMES) as ModeKey[]).map((k) => (
+            <CheckField key={k} name={`mode.${k}`} label={`「${MODE_NAMES[k]}」のボタンを出す`} checked={showsMode(s, k)} onChange={(on) => onS((x) => withModeShown(x, k, on))} data={{ "data-office-mode-show": k }} wrapData={{ "data-office-mode": k }} />
+          ))}
+        </div>
+      </OfficeSection>
       <OfficeSection
         id="os-cg"
         title="万一のときのタブ"

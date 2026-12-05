@@ -1,5 +1,6 @@
 // 提示層の部品（主画面）。受け取るのは PresentationModel（とその一部）と、年・根拠を選ぶ手続きだけ（0016 の2）。
 // 配置（上から）: 案の帯（PlanBand.tsx）→ グラフ（ResultCard）→ 対策（作業の層）→ 夢と予定（作業の層の BigMoneyCard）→ 生涯キャッシュフロー表（CashflowTable）
+import { MODE_NAMES } from "./modeNames.ts";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { AgeMark, CashflowTableModel, EventChip, ExplainModel, FeeLine, Headline as HeadlineModel, ResultVerdict, Verdict as VerdictModel, VerdictPart } from "./model.ts";
@@ -121,6 +122,10 @@ export interface ResultCardProps {
   onBand?: (which: "stop" | "wd", age: number, phase: "slide" | "release") => void;
   /** 運用の期間の帯の切れ目を動かせない理由（つまみの札。動かせるときは省略） */
   bandLock?: string;
+  /** 「順番に説明」のボタンを出すか（事務所の設定。省略は出す。0287） */
+  showExplain?: boolean;
+  /** 「モンテカルロ」のボタンを押した（省略・null はボタンを出さない。0287） */
+  onMonteCarlo?: (() => void) | null;
 }
 
 export interface MultiHidden {
@@ -133,7 +138,7 @@ function LegendAndChart(p: Omit<ResultCardProps, "verdict" | "onMode" | "onExpla
   const [focus, setFocus] = useState<string | null>(null);
   const ex = p.explain;
   const layout = p.layout ?? "overlay";
-  // 左右に並べるのは、説明モードの外で、選んだ案が基準の案と違うときだけ（MainChart と同じ決まり）
+  // 左右に並べるのは、「順番に説明」の外で、選んだ案が基準の案と違うときだけ（MainChart と同じ決まり）
   const side = layout === "side" && ex === null && !p.model.names.same;
   const all = multiOn(layout, ex, p.model);
   const hidden = p.multi?.hidden ?? [];
@@ -163,7 +168,7 @@ function LegendAndChart(p: Omit<ResultCardProps, "verdict" | "onMode" | "onExpla
   );
 }
 
-/** グラフの枠: 結論の1文・グラフの切り替え・説明モード・凡例・グラフ・説明モードの帯 */
+/** グラフの枠: 結論の1文・グラフの切り替え・「順番に説明」・凡例・グラフ・「順番に説明」の帯 */
 export function ResultCard(p: ResultCardProps) {
   const ex = p.explain;
   const step = ex !== null ? Math.max(0, Math.min(ex.model.steps.length - 1, ex.step)) : 0;
@@ -202,9 +207,16 @@ export function ResultCard(p: ResultCardProps) {
               </button>
             ))}
           </span>
-          <button type="button" class="explain-btn" aria-pressed={ex !== null} onClick={() => p.onExplain(ex !== null ? null : 0)} data-explain-open>
-            説明モード
-          </button>
+          {p.showExplain !== false ? (
+            <button type="button" class="explain-btn" aria-pressed={ex !== null} onClick={() => p.onExplain(ex !== null ? null : 0)} data-explain-open>
+              {MODE_NAMES.explain}
+            </button>
+          ) : null}
+          {p.onMonteCarlo !== undefined && p.onMonteCarlo !== null && ex === null ? (
+            <button type="button" class="mc-btn" onClick={p.onMonteCarlo} title="運用の成績を毎年ばらつかせて1,000通り計算し、資産の推移の幅を見せます" data-mc-open>
+              {MODE_NAMES.monteCarlo}
+            </button>
+          ) : null}
           {p.tools ?? null}
         </div>
       </div>
@@ -218,7 +230,7 @@ export function ResultCard(p: ResultCardProps) {
 }
 
 /** 小窓のグラフ（ChartPip の中身）: 元のグラフと同じ部品（凡例・グラフ・補間）を、決めた高さで描く */
-export function PipResult(p: Omit<ResultCardProps, "verdict" | "onMode" | "onExplain" | "tools" | "below" | "bar" | "after"> & { height: number }) {
+export function PipResult(p: Omit<ResultCardProps, "verdict" | "onMode" | "onExplain" | "tools" | "below" | "bar" | "after" | "showExplain" | "onMonteCarlo"> & { height: number }) {
   return (
     <div class="pip-chart" data-pip-chart="main">
       <LegendAndChart {...p} />

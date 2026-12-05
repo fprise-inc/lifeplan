@@ -14,6 +14,9 @@ import { EvidencePanel, type EvidenceState } from "../presentation/EvidencePanel
 import { multiOn, type ChartLayout, type ChartMode } from "../presentation/MainChart.tsx";
 import { ChartPip, closePip, openPip } from "../presentation/ChartPip.tsx";
 import { CashflowTable, FeeNote, PipResult, ResultCard, ResultVerdictView } from "../presentation/MainView.tsx";
+import { MonteCarloView, type McViewModel } from "../presentation/MonteCarloView.tsx";
+import type { McPath } from "../presentation/mcStats.ts";
+import { cachedResult, defaultEnv, hasDirectAccounts, MC_PATHS, mcKey, mcOptions, runMonteCarlo, type McHandle, type McRawPath } from "./montecarlo/run.ts";
 import { BigMoneyCard } from "./BigMoneyCard.tsx";
 import { bigMoneyOf } from "./bigMoney.ts";
 import { PlanBand } from "../presentation/PlanBand.tsx";
@@ -65,7 +68,7 @@ import { settleBeforeLeave, settleInput } from "./input/pendingInput.ts";
 import { withRefreshedEstimates } from "./input/estimates.ts";
 import { withOfficeSources } from "./input/officeSource.ts";
 import { applyLook, brandOf, EMPTY_BRANDING, readBranding, resolveMode, setBrandingNow, usesStandardColor, type Appearance, type OfficeBranding } from "./office/branding.ts";
-import { applyOfficeDefaults, DEFAULT_OFFICE_SETTINGS, isRemovedSample, layoutOf, loadOfficeStart, opensLast, publishOfficeSettings, readOfficeSettings, storedOfficeSettings, unknownOfficeFields, withHearingTemplates, withOfficeItems, withRemovedSample, withRestoredSamples, type OfficeSettings } from "./office/settings.ts";
+import { applyOfficeDefaults, DEFAULT_OFFICE_SETTINGS, isRemovedSample, layoutOf, loadOfficeStart, opensLast, publishOfficeSettings, readOfficeSettings, storedOfficeSettings, unknownOfficeFields, withHearingTemplates, withOfficeItems, withRemovedSample, withRestoredSamples, showsMode, type OfficeSettings } from "./office/settings.ts";
 import { checkBase } from "../presentation/theme.ts";
 import { keepWebLog } from "./hearing/web.ts";
 import { OfficeSettingsPanel } from "./office/OfficeSettingsPanel.tsx";
@@ -86,7 +89,7 @@ import { EndYearNote, Insights, useInheritanceFor } from "./tools/Insights.tsx";
 import { pensionNotices } from "./input/stages/pension.ts";
 import { withProvisionalHousing } from "./input/housingCredit.ts";
 import { LeverCard, type FeeToggle, type LeverRow } from "./LeverPanel.tsx";
-import { bandShown, donutPanes, donutShown, donutYear, investChart, investVerdict, STRESS_KEYS, stressSlots, type StressKey } from "./invest/present.ts";
+import { bandShown, donutPanes, donutShown, donutYear, investChart, investVerdict, lastsAge, STRESS_KEYS, stressSlots, type StressKey } from "./invest/present.ts";
 import { InvestBar, DonutCard } from "./invest/InvestBar.tsx";
 import { DrawdownCalc } from "./invest/DrawdownCalc.tsx";
 import { advisoryFeeState, feeSummary, hasAdvisoryFee, LEVER_KEYS, livingLeverBlock, type LeverKey } from "./levers.ts";
@@ -266,7 +269,7 @@ export function parseHash(hash: string): {
   scenario?: string;
   /** #selfcheck=contingency: 万一の画面の自己確認 */
   selfcheckContingency?: boolean;
-  /** #selfcheck=plans: 案の帯・対策・グラフの切り替え・説明モード・比較の表の自己確認 */
+  /** #selfcheck=plans: 案の帯・対策・グラフの切り替え・「順番に説明」・比較の表の自己確認 */
   selfcheckPlans?: boolean;
   /** #selfcheck=wire: 提案書の PDF とヒアリングシートの自己確認 */
   selfcheckWire?: boolean;
@@ -290,7 +293,7 @@ export function parseHash(hash: string): {
   mix?: "class";
   /** #calc: 取り崩しの計算を開いて開く */
   calc?: boolean;
-  /** 説明モードを開いた状態（段の番号。0 から） */
+  /** 「順番に説明」を開いた状態（段の番号。0 から） */
   explain?: number;
   /** 対策に足す動かす項目（開発用のサーバーだけ） */
   items?: string[];
@@ -2987,6 +2990,87 @@ export function App() {
   // 全部のプランを色分けで重ねる表示か（グラフと同じ決まり）。この表示では、グラフの上の資産運用の切り替え（口座の内訳・運用の期間・相場が下がった場合）と
   // 資産の内訳（ドーナツ）を出さない。グラフもこの表示では口座の内訳・運用の期間の帯・相場が下がった場合の線を描かない（表示の設定の値はそのまま覚えておく）
   const multiView = chartModel !== null && multiOn(settings.layout, explain, chartModel);
+
+  // ---- 運用のばらつき（モンテカルロ。0287） ----
+  // 「モンテカルロ」のボタンで開き、選んだプランの要求で1,000通りを Web Worker で計算する（同じ要求なら覚えた結果）。
+  // 見る年齢（既定は表示の設定の「○歳時点」）と残したい額は、アプリを開いている間だけ世帯ごとに覚える（保存しない）
+  const [mc, setMc] = useState<McViewModel | null>(null);
+  const mcHandle = useRef<McHandle | null>(null);
+  const mcPaths = useRef<McPath[]>([]);
+  const mcFlush = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mcPrefs = useRef(new Map<string, { age: number; threshold: number }>());
+  const mcPrefKey = storedInfo?.id ?? "(この世帯)";
+  const [mcPick, setMcPick] = useState<{ age: number; threshold: number }>({ age: settings.atAge, threshold: 0 });
+  const mcAvailable = selReq !== null && selRes !== null && model !== null && showsMode(officeSettings, "monteCarlo") && (selReq.input.household.accounts ?? []).some((a) => ["taxable", "nisa", "childNisa", "juniorNisa", "legacyNisa", "ideco", "corporateDc", "esop", "pooled"].includes(a.kind));
+  const closeMonteCarlo = useCallback(() => {
+    mcHandle.current?.cancel();
+    mcHandle.current = null;
+    if (mcFlush.current !== null) clearTimeout(mcFlush.current);
+    mcFlush.current = null;
+    setMc(null);
+  }, []);
+  useEffect(() => () => mcHandle.current?.cancel(), []);
+  const putMcPick = (p: { age: number; threshold: number }) => {
+    mcPrefs.current.set(mcPrefKey, p);
+    setMcPick(p);
+  };
+  const openMonteCarlo = () => {
+    if (selReq === null || selRes === null || model === null) return;
+    const years = model.chart.years;
+    const fin = new Map<number, number>();
+    for (const c of selRes.table) if (c.row === "cf.balance.financial") fin.set(c.year, (fin.get(c.year) ?? 0) + c.amount);
+    const requestJson = JSON.stringify(forEngine(selReq));
+    const options = mcOptions(selReq);
+    const env = defaultEnv(webRef.current.web);
+    const at = (engineYears: readonly number[], r: McRawPath): McPath => {
+      const idx = new Map(engineYears.map((y, i) => [y, i]));
+      const shortYears = new Set(r.short.map((i) => engineYears[i]));
+      return { fin: years.map((y) => r.fin[idx.get(y) ?? -1] ?? 0), short: years.flatMap((y, t) => (shortYears.has(y) ? [t] : [])) };
+    };
+    const hit = cachedResult(mcKey(requestJson, options));
+    const base: McViewModel = {
+      planName: names.selected,
+      years,
+      ages: model.chart.ages,
+      det: years.map((y) => fin.get(y) ?? 0),
+      detLasts: lastsAge(selReq, selRes.table, years),
+      total: MC_PATHS,
+      paths: hit === null ? [] : hit.paths.map((r) => at(hit.years, r)),
+      status: hit === null ? "running" : "done",
+      replay: hit !== null,
+      ms: hit?.ms ?? null,
+      workers: env.workers,
+      error: null,
+      directNote: hasDirectAccounts(selReq),
+    };
+    setMcPick(mcPrefs.current.get(mcPrefKey) ?? { age: settings.atAge, threshold: 0 });
+    setMc(base);
+    if (hit !== null) return;
+    mcPaths.current = [];
+    const flush = () => {
+      mcFlush.current = null;
+      const paths = [...mcPaths.current];
+      setMc((m) => (m === null ? m : { ...m, paths }));
+    };
+    mcHandle.current = runMonteCarlo(requestJson, webRef.current.packs ?? "[]", options, {
+      onPaths: (ys, raw) => {
+        for (const r of raw) mcPaths.current.push(at(ys, r));
+        if (mcFlush.current === null) mcFlush.current = setTimeout(flush, 70);
+      },
+      onDone: (r) => {
+        if (mcFlush.current !== null) clearTimeout(mcFlush.current);
+        mcFlush.current = null;
+        // 計算の終わった順で描いた線はそのまま、数え直しは通りの番号の順（どちらも同じ1,000通り）
+        const paths = [...mcPaths.current];
+        setMc((m) => (m === null ? m : { ...m, paths, status: "done", ms: r.ms }));
+        mcHandle.current = null;
+      },
+      onError: (code) => {
+        setMc((m) => (m === null ? m : { ...m, status: "error", error: code }));
+        mcHandle.current = null;
+      },
+    }, env);
+  };
   /** 結論の1文: 資産の推移のときは「金融資産は○歳まで持ちます」（0026） */
   const verdictView = useMemo(() => {
     if (model === null) return null;
@@ -4192,6 +4276,8 @@ export function App() {
               layout={settings.layout}
               explain={explain !== null && explainStep !== null ? { model: explain, step: explainStep } : null}
               onExplain={setExplainStep}
+              showExplain={showsMode(officeSettings, "explain")}
+              onMonteCarlo={mcAvailable ? openMonteCarlo : null}
               ageMark={ageMark}
               pinnedYear={pinnedYear}
               onSelectYear={pinYear}
@@ -4252,6 +4338,7 @@ export function App() {
                 </>
               }
             />
+            {mc !== null ? <MonteCarloView model={mc} age={mcPick.age} threshold={mcPick.threshold} onAge={(age) => putMcPick({ ...mcPick, age })} onThreshold={(threshold) => putMcPick({ ...mcPick, threshold })} onClose={closeMonteCarlo} /> : null}
             {/* ③ 対策 */}
             <LeverCard
               selected={names.selected}

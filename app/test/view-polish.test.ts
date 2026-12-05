@@ -429,7 +429,7 @@ describe("グラフを小窓で表示", () => {
     expect(clampShift({ left: -20, top: 0, width: 300, height: 200 }, 15, 0, 1280, 800)).toEqual([15, 0]);
   });
 
-  it("小窓のボタンはグラフの右上（凡例の行の右端）に1つだけ。見出しの段（切り替え・説明モード・表示の設定）には置かない", () => {
+  it("小窓のボタンはグラフの右上（凡例の行の右端）に1つだけ。見出しの段（切り替え・「順番に説明」・表示の設定）には置かない", () => {
     closePip();
     const card = renderToString(h(ResultCard, { model: pm, verdict: pm.result, provisional: false, mode: "assets", onMode: noop, explain: null, onExplain: noop, ageMark: null, pinnedYear: null, onSelectYear: noop, tools: h("button", { "data-settings-open": "" }, "表示の設定") }));
     const tools = card.slice(card.indexOf('class="cc-tools"'), card.indexOf("</div>", card.indexOf('class="cc-tools"')));
