@@ -60,6 +60,12 @@ pub enum Request {
     /// 対策に最初から出す項目・万一のタブの場面と想定の前提と、合算BS を使うか）を返す（読むだけ。0213）。計算の設定・推定の値・
     /// 名前やロゴ・ヒアリングのひな形は返さない。世帯を渡していなくてよい
     GetOfficeDisplay,
+    /// 事務所の既定値のうち、計算の結果に効く前提条件の既定値（事務所データの `defaults` の `assumptions`・`realEstateValuation`・`assetReturns`）と、
+    /// 推定の値（`defaults.estimates` の値・変えた日・変えたときの公式の値と、推定で埋めない入力欄）を返す（読むだけ。0289）。
+    /// 数・率の文字・表の段だけで、FP が書いた推定の根拠の文は返さない（書いてあるかの印だけ）。FP顧問料の料金表・ほかの既定値・
+    /// 見せ方の設定・名前やロゴ・ヒアリングのひな形は返さない。世帯を渡していなくてよい。接続口とアプリは同じ版でしかつながらないので、
+    /// 足しても `IPC_VERSION` は変えない
+    GetOfficeEstimates,
     /// 渡された世帯の見せ方の設定（世帯ファイルの本文の `display`・`household.itemChoice`・`workspace.shownItems`）を返す（読むだけ。0213）。
     /// `tool` は読んだ道具の名前（AIに渡した記録の `reads` に残す）
     GetShareDisplay { share_id: String, tool: String },
@@ -214,6 +220,19 @@ mod tests {
             c,
             r#"{"op":"getShare","shareId":"s-1","tool":"calculate","forCalc":true}"#
         );
+    }
+
+    #[test]
+    fn office_estimates_request_uses_camel_case() {
+        // 事務所の前提条件の既定値と推定の値を読む依頼（0289）
+        assert_eq!(
+            serde_json::to_string(&Request::GetOfficeEstimates).unwrap(),
+            r#"{"op":"getOfficeEstimates"}"#
+        );
+        assert!(matches!(
+            serde_json::from_str::<Request>(r#"{"op":"getOfficeEstimates"}"#).unwrap(),
+            Request::GetOfficeEstimates
+        ));
     }
 
     #[test]

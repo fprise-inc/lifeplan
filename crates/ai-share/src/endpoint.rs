@@ -197,6 +197,7 @@ async fn serve(
                 registry.handle_propose_feature_code(code, &caller)
             }
             Request::GetOfficeDisplay => registry.handle_office_display(),
+            Request::GetOfficeEstimates => registry.handle_office_read(),
             Request::ProposeDisplay { proposal } => {
                 registry.handle_propose_display(proposal, &caller)
             }

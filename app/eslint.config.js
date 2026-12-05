@@ -89,6 +89,8 @@ export default tseslint.config(
     // 画面の確かめの一覧（input/checkRows）と、入力項目の名前（input/items）を読む。
     // 0213: 表示の設定（displayCatalog・display）は、画面の表示の設定の定数と読み方（settings・balanceTab・moneyThree・plans/leverChoice・
     // contingency/premiseChoice・input/itemChoice・office/livingLayout）を読む（事務所データ全体・世帯ファイルの本文を読む部品は読まない）。
+    // 0289: 事務所の前提条件の既定値と推定の値（officeEstimates）は、画面の一覧（office/estimateCatalog・input/premiseDefaults）と画面の名前（office/pageNames）を読む
+    // （事務所データ全体を読む office/settings は読まない）。
     // 画面の部品（preact）・本体の命令・画面の大枠は読み込めない（まとめる道具 scripts/build-explain.ts も、外の部品が入ったら止める）
     files: ["src/connector/**/*.ts"],
     rules: {
@@ -96,7 +98,7 @@ export default tseslint.config(
         "error",
         {
           patterns: [
-            { regex: "(^|/)workspace/(?!(evidence|present|engineNotices|office/(estimates|livingLayout)|catalog|samples/sets|roles|settings|balanceTab|moneyThree|store/numbering|contingency/premiseChoice|input/(household|pensionLines|stageOrder|checkRows|items|itemChoice|form|officer)|invest/present|plans/(candidates|items|plans|compare|decimal|leverChoice)|hearing/(aiSelection|selection|entered)|extensions/(fields|run))\\.ts$)", message: "AI接続口の根拠の読み方・計算の前の処理・プランの動かす項目・主な数字・グラフ・表示の設定・ヒアリングの選び方・合算BS は、作業の層のうち evidence・present・office/estimates・office/livingLayout・catalog・samples/sets・roles・settings・balanceTab・moneyThree・input/household・input/pensionLines・input/itemChoice・input/form・invest/present・plans/candidates・plans/items・plans/plans・plans/compare・plans/decimal・plans/leverChoice・contingency/premiseChoice・store/numbering・engineNotices・input/stageOrder・input/checkRows・input/items・hearing/aiSelection・hearing/selection・hearing/entered・input/officer・extensions/fields・extensions/run だけを読める（0183・0184・0194・0195・0199・0203・0210・0213・0222・0264）" },
+            { regex: "(^|/)workspace/(?!(evidence|present|engineNotices|office/(estimates|estimateCatalog|livingLayout|pageNames)|catalog|samples/sets|roles|settings|balanceTab|moneyThree|store/numbering|contingency/premiseChoice|input/(household|pensionLines|stageOrder|checkRows|items|itemChoice|form|officer|premiseDefaults)|invest/present|plans/(candidates|items|plans|compare|decimal|leverChoice)|hearing/(aiSelection|selection|entered)|extensions/(fields|run))\\.ts$)", message: "AI接続口の根拠の読み方・計算の前の処理・プランの動かす項目・主な数字・グラフ・表示の設定・ヒアリングの選び方・合算BS は、作業の層のうち evidence・present・office/estimates・office/livingLayout・catalog・samples/sets・roles・settings・balanceTab・moneyThree・input/household・input/pensionLines・input/itemChoice・input/form・invest/present・plans/candidates・plans/items・plans/plans・plans/compare・plans/decimal・plans/leverChoice・contingency/premiseChoice・store/numbering・engineNotices・input/stageOrder・input/checkRows・input/items・hearing/aiSelection・hearing/selection・hearing/entered・input/officer・extensions/fields・extensions/run・office/estimateCatalog・office/pageNames・input/premiseDefaults だけを読める（0183・0184・0194・0195・0199・0203・0210・0213・0222・0264・0289）" },
             { regex: "^preact", message: "AI接続口の根拠の読み方は、画面の部品を読めない（0183）" },
             { regex: "(^|/)engine/(host|dual)(\\.ts)?$", message: "AI接続口の根拠の読み方は、本体の命令・二本立ての部品を読めない（0183）" },
             { regex: "(^|/)App(\\.tsx)?$", message: "AI接続口の根拠の読み方は、画面の大枠を読み込めない（0183）" },

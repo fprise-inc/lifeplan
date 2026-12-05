@@ -165,6 +165,17 @@ pub fn combined(preview: &str, request: &str, company: &str) -> Result<String, S
     run().map_err(|e| e.code().to_owned())
 }
 
+/// 事務所の前提条件の既定値と推定の値（事務所の既定値の画面と同じ一覧と読み方。app/src/connector/officeEstimates.ts。0289）を、計算と同じ固めた
+/// 新しい実行環境で作る。office はアプリ本体が切り出した事務所の値（読めなければ null）、args は絞り方。戻り値は JSON の文字（status: ok・unknownId・unknownGroup）
+pub fn office_estimates(office: &str, args: &str) -> Result<String, String> {
+    let run = || -> Result<String, engine_host::HostError> {
+        let sandbox = Sandbox::new(&Limits::DEFAULT)?;
+        sandbox.eval_script(assets::EXPLAIN_JS)?;
+        sandbox.call_function("FinanciaExplain", "officeEstimates", (office, args, ""))
+    };
+    run().map_err(|e| e.code().to_owned())
+}
+
 /// 年金の見込みの写しの要求（画面の比較の表の年金の行と同じ。app/src/connector/summary.ts の pensionRequests。0199）を、
 /// 計算と同じ固めた新しい実行環境で作る。request は計算の前の処理をする前の要求。戻り値は `{ std, claimed }` の JSON の文字
 pub fn pension_requests(request: &str) -> Result<String, String> {

@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "changed_only": {
+      "description": "true にすると、事務所で変えた推定の値だけ（アプリが起動していて AI接続口がオンのときだけ意味がある）",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "group": {
+      "description": "推定の値のまとまりで絞る（答えの estimateGroups の group。例 \"生活費\"・\"教育\"・\"介護\"・\"住まい・ローン\"）",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "ids": {
+      "description": "返す値の id（前提条件の id〔例 \"inflation\"・\"assetReturns.equity.global\"〕か、推定の値の値ID〔例 \"care.statistics.months\"〕。20件まで）",
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "limit": {
+      "description": "返す推定の値の数（1〜200。既定50）。続きは offset で取る（答えの estimates.total が全部の数）",
+      "format": "uint16",
+      "maximum": 200,
+      "minimum": 1,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "offset": {
+      "description": "何件目から返すか（既定0）",
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "query": {
+      "description": "値ID・画面の名前・出典の言葉で探す（空白で区切ったすべての語が入る物。例 \"住宅ローン 金利\"）。前提条件も名前と id で探す",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "type": "object"
+}
