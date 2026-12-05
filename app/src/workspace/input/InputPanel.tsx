@@ -23,7 +23,7 @@ import type { WorkingHousehold } from "./household.ts";
 import { Help, HelpOf } from "../../presentation/Help.tsx";
 import { CloseX, useEscClose } from "../../presentation/CloseX.tsx";
 import { LEVEL_HELP_COMMON, levelDiffLine } from "./levelHelp.ts";
-import { ILLUSTRATIONS } from "./illustrations.ts";
+import { IllustrationArt } from "./IllustrationArt.tsx";
 import { isPinned, itemOf, itemStage, pinOfGroup, saveItem, togglePin } from "./items.ts";
 import { DETAIL_BUTTON, detailPrompt, ESTIMATE_NOTICE, inheritanceTaxNote, inheritanceView, legacyLine, useInheritanceEstimate } from "./inheritanceLine.ts";
 import { InheritanceTimeline } from "./InheritanceTimeline.tsx";
@@ -451,7 +451,7 @@ export function InputPanel({ wh, itemId, level, onLevel, onSave, onClose, comput
         ) : null}
         <div class="ip-head">
           <div class="ip-thumb" aria-hidden="true">
-            <img src={ILLUSTRATIONS[item.art]} alt="" />
+            <IllustrationArt art={item.art} />
           </div>
           <h2 id="ip-title">
             {item.label}

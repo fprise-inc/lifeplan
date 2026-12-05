@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "all": {
+      "description": "true なら、差し替えてある絵を全部、最初の絵に戻す。keys とどちらか1つ",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "keys": {
+      "description": "最初の絵（同梱の絵）に戻す入力項目の key の並び（list_illustrations で replaced が true の物）。all とどちらか1つ",
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "note": {
+      "description": "戻す理由（200文字まで。アプリの確認画面に「AIの理由」として出る）",
+      "maxLength": 200,
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "type": "object"
+}

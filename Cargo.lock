@@ -80,6 +80,7 @@ name = "ai-share"
 version = "0.1.0"
 dependencies = [
  "ai-ipc",
+ "base64 0.22.1",
  "regex",
  "serde",
  "serde_json",
@@ -1927,6 +1928,7 @@ dependencies = [
  "ai-share",
  "base64 0.22.1",
  "engine-host",
+ "image",
  "regex",
  "resvg",
  "rmcp",

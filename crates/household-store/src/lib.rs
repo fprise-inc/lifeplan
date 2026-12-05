@@ -21,6 +21,7 @@ pub mod atomic;
 pub mod branding;
 pub mod container;
 pub mod crypto;
+pub mod illustrations;
 pub mod member;
 pub mod migrate;
 pub mod numbering;
@@ -234,6 +235,10 @@ impl StoreError {
     pub const LOGO: StoreError = StoreError("E_STORE_LOGO");
     /// ロゴの画像が大きすぎる（バイト・縦横の画素。0121）
     pub const LOGO_TOO_LARGE: StoreError = StoreError("E_STORE_LOGO_TOO_LARGE");
+    /// 入力項目の挿絵の差し替えの画像が PNG・JPEG・WebP でない・縦横が小さすぎる・入力項目の鍵の形が違う（0285）
+    pub const ILLUSTRATION: StoreError = StoreError("E_STORE_ILLUSTRATION");
+    /// 入力項目の挿絵の差し替えの画像が大きすぎる（バイト・縦横の画素。0285）
+    pub const ILLUSTRATION_TOO_LARGE: StoreError = StoreError("E_STORE_ILLUSTRATION_TOO_LARGE");
     // ---- 1人の FP が複数の PC で使う同期フォルダ（0024） ----
     /// 保存先を同期フォルダにする前に、復元キーを保管する（2台目の PC で開くときに要る。0013 の3）
     pub const SYNC_RECOVERY_REQUIRED: StoreError = StoreError("E_SYNC_RECOVERY_REQUIRED");

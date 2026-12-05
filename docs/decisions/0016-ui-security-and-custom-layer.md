@@ -445,3 +445,7 @@ Mac（Apple M5、WKWebView、Tauri 2.12.1）で確かめた。
 
 - 世帯をまとめて AI に渡す命令（0248: `ai_share_bulk_check`・`ai_share_bulk_start`・`ai_share_bulk_stop`）と、メモと面談の履歴を AI に渡す命令（0249: `ai_notes_preview`・`ai_set_notes_policy`・`ai_set_notes_default`）は、本体の `generate_handler!` には入っていたが、`build.rs` の `COMMANDS` と `capabilities/main.json` に無かった。権限（`allow-<命令>`）が作られず、実際のアプリでは「not allowed. Command not found」で呼べなかった。6つを両方に足した（どれも世帯の内部IDと真偽だけを受け取り、パスを受け取らない・返さない。1）。
 - 二度と起きないよう、`app/test/command-permissions.test.ts` で、`lib.rs` の `generate_handler!`・`build.rs` の `COMMANDS`・`capabilities/main.json` の3つの一覧が過不足なく一致すること、画面の `engine/host.ts` が `invoke` で呼ぶ命令がすべて本体が受け付けて画面に許している命令であることを調べる。命令を足すときは3か所すべてに書く。
+
+## 追記（2026-12-04）: 入力項目の挿絵の差し替えの命令（0285）
+
+- capabilities に `office_illustrations_get`（差し替えた絵を読む）・`ai_illustration_candidates`・`ai_illustration_apply`・`ai_illustration_take`（AI の案を見る・反映する・捨てる）の4つを足した。どれもパスを引数に取らず、応答にパスを入れない（1）。反映する命令は画面から画像を受け取らず、本体が持っている承認待ちの案の画像を、画像の部品で最後まで読んで確認してから書く。画面は差し替えた絵を URL にせずキャンバスに描き、CSP の `img-src 'self'` は変えない。受ける画像は PNG・JPEG・WebP だけで、SVG は受けない（ロゴの「PNG と JPEG だけ」に、AI接続口が整え直した WebP を足した。透明な所のある絵を小さく持つため）。
